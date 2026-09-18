@@ -20,6 +20,7 @@ type Config struct {
 	Timeout     time.Duration
 }
 
+// LoadFromEnv builds runtime configuration from SENTINEL_* environment variables.
 func LoadFromEnv() Config {
 	return Config{
 		ServiceName: envString("SENTINEL_SERVICE_NAME", defaultServiceName),
@@ -44,6 +45,7 @@ func envInt(key string, fallback int) int {
 	}
 
 	parsed, err := strconv.Atoi(value)
+	// Invalid or non-positive numeric values are treated as missing config.
 	if err != nil || parsed <= 0 {
 		return fallback
 	}
@@ -57,6 +59,7 @@ func envDuration(key string, fallback time.Duration) time.Duration {
 	}
 
 	parsed, err := time.ParseDuration(value)
+	// Timeouts must be valid Go durations such as "5s" or "250ms".
 	if err != nil || parsed <= 0 {
 		return fallback
 	}

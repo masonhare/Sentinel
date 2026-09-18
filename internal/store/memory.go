@@ -10,17 +10,20 @@ import (
 
 var ErrChangeNotFound = errors.New("behavioral change not found")
 
+// ChangeStore is an in-memory, concurrency-safe store for behavioral changes.
 type ChangeStore struct {
 	mu      sync.RWMutex
 	changes map[string]core.BehavioralChange
 }
 
+// NewChangeStore creates an empty in-memory change store.
 func NewChangeStore() *ChangeStore {
 	return &ChangeStore{
 		changes: make(map[string]core.BehavioralChange),
 	}
 }
 
+// Save validates and upserts a behavioral change by ID.
 func (s *ChangeStore) Save(change core.BehavioralChange) error {
 	if err := change.Validate(); err != nil {
 		return err
@@ -33,6 +36,7 @@ func (s *ChangeStore) Save(change core.BehavioralChange) error {
 	return nil
 }
 
+// Get returns a behavioral change by ID.
 func (s *ChangeStore) Get(id string) (core.BehavioralChange, error) {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
@@ -44,6 +48,7 @@ func (s *ChangeStore) Get(id string) (core.BehavioralChange, error) {
 	return change, nil
 }
 
+// List returns all behavioral changes ordered by creation time.
 func (s *ChangeStore) List() []core.BehavioralChange {
 	s.mu.RLock()
 	defer s.mu.RUnlock()

@@ -9,21 +9,31 @@ import (
 type RiskLevel string
 
 const (
-	RiskLow      RiskLevel = "low"
-	RiskMedium   RiskLevel = "medium"
-	RiskHigh     RiskLevel = "high"
+	// RiskLow represents a routine behavioral change with minimal expected impact.
+	RiskLow RiskLevel = "low"
+	// RiskMedium represents a change that should be reviewed but is not urgent.
+	RiskMedium RiskLevel = "medium"
+	// RiskHigh represents suspicious behavior that needs prompt investigation.
+	RiskHigh RiskLevel = "high"
+	// RiskCritical represents behavior that may require immediate response.
 	RiskCritical RiskLevel = "critical"
 )
 
+// ChangeStatus captures the workflow state for a behavioral change.
 type ChangeStatus string
 
 const (
-	StatusDetected  ChangeStatus = "detected"
+	// StatusDetected is the initial state for newly discovered changes.
+	StatusDetected ChangeStatus = "detected"
+	// StatusReviewing means the change is under active investigation.
 	StatusReviewing ChangeStatus = "reviewing"
+	// StatusExplained means the behavior has been accounted for.
 	StatusExplained ChangeStatus = "explained"
+	// StatusDismissed means the change was reviewed and ignored.
 	StatusDismissed ChangeStatus = "dismissed"
 )
 
+// Observation is a single network behavior sample that supports a change.
 type Observation struct {
 	DeviceID    string
 	Destination string
@@ -33,6 +43,7 @@ type Observation struct {
 	ObservedAt  time.Time
 }
 
+// BehavioralChange describes a detected deviation in a device's behavior.
 type BehavioralChange struct {
 	ID        string
 	DeviceID  string
@@ -44,6 +55,7 @@ type BehavioralChange struct {
 	UpdatedAt time.Time
 }
 
+// NewBehavioralChange normalizes caller input and returns only valid changes.
 func NewBehavioralChange(id string, deviceID string, summary string, risk RiskLevel, evidence []Observation, now time.Time) (BehavioralChange, error) {
 	change := BehavioralChange{
 		ID:        strings.TrimSpace(id),
@@ -62,6 +74,7 @@ func NewBehavioralChange(id string, deviceID string, summary string, risk RiskLe
 	return change, nil
 }
 
+// Validate enforces the minimum data required to store or process a change.
 func (c BehavioralChange) Validate() error {
 	switch {
 	case c.ID == "":
@@ -82,6 +95,8 @@ func (c BehavioralChange) Validate() error {
 		return errors.New("change updated time is required")
 	}
 
+	// Evidence is validated after the change-level fields so callers get the
+	// most direct error for malformed top-level changes first.
 	for _, observation := range c.Evidence {
 		if err := observation.Validate(); err != nil {
 			return err
@@ -90,6 +105,7 @@ func (c BehavioralChange) Validate() error {
 	return nil
 }
 
+// Validate checks that an observation contains usable identifying and metric data.
 func (o Observation) Validate() error {
 	switch {
 	case strings.TrimSpace(o.DeviceID) == "":
@@ -109,6 +125,7 @@ func (o Observation) Validate() error {
 	}
 }
 
+// Valid reports whether the risk level is part of the supported risk taxonomy.
 func (r RiskLevel) Valid() bool {
 	switch r {
 	case RiskLow, RiskMedium, RiskHigh, RiskCritical:
@@ -118,6 +135,7 @@ func (r RiskLevel) Valid() bool {
 	}
 }
 
+// Valid reports whether the status is part of the supported review workflow.
 func (s ChangeStatus) Valid() bool {
 	switch s {
 	case StatusDetected, StatusReviewing, StatusExplained, StatusDismissed:

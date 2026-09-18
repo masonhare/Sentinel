@@ -22,7 +22,6 @@ Week 1 establishes a buildable core that later collection, baseline, detection, 
 - readiness checks in `internal/health`
 - observation and behavioral-change domain models in `internal/core`
 - in-memory behavioral-change storage in `internal/store`
-- Week 1 Kanban board in `docs/kanban/week-1.md`
 
 ## Repository Layout
 
@@ -34,7 +33,6 @@ Week 1 establishes a buildable core that later collection, baseline, detection, 
 | `internal/core` | Domain types for observations and behavioral changes. |
 | `internal/health` | Readiness checks. |
 | `internal/store` | Initial in-memory storage implementation. |
-| `docs/kanban` | Planning boards and weekly task tracking. |
 
 ## Run
 
