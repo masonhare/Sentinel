@@ -1,0 +1,146 @@
+package core
+
+import (
+	"errors"
+	"strings"
+	"time"
+)
+
+type RiskLevel string
+
+const (
+	// RiskLow represents a routine behavioral change with minimal expected impact.
+	RiskLow RiskLevel = "low"
+	// RiskMedium represents a change that should be reviewed but is not urgent.
+	RiskMedium RiskLevel = "medium"
+	// RiskHigh represents suspicious behavior that needs prompt investigation.
+	RiskHigh RiskLevel = "high"
+	// RiskCritical represents behavior that may require immediate response.
+	RiskCritical RiskLevel = "critical"
+)
+
+// ChangeStatus captures the workflow state for a behavioral change.
+type ChangeStatus string
+
+const (
+	// StatusDetected is the initial state for newly discovered changes.
+	StatusDetected ChangeStatus = "detected"
+	// StatusReviewing means the change is under active investigation.
+	StatusReviewing ChangeStatus = "reviewing"
+	// StatusExplained means the behavior has been accounted for.
+	StatusExplained ChangeStatus = "explained"
+	// StatusDismissed means the change was reviewed and ignored.
+	StatusDismissed ChangeStatus = "dismissed"
+)
+
+// Observation is a single network behavior sample that supports a change.
+type Observation struct {
+	DeviceID    string
+	Destination string
+	Protocol    string
+	Bytes       int64
+	Connections int
+	ObservedAt  time.Time
+}
+
+// BehavioralChange describes a detected deviation in a device's behavior.
+type BehavioralChange struct {
+	ID        string
+	DeviceID  string
+	Summary   string
+	Evidence  []Observation
+	Risk      RiskLevel
+	Status    ChangeStatus
+	CreatedAt time.Time
+	UpdatedAt time.Time
+}
+
+// NewBehavioralChange normalizes caller input and returns only valid changes.
+func NewBehavioralChange(id string, deviceID string, summary string, risk RiskLevel, evidence []Observation, now time.Time) (BehavioralChange, error) {
+	change := BehavioralChange{
+		ID:        strings.TrimSpace(id),
+		DeviceID:  strings.TrimSpace(deviceID),
+		Summary:   strings.TrimSpace(summary),
+		Evidence:  evidence,
+		Risk:      risk,
+		Status:    StatusDetected,
+		CreatedAt: now.UTC(),
+		UpdatedAt: now.UTC(),
+	}
+
+	if err := change.Validate(); err != nil {
+		return BehavioralChange{}, err
+	}
+	return change, nil
+}
+
+// Validate enforces the minimum data required to store or process a change.
+func (c BehavioralChange) Validate() error {
+	switch {
+	case c.ID == "":
+		return errors.New("change id is required")
+	case c.DeviceID == "":
+		return errors.New("device id is required")
+	case c.Summary == "":
+		return errors.New("change summary is required")
+	case !c.Risk.Valid():
+		return errors.New("change risk is invalid")
+	case !c.Status.Valid():
+		return errors.New("change status is invalid")
+	case len(c.Evidence) == 0:
+		return errors.New("change evidence is required")
+	case c.CreatedAt.IsZero():
+		return errors.New("change created time is required")
+	case c.UpdatedAt.IsZero():
+		return errors.New("change updated time is required")
+	}
+
+	// Evidence is validated after the change-level fields so callers get the
+	// most direct error for malformed top-level changes first.
+	for _, observation := range c.Evidence {
+		if err := observation.Validate(); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// Validate checks that an observation contains usable identifying and metric data.
+func (o Observation) Validate() error {
+	switch {
+	case strings.TrimSpace(o.DeviceID) == "":
+		return errors.New("observation device id is required")
+	case strings.TrimSpace(o.Destination) == "":
+		return errors.New("observation destination is required")
+	case strings.TrimSpace(o.Protocol) == "":
+		return errors.New("observation protocol is required")
+	case o.Bytes < 0:
+		return errors.New("observation bytes cannot be negative")
+	case o.Connections < 0:
+		return errors.New("observation connections cannot be negative")
+	case o.ObservedAt.IsZero():
+		return errors.New("observation time is required")
+	default:
+		return nil
+	}
+}
+
+// Valid reports whether the risk level is part of the supported risk taxonomy.
+func (r RiskLevel) Valid() bool {
+	switch r {
+	case RiskLow, RiskMedium, RiskHigh, RiskCritical:
+		return true
+	default:
+		return false
+	}
+}
+
+// Valid reports whether the status is part of the supported review workflow.
+func (s ChangeStatus) Valid() bool {
+	switch s {
+	case StatusDetected, StatusReviewing, StatusExplained, StatusDismissed:
+		return true
+	default:
+		return false
+	}
+}
