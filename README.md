@@ -21,6 +21,7 @@ Week 1 establishes a buildable core that later collection, baseline, detection, 
 - environment-backed configuration in `internal/config`
 - readiness checks in `internal/health`
 - observation and behavioral-change domain models in `internal/core`
+- fixture-backed collection adapter in `internal/collect`
 - in-memory behavioral-change storage in `internal/store`
 
 ## Repository Layout
@@ -30,6 +31,7 @@ Week 1 establishes a buildable core that later collection, baseline, detection, 
 | `cmd/sentinel` | Application entry point. |
 | `internal/app` | Application wiring. |
 | `internal/config` | Environment-backed runtime configuration. |
+| `internal/collect` | Collection interfaces and imported fixture collector. |
 | `internal/core` | Domain types for observations and behavioral changes. |
 | `internal/health` | Readiness checks. |
 | `internal/store` | Initial in-memory storage implementation. |
@@ -55,9 +57,12 @@ go test ./...
 | `SENTINEL_PORT` | `8080` | Planned service port. |
 | `SENTINEL_TIMEOUT` | `5s` | Default operation timeout. |
 
+## Collection Adapter
+
+Week 2 starts with imported fixture observations. The `internal/collect` package defines a `Collector` interface and a fixture collector that validates and replays normalized `core.Observation` values. Packet metadata, flow logs, and ARP/device discovery can be added later as additional adapters behind the same interface.
+
 ## Next Milestones
 
-- Choose the first network metadata collection approach.
 - Add persistent storage for observations, baselines, and detected changes.
 - Create repeatable test fixtures for normal behavior and controlled deviations.
 - Implement the first baseline and change-detection pass.
