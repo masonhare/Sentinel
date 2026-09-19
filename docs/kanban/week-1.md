@@ -17,7 +17,6 @@ Create a buildable Go foundation with clear domain models, readiness checks, tes
 
 | ID | Task | Outcome |
 | --- | --- | --- |
-| W1-07 | Define network collection adapter | Decide whether Week 2 starts with packet metadata, flow logs, ARP/device discovery, or imported fixtures. |
 | W1-08 | Select persistence strategy | Choose an initial database for observations, baselines, and change events. |
 
 ## In Progress
@@ -37,6 +36,7 @@ Create a buildable Go foundation with clear domain models, readiness checks, tes
 | W1-04 | Add application entry point | `cmd/sentinel` starts the core and reports readiness. |
 | W1-05 | Add configuration loader | Environment-based config has defaults for local development. |
 | W1-06 | Add health check | Core readiness can be verified before adding integrations. |
+| W1-07 | Define network collection adapter | Week 2 starts with imported fixture observations behind a `Collector` interface, keeping packet, flow-log, and ARP/device discovery adapters as later sources. |
 | W1-12 | Add foundation tests | Core and store behavior are covered by unit tests. |
 
 ## Acceptance Criteria
@@ -51,7 +51,7 @@ Create a buildable Go foundation with clear domain models, readiness checks, tes
 
 | ID | Task | Outcome |
 | --- | --- | --- |
-| W2-01 | Add observation ingestion interface | Collection code can pass normalized metadata into the core. |
+| W2-01 | Add observation ingestion interface | Fixture collection code can pass normalized metadata into the core. |
 | W2-02 | Add persistent observation store | Historical device and traffic metadata survives process restarts. |
 | W2-03 | Implement baseline snapshot model | Normal behavior can be represented independently from raw observations. |
 | W2-04 | Implement first change detector | The system can flag new destinations, unusual activity times, and volume increases. |
