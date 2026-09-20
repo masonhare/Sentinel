@@ -48,6 +48,21 @@ go run ./cmd/sentinel
 go test ./...
 ```
 
+## Automated Checks
+
+The GitHub Actions workflow in `.github/workflows/go.yml` runs `go build ./...`
+and `go test ./...` on pushes and pull requests. It uses the Go version declared
+in `go.mod` and read-only repository permissions. A build or test failure fails
+the check. View results in the repository's Actions tab or the pull request checks.
+
+The workflow runs on GitHub after it is committed and pushed; creating the file
+locally does not start a GitHub run. To run the same checks locally:
+
+```powershell
+go build ./...
+go test ./...
+```
+
 ## Configuration
 
 | Variable | Default | Description |

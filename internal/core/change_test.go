@@ -39,6 +39,47 @@ func TestBehavioralChangeRequiresEvidence(t *testing.T) {
 	}
 }
 
+func TestBehavioralChangeValidateRequiredText(t *testing.T) {
+	now := time.Date(2026, 9, 19, 12, 0, 0, 0, time.UTC)
+	base := BehavioralChange{
+		ID: "chg-1", DeviceID: "laptop-a", Summary: "unusual destination",
+		Risk: RiskMedium, Status: StatusDetected,
+		Evidence: []Observation{newObservation(now)}, CreatedAt: now, UpdatedAt: now,
+	}
+	fields := []struct {
+		name string
+		set  func(*BehavioralChange, string)
+	}{
+		{"ID", func(c *BehavioralChange, value string) { c.ID = value }},
+		{"DeviceID", func(c *BehavioralChange, value string) { c.DeviceID = value }},
+		{"Summary", func(c *BehavioralChange, value string) { c.Summary = value }},
+	}
+	for _, field := range fields {
+		t.Run(field.name, func(t *testing.T) {
+			for _, value := range []string{"", "   ", "\t", "\n", " \t\r\n "} {
+				change := base
+				field.set(&change, value)
+				if err := change.Validate(); err == nil {
+					t.Errorf("Validate accepted %s = %q", field.name, value)
+				}
+			}
+		})
+	}
+	t.Run("valid values preserved", func(t *testing.T) {
+		change := base
+		change.ID = " chg-1 "
+		change.DeviceID = " laptop-a\t"
+		change.Summary = " unusual destination\n"
+		before := change
+		if err := change.Validate(); err != nil {
+			t.Fatalf("Validate rejected nonblank values: %v", err)
+		}
+		if change.ID != before.ID || change.DeviceID != before.DeviceID || change.Summary != before.Summary {
+			t.Fatal("Validate modified required text fields")
+		}
+	})
+}
+
 func newObservation(observedAt time.Time) Observation {
 	return Observation{
 		DeviceID:    "laptop-a",

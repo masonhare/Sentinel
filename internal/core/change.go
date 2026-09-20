@@ -77,11 +77,11 @@ func NewBehavioralChange(id string, deviceID string, summary string, risk RiskLe
 // Validate enforces the minimum data required to store or process a change.
 func (c BehavioralChange) Validate() error {
 	switch {
-	case c.ID == "":
+	case strings.TrimSpace(c.ID) == "":
 		return errors.New("change id is required")
-	case c.DeviceID == "":
+	case strings.TrimSpace(c.DeviceID) == "":
 		return errors.New("device id is required")
-	case c.Summary == "":
+	case strings.TrimSpace(c.Summary) == "":
 		return errors.New("change summary is required")
 	case !c.Risk.Valid():
 		return errors.New("change risk is invalid")
