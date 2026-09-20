@@ -8,21 +8,19 @@ Create a buildable Go foundation with clear domain models, readiness checks, tes
 
 ## Backlog
 
-| ID | Task | Outcome |
-| --- | --- | --- |
-| W1-09 | Define evaluation fixtures | Create normal and changed-network scenarios for device, volume, destination, and timing changes. |
-| W1-10 | Draft Week 2 implementation plan | Break collection, feature extraction, baseline storage, and detection into concrete tasks. |
+None
 
 ## Ready
 
-| ID | Task | Outcome |
-| --- | --- | --- |
-| W1-08 | Select persistence strategy | Choose an initial database for observations, baselines, and change events. |
+None
 
 ## In Progress
 
 | ID | Task | Outcome |
 | --- | --- | --- |
+| W1-08 | Select persistence strategy | Choose an initial database for observations, baselines, and change events. |
+| W1-09 | Define evaluation fixtures | Create normal and changed-network scenarios for device, volume, destination, and timing changes. |
+| W1-10 | Draft Week 2 implementation plan | Break collection, feature extraction, baseline storage, and detection into concrete tasks. |
 | W1-11 | Review PDF requirements against scaffold | Confirm that Week 1 code and Week 2 tasks match the project brief. |
 
 ## Done
@@ -38,6 +36,10 @@ Create a buildable Go foundation with clear domain models, readiness checks, tes
 | W1-06 | Add health check | Core readiness can be verified before adding integrations. |
 | W1-07 | Define network collection adapter | Week 2 starts with imported fixture observations behind a `Collector` interface, keeping packet, flow-log, and ARP/device discovery adapters as later sources. |
 | W1-12 | Add foundation tests | Core and store behavior are covered by unit tests. |
+| W1-13 (KAN-36) | Verify and ensure deterministic ordering of stored behavioral changes | List changes by creation time, with ascending ID as a tie-breaker; regression tests cover equal timestamps and different insertion orders. |
+| W1-14 (KAN-37) | Reject whitespace-only required fields in behavioral changes | Validate required change fields consistently, including direct construction and storage; regression tests confirm invalid records are rejected and valid values remain unchanged. |
+| W1-15 (KAN-38) | Prevent accidental modification of stored evidence | Save, Get, and List use independent evidence copies; regression tests verify isolation and intentional updates through Save. |
+| W1-16 (KAN-39) | Add automated Go build and test checks | GitHub Actions builds and tests pushes and pull requests using the Go version in go.mod and read-only permissions; README documents the checks, and a successful GitHub run is confirmed. |
 
 ## Acceptance Criteria
 
