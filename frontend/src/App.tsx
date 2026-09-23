@@ -37,7 +37,11 @@ function App(){
 
         {/*topbar component*/}
         <header className="topbar">
-          Top bar
+          <div className='leftSideBox'>
+            <p className='networkName'>My Home Network</p>
+            <div className='statusBar'><span id='bullet'>●</span>All Normal</div>
+          </div>
+          <div className='scanNetwork'>Scan Nework</div>
         </header>
 
         {/*main content area component*/}
