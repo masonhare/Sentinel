@@ -1,7 +1,7 @@
 
 
 function Sidebar({activePage, setActivePage}:{
-    activePage: String
+    activePage: string
     setActivePage: (page: string) => void
 }) {
     return(
