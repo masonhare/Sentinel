@@ -23,3 +23,11 @@ Project Sentinel will start with SQLite for observations, baseline snapshots, an
 ## Week 2 Direction
 
 Week 2 should add storage interfaces before binding the application to a specific SQLite driver. That keeps detector code testable with in-memory stores while allowing a SQLite-backed implementation to be introduced behind the same contracts.
+
+## Baseline Implementation (W2-08)
+
+The baseline store now implements `core.BaselineStore` using `modernc.org/sqlite`,
+a pure-Go driver pinned in `go.mod`. Current snapshots are saved atomically by
+device ID in the `baseline_snapshots` table. See `docs/sqlite-baseline-store.md`
+for the data format, connection ownership, and verification instructions.
+Observation storage and application wiring remain separate tasks.

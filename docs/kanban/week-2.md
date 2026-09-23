@@ -13,15 +13,20 @@ Implement the first end-to-end path from fixture collection through observation 
 | W2-01 | Add observation ingestion service | A service accepts `collect.Collector` output, validates observations, and writes them through an observation store interface. |
 | W2-02 | Define observation store contract | Core code can save and query observations by device and time window without depending on SQLite directly. |
 | W2-03 | Add SQLite observation store | Observation history survives process restarts in the initial local database. |
-| W2-04 | Add feature extraction model | Device activity windows, destinations, protocols, volume, and connection frequency can be represented separately from raw observations. |
-| W2-05 | Add baseline snapshot model | Normal destinations, volume ranges, activity windows, and connection counts can be represented per device. |
-| W2-06 | Implement baseline builder | Baseline snapshots can be derived from extracted features in normal fixture observations. |
-| W2-07 | Define baseline store contract | Detector code can retrieve current baseline snapshots without knowing the persistence implementation. |
-| W2-08 | Add SQLite baseline store | Baseline snapshots can be saved and loaded from the local database. |
-| W2-09 | Implement first change detector | New devices, new destinations, volume spikes, and unusual timing are converted into behavioral changes. |
 | W2-10 | Add fixture-based evaluation tests | Normal and changed scenarios validate expected detector behavior repeatably. |
 | W2-11 | Add evaluation metrics report | Fixture evaluation reports expected changes, detected changes, false positives, false negatives, and detection latency. |
 | W2-12 | Wire ingestion and detection in app layer | The application can run fixture collection, update storage, and report detected changes through existing core types. |
+
+## Done
+
+| ID | Task | Outcome |
+| --- | --- | --- |
+| W2-04 | Add feature extraction model | `core.DeviceFeatures` represents per-device measurement windows, observed activity windows, distinct destinations and protocols, total bytes, and connection counts with an average per-second rate. Validation and boundary tests are implemented. Observation-to-feature extraction remains separate from this model. |
+| W2-05 | Add baseline snapshot model | `core.BaselineSnapshot` represents normal destinations, byte and connection-count ranges per measurement interval, and recurring UTC activity windows per device. Source history and creation timestamps identify the snapshot context. Validation tests cover ranges and time boundaries; learning the baseline remains W2-06. |
+| W2-06 | Implement baseline builder | `baseline.ExtractFeatures` summarizes normal observations and `baseline.Build` derives per-device snapshots from equal-duration features. Fixture and boundary tests verify ranges, destinations, and UTC activity hours. Initial learning rules are documented in `docs/baseline-builder.md`. |
+| W2-07 | Define baseline store contract | `core.BaselineReader` and `core.BaselineStore` define current-snapshot retrieval and validated replacement with storage-independent errors. Ownership, cancellation, and current-snapshot semantics are documented in `docs/baseline-store-contract.md`; concrete storage remains W2-08. |
+| W2-08 | Add SQLite baseline store | `store.SQLiteBaselineStore` implements the baseline contract with atomic per-device replacement and durable SQLite storage. Tests verify reopening, validation, ownership, cancellation, concurrent access, and error handling. Usage and schema are documented in `docs/sqlite-baseline-store.md`. |
+| W2-09 | Implement first change detector | `detect.Detector` reads baselines through `core.BaselineReader` and returns evidence-backed changes for new devices, new destinations, volume spikes, and unusual UTC timing. Initial policies and limitations are documented in `docs/change-detector.md`; rule, boundary, and fixture smoke tests pass. |
 
 ## Acceptance Criteria
 
