@@ -1,4 +1,5 @@
 import './App.css'
+import Sidebar from './components/Sidebar'
 import { useState } from 'react'
 
 function App(){
@@ -8,28 +9,7 @@ function App(){
     <div className="app">
       
       {/*sidebar component*/}
-      <aside className="sidebar">
-
-        <div className='logoBox'>
-          Sentinel
-        </div>
-
-        <div className='buttonBox'>
-          <button className={activePage === 'Overview' ? 'navButton active' : 'navButton'} onClick={() => setActivePage('Overview')}>Overview</button>
-          <button className={activePage === 'Devices' ? 'navButton active' : 'navButton'} onClick={() => setActivePage('Devices')}>Devices</button>
-          <button className={activePage === 'Activity' ? 'navButton active' : 'navButton'} onClick={() => setActivePage('Activity')}>Activity</button>
-          <button className={activePage === 'Setup' ? 'navButton active' : 'navButton'} onClick={() => setActivePage('Setup')}>Setup</button>
-        </div>
-
-        <div className='accountBox'>
-          <div className='profilePhoto'></div>
-          <div className='accountInfo'>
-            <p className='accountName'>Jane Doe</p>
-            <p className='accountEmail'>janedoe@gmail.com</p>
-          </div>
-        </div>
-
-      </aside>
+      <Sidebar activePage={activePage} setActivePage={setActivePage}></Sidebar>
 
 
       {/*main component*/}
