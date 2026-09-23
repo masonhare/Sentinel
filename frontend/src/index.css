@@ -7,3 +7,27 @@
 body{
   font-family: system-ui, sans-serif;
 }
+
+/*
+  Some of the colors were going to be using, though were not locked to these
+  just makes it easier to recognize and use the same colors where they should be
+  the same
+*/
+:root {
+  --bg: #0D0D14;
+  --surface: #17161F;
+  --elevated: #201E2B;
+  --border: #272531;
+  --text-primary: #E7E6F0;
+  --text-secondary: #9E9BB0;
+  --text-muted: #6E6B80;
+  --accent: #7C6FF0;
+  --accent-hover: #6355E0;
+  --accent-tint: #1B1830;
+  --ok: #22C55E;
+  --ok-tint: #14241A;
+  --watch: #F5A524;
+  --watch-tint: #2A2110;
+  --alert: #F0616D;
+  --alert-tint: #2C1519;
+}
