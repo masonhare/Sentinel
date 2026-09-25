@@ -10,14 +10,15 @@ Implement the first end-to-end path from fixture collection through observation 
 
 | ID | Task | Outcome |
 | --- | --- | --- |
-| W2-10 | Add fixture-based evaluation tests | Normal and changed scenarios validate expected detector behavior repeatably. |
-| W2-11 | Add evaluation metrics report | Fixture evaluation reports expected changes, detected changes, false positives, false negatives, and detection latency. |
 | W2-12 | Wire ingestion and detection in app layer | The application can run fixture collection, update storage, and report detected changes through existing core types. |
+| W2-13 | Draft Week 3 implementation plan | `docs/kanban/week-3.md`
 
 ## Done
 
 | ID | Task | Outcome |
 | --- | --- | --- |
+| W2-10 | Add fixture-based evaluation tests | Later fixture replays verify normal behavior and all four deviations, including daytime changes mixed with normal devices. Tests check the expected rule, device, evidence, status, timestamps, input preservation, and repeatability with fresh baselines and reversed input. `go test ./...` passes. |
+| W2-11 | Add evaluation metrics report | `go run ./cmd/evaluate` reports per-scenario expected/detected findings, false positives, false negatives, true positives, and detector execution latency, with aggregate finding counts. Scoring tests cover missed, extra, duplicate, and incorrectly attributed findings. Tests, build, and report execution passed; verified totals: 4 expected, 4 detected, 0 false positives, 0 false negatives. Timing meaning and limitations are documented in `docs/evaluation-report.md`. |
 | W2-01 | Add observation ingestion service | `ingest.Service` accepts `collect.Collector` output, validates observations, and writes them through `core.ObservationStore`. Unit tests cover valid ingestion, invalid collector output, dependency validation, cancellation, and returned-data ownership. |
 | W2-02 | Define observation store contract | `core.ObservationReader` and `core.ObservationStore` define storage-independent observation save and half-open time-window query behavior, with explicit invalid-observation and invalid-window errors. An in-memory implementation supports unit tests and later app wiring without SQLite. |
 | W2-03 | Add SQLite observation store | `store.SQLiteObservationStore` appends validated observation batches atomically and queries by exact device ID and `[start, end)` windows. Tests verify persistence across reopen, deterministic ordering, ownership, validation, cancellation, concurrent access, and storage errors. |
