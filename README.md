@@ -48,6 +48,18 @@ go run ./cmd/sentinel
 go test ./...
 ```
 
+## Fixture Metrics Report
+
+Run the normal fixture and four controlled change scenarios:
+
+```powershell
+go run ./cmd/evaluate
+```
+
+The JSON report includes expected and detected findings, false positives, false
+negatives, and detector execution time per scenario, plus overall finding counts.
+See `docs/evaluation-report.md` for scoring and timing definitions.
+
 ## Automated Checks
 
 The GitHub Actions workflow in `.github/workflows/go.yml` runs `go build ./...`
