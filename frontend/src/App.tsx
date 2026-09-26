@@ -2,6 +2,7 @@ import './App.css'
 import Sidebar from './components/Sidebar'
 import Topbar from './components/Topbar'
 import { useState } from 'react'
+import DevicesPage from './components/DevicesPage'
 
 function App(){
   const[activePage, setActivePage] = useState<string>('Overview')
@@ -21,7 +22,7 @@ function App(){
 
         {/*main content area component*/}
         <div className="content">
-          Main content goes here
+          {activePage === 'Devices' ? <DevicesPage /> : 'Main content goes here'}
         </div>
 
         
