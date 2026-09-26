@@ -1,10 +1,7 @@
 import './DevicesPage.css'
 
-const devices = [
-  { id: 'device-001', name: 'Office Laptop', ipAddress: '192.168.1.10', type: 'Laptop', status: 'Online', lastSeen: 'Sep 26, 2026' },
-  { id: 'device-002', name: 'Office Printer', ipAddress: '192.168.1.20', type: 'Printer', status: 'Online', lastSeen: 'Sep 26, 2026' },
-  { id: 'device-003', name: 'Unknown Device', ipAddress: '192.168.1.35', type: 'Unknown', status: 'Offline', lastSeen: 'Sep 26, 2026' },
-]
+import { mockDevices } from '../data/mockData'
+import './DevicesPage.css'
 
 function DevicesPage() {
   return (
@@ -24,23 +21,24 @@ function DevicesPage() {
             </tr>
           </thead>
           <tbody>
-            {devices.map((device) => (
+            {mockDevices.map((device) => (
               <tr key={device.id}>
                 <td>{device.name}</td>
                 <td>{device.ipAddress}</td>
                 <td>{device.type}</td>
                 <td>
-                  <span
-                    className={
-                      device.status === 'Online'
-                        ? 'deviceStatus online'
-                        : 'deviceStatus offline'
-                    }
-                  >
-                    {device.status}
+                  <span className={`deviceStatus ${device.status}`}>
+                    {device.status === 'online' ? 'Online' : 'Offline'}
                   </span>
                 </td>
-                <td>{device.lastSeen}</td>
+                <td>
+                  {new Intl.DateTimeFormat('en-US', {
+                    timeZone: 'UTC',
+                    month: 'short',
+                    day: 'numeric',
+                    year: 'numeric',
+                  }).format(new Date(device.lastSeen))}
+                </td>
               </tr>
             ))}
           </tbody>
