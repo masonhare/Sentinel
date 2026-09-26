@@ -1,5 +1,3 @@
-import './DevicesPage.css'
-
 import { mockDevices } from '../data/mockData'
 import './DevicesPage.css'
 
