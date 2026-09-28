@@ -13,33 +13,40 @@ The project focuses on metadata and behavior rather than encrypted payload inspe
 5. Detect meaningful changes from the baseline.
 6. Present evidence and risk context for user review.
 
-## Week 1 Foundation
+## Architecture and Milestones
 
-Week 1 establishes a buildable core that later collection, baseline, detection, and dashboard work can build on:
-
-- executable service entry point in `cmd/sentinel`
-- environment-backed configuration in `internal/config`
-- readiness checks in `internal/health`
-- observation and behavioral-change domain models in `internal/core`
-- fixture-backed collection adapter in `internal/collect`
-- in-memory behavioral-change storage in `internal/store`
+- **Week 1**: Domain models (`core.Observation`, `core.BehavioralChange`), in-memory change store, health checks, environment configuration, and fixture adapter.
+- **Week 2**: Observation ingestion pipeline (`ingest.Service`), feature extraction (`baseline.ExtractFeatures`), baseline modeling and learning (`baseline.Build`), SQLite and in-memory observation and baseline stores (`store.SQLiteObservationStore`, `store.SQLiteBaselineStore`), multi-rule change detector (`detect.Detector`), controlled scenario evaluation with scoring metrics (`evaluate.Run`, `cmd/evaluate`), and end-to-end application wiring (`app.App`).
+- **Week 3 (Planned)**: HTTP REST API for observations, baselines, devices, and changes; review triage endpoints; frontend dashboard integration; and live network collection adapters.
 
 ## Repository Layout
 
 | Path | Purpose |
 | --- | --- |
 | `cmd/sentinel` | Application entry point. |
-| `internal/app` | Application wiring. |
+| `cmd/evaluate` | Evaluation report runner for controlled fixtures. |
+| `internal/app` | Application layer wiring ingestion, storage, baselines, and detection. |
+| `internal/baseline` | Feature extraction and baseline builder. |
+| `internal/collect` | Collection interfaces, fixture replays, and canonical evaluation scenarios. |
 | `internal/config` | Environment-backed runtime configuration. |
-| `internal/collect` | Collection interfaces and imported fixture collector. |
-| `internal/core` | Domain types for observations and behavioral changes. |
-| `internal/health` | Readiness checks. |
-| `internal/store` | Initial in-memory storage implementation. |
+| `internal/core` | Domain types and storage interfaces for observations, baselines, and changes. |
+| `internal/detect` | Behavioral change detector across device, volume, destination, and timing rules. |
+| `internal/evaluate` | Fixture scoring, confusion matrix metrics, and report formatting. |
+| `internal/health` | Service readiness checks. |
+| `internal/ingest` | Metadata ingestion service persisting collector output. |
+| `internal/store` | SQLite and in-memory implementations of observation, baseline, and change stores. |
+| `frontend/` | React/Vite web dashboard scaffold. |
 
 ## Run
 
 ```powershell
 go run ./cmd/sentinel
+```
+
+To run a controlled fixture scenario through the application:
+
+```powershell
+cmd.exe /c "set SENTINEL_FIXTURE_SCENARIO=volume-spike&& go run ./cmd/sentinel"
 ```
 
 ## Test
@@ -83,13 +90,5 @@ go test ./...
 | `SENTINEL_ENV` | `development` | Runtime environment label. |
 | `SENTINEL_PORT` | `8080` | Planned service port. |
 | `SENTINEL_TIMEOUT` | `5s` | Default operation timeout. |
-
-## Collection Adapter
-
-Week 2 starts with imported fixture observations. The `internal/collect` package defines a `Collector` interface and a fixture collector that validates and replays normalized `core.Observation` values. Packet metadata, flow logs, and ARP/device discovery can be added later as additional adapters behind the same interface.
-
-## Next Milestones
-
-- Add persistent storage for observations, baselines, and detected changes.
-- Create repeatable test fixtures for normal behavior and controlled deviations.
-- Implement the first baseline and change-detection pass.
+| `SENTINEL_DATABASE_PATH` | `""` (in-memory) | Optional SQLite database path. |
+| `SENTINEL_FIXTURE_SCENARIO` | `""` | Optional fixture scenario to replay on startup (`normal`, `new-device`, `volume-spike`, `new-destination`, `unusual-timing`). |
