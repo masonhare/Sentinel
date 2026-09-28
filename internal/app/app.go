@@ -2,33 +2,346 @@ package app
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"io"
+	"strings"
+	"time"
 
+	"project-sentinel/internal/baseline"
+	"project-sentinel/internal/collect"
 	"project-sentinel/internal/config"
+	"project-sentinel/internal/core"
+	"project-sentinel/internal/detect"
 	"project-sentinel/internal/health"
+	"project-sentinel/internal/ingest"
+	"project-sentinel/internal/store"
 )
 
+// ErrNoCollector is returned when ingestion is requested without a configured collector.
+var ErrNoCollector = errors.New("no collector configured")
+
+// ErrNoDetector is returned when detection is requested without a configured detector.
+var ErrNoDetector = errors.New("no detector configured")
+
+// App coordinates health checks, metadata ingestion, storage, baseline models,
+// and change detection through core interfaces.
 type App struct {
-	config config.Config
-	health health.Checker
+	config           config.Config
+	health           health.Checker
+	collector        collect.Collector
+	observationStore core.ObservationStore
+	baselineStore    core.BaselineStore
+	changeStore      *store.ChangeStore
+	detector         *detect.Detector
+	ingestService    *ingest.Service
 }
 
-// New wires the application with the dependencies derived from its config.
-func New(cfg config.Config) App {
-	return App{
-		config: cfg,
-		health: health.NewChecker(cfg),
+// Option configures an App instance.
+type Option func(*App)
+
+// WithCollector sets the observation collector.
+func WithCollector(c collect.Collector) Option {
+	return func(a *App) {
+		a.collector = c
 	}
 }
 
-// Run performs startup checks and writes the ready message for the process.
-func (a App) Run(ctx context.Context, output io.Writer) error {
+// WithObservationStore sets the observation store.
+func WithObservationStore(s core.ObservationStore) Option {
+	return func(a *App) {
+		a.observationStore = s
+	}
+}
+
+// WithBaselineStore sets the baseline store.
+func WithBaselineStore(s core.BaselineStore) Option {
+	return func(a *App) {
+		a.baselineStore = s
+	}
+}
+
+// WithChangeStore sets the behavioral change store.
+func WithChangeStore(s *store.ChangeStore) Option {
+	return func(a *App) {
+		a.changeStore = s
+	}
+}
+
+// WithDetector sets the change detector.
+func WithDetector(d *detect.Detector) Option {
+	return func(a *App) {
+		a.detector = d
+	}
+}
+
+// WithHealthChecker sets the health checker.
+func WithHealthChecker(h health.Checker) Option {
+	return func(a *App) {
+		a.health = h
+	}
+}
+
+// New wires the application with default in-memory stores and configuration,
+// optionally customized with Option functions.
+func New(cfg config.Config, opts ...Option) *App {
+	obsStore := store.NewObservationMemoryStore()
+	baseStore := store.NewBaselineMemoryStore()
+	chStore := store.NewChangeStore()
+	detector, _ := detect.New(baseStore, detect.DefaultConfig())
+
+	a := &App{
+		config:           cfg,
+		health:           health.NewChecker(cfg),
+		observationStore: obsStore,
+		baselineStore:    baseStore,
+		changeStore:      chStore,
+		detector:         detector,
+	}
+
+	// If database path is configured, open SQLite stores
+	if strings.TrimSpace(cfg.DatabasePath) != "" {
+		if sObs, err := store.OpenSQLiteObservationStore(context.Background(), cfg.DatabasePath); err == nil {
+			a.observationStore = sObs
+		}
+		if sBase, err := store.OpenSQLiteBaselineStore(context.Background(), cfg.DatabasePath); err == nil {
+			a.baselineStore = sBase
+			a.detector, _ = detect.New(sBase, detect.DefaultConfig())
+		}
+	}
+
+	// If a fixture scenario is requested via configuration, wire it
+	if strings.TrimSpace(cfg.FixtureScenario) != "" {
+		wireFixtureScenario(a, cfg.FixtureScenario)
+	}
+
+	for _, opt := range opts {
+		opt(a)
+	}
+
+	// Update derived services if components changed
+	if a.detector == nil && a.baselineStore != nil {
+		a.detector, _ = detect.New(a.baselineStore, detect.DefaultConfig())
+	}
+	if a.collector != nil && a.observationStore != nil {
+		a.ingestService, _ = ingest.New(a.collector, a.observationStore)
+	}
+
+	return a
+}
+
+func wireFixtureScenario(a *App, scenarioName string) {
+	normal := collect.NormalEvaluationScenario()
+	baseTime := time.Date(2026, 9, 21, 9, 0, 0, 0, time.UTC)
+	// Seed normal baseline snapshots
+	features, err := baseline.ExtractFeatures(normal.Observations, baseTime, baseTime.Add(time.Hour))
+	if err == nil {
+		if snapshots, err := baseline.Build(features, baseTime.Add(time.Hour)); err == nil {
+			for _, snap := range snapshots {
+				_ = a.baselineStore.Save(context.Background(), snap)
+			}
+		}
+	}
+
+	if scenarioName == "normal" || scenarioName == "normal-network" {
+		a.collector = collect.NewFixtureCollector(normal.Observations)
+		return
+	}
+
+	for _, scenario := range collect.ChangedEvaluationScenarios() {
+		if scenario.Name == scenarioName {
+			// Offset observations by 24h as in evaluation replays
+			obs := append([]core.Observation(nil), scenario.Observations...)
+			for i := range obs {
+				obs[i].ObservedAt = obs[i].ObservedAt.Add(24 * time.Hour)
+			}
+			a.collector = collect.NewFixtureCollector(obs)
+			return
+		}
+	}
+}
+
+// Config returns the application's runtime configuration.
+func (a *App) Config() config.Config {
+	return a.config
+}
+
+// ObservationStore returns the configured observation store interface.
+func (a *App) ObservationStore() core.ObservationStore {
+	return a.observationStore
+}
+
+// BaselineStore returns the configured baseline store interface.
+func (a *App) BaselineStore() core.BaselineStore {
+	return a.baselineStore
+}
+
+// ChangeStore returns the behavioral change store.
+func (a *App) ChangeStore() *store.ChangeStore {
+	return a.changeStore
+}
+
+// Collector returns the configured observation collector.
+func (a *App) Collector() collect.Collector {
+	return a.collector
+}
+
+// Detector returns the configured change detector.
+func (a *App) Detector() *detect.Detector {
+	return a.detector
+}
+
+// Changes returns all currently stored behavioral changes in deterministic order.
+func (a *App) Changes() []core.BehavioralChange {
+	if a.changeStore == nil {
+		return nil
+	}
+	return a.changeStore.List()
+}
+
+// Ingest runs one collection pass through the ingestion service, persists observations,
+// and returns an independent copy of what was stored.
+func (a *App) Ingest(ctx context.Context) ([]core.Observation, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	if a.ingestService == nil {
+		if a.collector == nil {
+			return nil, ErrNoCollector
+		}
+		var err error
+		a.ingestService, err = ingest.New(a.collector, a.observationStore)
+		if err != nil {
+			return nil, err
+		}
+	}
+	return a.ingestService.Ingest(ctx)
+}
+
+// DetectChanges evaluates observations against stored baselines for a measurement window,
+// persists any detected behavioral changes, and returns them through core types.
+func (a *App) DetectChanges(ctx context.Context, observations []core.Observation, start, end, now time.Time) ([]core.BehavioralChange, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	if a.detector == nil {
+		return nil, ErrNoDetector
+	}
+	changes, err := a.detector.Detect(ctx, observations, start, end, now)
+	if err != nil {
+		return nil, err
+	}
+	if a.changeStore != nil {
+		for _, change := range changes {
+			if err := a.changeStore.Save(change); err != nil {
+				return nil, fmt.Errorf("store behavioral change: %w", err)
+			}
+		}
+	}
+	return changes, nil
+}
+
+// RunCycle collects fixture observations, updates observation storage, and reports
+// detected changes through core types. If window start or end is zero, the window
+// is inferred from the first observation's hour.
+func (a *App) RunCycle(ctx context.Context, start, end, now time.Time) ([]core.BehavioralChange, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	observations, err := a.Ingest(ctx)
+	if err != nil {
+		return nil, err
+	}
+	if len(observations) == 0 {
+		return nil, nil
+	}
+	if start.IsZero() || end.IsZero() {
+		start = observations[0].ObservedAt.Truncate(time.Hour)
+		end = start.Add(time.Hour)
+	}
+	if now.IsZero() {
+		now = end
+	}
+	return a.DetectChanges(ctx, observations, start, end, now)
+}
+
+// SeedNormalBaselines extracts and stores baseline snapshots from the normal evaluation scenario.
+func (a *App) SeedNormalBaselines(ctx context.Context) ([]core.BaselineSnapshot, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	normal := collect.NormalEvaluationScenario()
+	baseTime := time.Date(2026, 9, 21, 9, 0, 0, 0, time.UTC)
+	features, err := baseline.ExtractFeatures(normal.Observations, baseTime, baseTime.Add(time.Hour))
+	if err != nil {
+		return nil, fmt.Errorf("extract baseline features: %w", err)
+	}
+	snapshots, err := baseline.Build(features, baseTime.Add(time.Hour))
+	if err != nil {
+		return nil, fmt.Errorf("build baseline snapshots: %w", err)
+	}
+	for _, snap := range snapshots {
+		if err := a.baselineStore.Save(ctx, snap); err != nil {
+			return nil, fmt.Errorf("save baseline snapshot for %s: %w", snap.DeviceID, err)
+		}
+	}
+	return snapshots, nil
+}
+
+// Run performs startup checks, writes the ready message, and if a collector is configured,
+// runs fixture collection, updates storage, and reports detected changes.
+func (a *App) Run(ctx context.Context, output io.Writer) error {
 	report := a.health.Check(ctx)
 	if !report.Ready {
 		return fmt.Errorf("health check failed: %s", report.Message)
 	}
 
-	_, err := fmt.Fprintf(output, "%s core ready in %s mode\n", a.config.ServiceName, a.config.Environment)
-	return err
+	if _, err := fmt.Fprintf(output, "%s core ready in %s mode\n", a.config.ServiceName, a.config.Environment); err != nil {
+		return err
+	}
+
+	if a.collector == nil {
+		return nil
+	}
+
+	observations, err := a.Ingest(ctx)
+	if err != nil {
+		if errors.Is(err, collect.ErrNoObservations) {
+			_, err = fmt.Fprintln(output, "no observations collected")
+			return err
+		}
+		return fmt.Errorf("collection failed: %w", err)
+	}
+
+	if _, err := fmt.Fprintf(output, "ingested %d observation(s)\n", len(observations)); err != nil {
+		return err
+	}
+
+	if len(observations) == 0 || a.detector == nil {
+		return nil
+	}
+
+	windowStart := observations[0].ObservedAt.Truncate(time.Hour)
+	windowEnd := windowStart.Add(time.Hour)
+	now := windowEnd
+
+	changes, err := a.DetectChanges(ctx, observations, windowStart, windowEnd, now)
+	if err != nil {
+		return fmt.Errorf("detection failed: %w", err)
+	}
+
+	if len(changes) == 0 {
+		_, err = fmt.Fprintln(output, "no behavioral changes detected")
+		return err
+	}
+
+	if _, err := fmt.Fprintf(output, "detected %d behavioral change(s):\n", len(changes)); err != nil {
+		return err
+	}
+	for _, change := range changes {
+		if _, err := fmt.Fprintf(output, "- [%s] %s: %s\n", change.Risk, change.DeviceID, change.Summary); err != nil {
+			return err
+		}
+	}
+	return nil
 }

@@ -8,15 +8,14 @@ Implement the first end-to-end path from fixture collection through observation 
 
 ## Ready
 
-| ID | Task | Outcome |
-| --- | --- | --- |
-| W2-12 | Wire ingestion and detection in app layer | The application can run fixture collection, update storage, and report detected changes through existing core types. |
-| W2-13 | Draft Week 3 implementation plan | `docs/kanban/week-3.md`
+None
 
 ## Done
 
 | ID | Task | Outcome |
 | --- | --- | --- |
+| W2-12 | Wire ingestion and detection in app layer | `internal/app.App` coordinates health checks, fixture ingestion, storage, baseline models, and change detection behind core interfaces (`core.ObservationStore`, `core.BaselineStore`). The application supports both in-memory and SQLite-backed storage, seeds baseline snapshots, and reports detected changes through existing core types (`[]core.BehavioralChange`). Unit tests verify end-to-end cycles, normal fixtures (zero changes), all four controlled deviations, store swappability, output reporting, and cancellation. |
+| W2-13 | Draft Week 3 implementation plan | `docs/kanban/week-3.md` defines HTTP API endpoints (`/api/health`, `/api/changes`, `/api/observations`, `/api/devices`), triage review workflows, frontend integration, live collection adapters, and periodic analysis runners. |
 | W2-10 | Add fixture-based evaluation tests | Later fixture replays verify normal behavior and all four deviations, including daytime changes mixed with normal devices. Tests check the expected rule, device, evidence, status, timestamps, input preservation, and repeatability with fresh baselines and reversed input. `go test ./...` passes. |
 | W2-11 | Add evaluation metrics report | `go run ./cmd/evaluate` reports per-scenario expected/detected findings, false positives, false negatives, true positives, and detector execution latency, with aggregate finding counts. Scoring tests cover missed, extra, duplicate, and incorrectly attributed findings. Tests, build, and report execution passed; verified totals: 4 expected, 4 detected, 0 false positives, 0 false negatives. Timing meaning and limitations are documented in `docs/evaluation-report.md`. |
 | W2-01 | Add observation ingestion service | `ingest.Service` accepts `collect.Collector` output, validates observations, and writes them through `core.ObservationStore`. Unit tests cover valid ingestion, invalid collector output, dependency validation, cancellation, and returned-data ownership. |
