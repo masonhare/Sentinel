@@ -92,3 +92,13 @@ go test ./...
 | `SENTINEL_TIMEOUT` | `5s` | Default operation timeout. |
 | `SENTINEL_DATABASE_PATH` | `""` (in-memory) | Optional SQLite database path. |
 | `SENTINEL_FIXTURE_SCENARIO` | `""` | Optional fixture scenario to replay on startup (`normal`, `new-device`, `volume-spike`, `new-destination`, `unusual-timing`). |
+
+When a database path is configured, both SQLite stores must initialize successfully.
+If either fails, startup reports the database initialization error and exits without
+falling back to memory. The parent directory must already exist. Without a database
+path, the application uses in-memory stores.
+
+Go callers must handle the error returned by `app.New` and call `App.Close` when
+finished. Failed database initialization releases connections already opened;
+`Close` releases application-opened stores, while stores supplied through options
+remain the caller's responsibility.
