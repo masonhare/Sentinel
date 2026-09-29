@@ -35,6 +35,7 @@ type App struct {
 	changeStore      *store.ChangeStore
 	detector         *detect.Detector
 	ingestService    *ingest.Service
+	ownedStores      []io.Closer
 }
 
 // Option configures an App instance.
@@ -83,8 +84,10 @@ func WithHealthChecker(h health.Checker) Option {
 }
 
 // New wires the application with default in-memory stores and configuration,
-// optionally customized with Option functions.
-func New(cfg config.Config, opts ...Option) *App {
+// optionally customized with Option functions. A configured database must open
+// successfully; initialization errors never fall back to memory. Call Close
+// when finished to release database connections opened by New.
+func New(cfg config.Config, opts ...Option) (*App, error) {
 	obsStore := store.NewObservationMemoryStore()
 	baseStore := store.NewBaselineMemoryStore()
 	chStore := store.NewChangeStore()
@@ -101,13 +104,19 @@ func New(cfg config.Config, opts ...Option) *App {
 
 	// If database path is configured, open SQLite stores
 	if strings.TrimSpace(cfg.DatabasePath) != "" {
-		if sObs, err := store.OpenSQLiteObservationStore(context.Background(), cfg.DatabasePath); err == nil {
-			a.observationStore = sObs
+		sObs, err := store.OpenSQLiteObservationStore(context.Background(), cfg.DatabasePath)
+		if err != nil {
+			return nil, fmt.Errorf("initialize configured observation database %q: %w", cfg.DatabasePath, err)
 		}
-		if sBase, err := store.OpenSQLiteBaselineStore(context.Background(), cfg.DatabasePath); err == nil {
-			a.baselineStore = sBase
-			a.detector, _ = detect.New(sBase, detect.DefaultConfig())
+		a.ownedStores = append(a.ownedStores, sObs)
+		sBase, err := store.OpenSQLiteBaselineStore(context.Background(), cfg.DatabasePath)
+		if err != nil {
+			return nil, errors.Join(fmt.Errorf("initialize configured baseline database %q: %w", cfg.DatabasePath, err), a.Close())
 		}
+		a.ownedStores = append(a.ownedStores, sBase)
+		a.observationStore = sObs
+		a.baselineStore = sBase
+		a.detector, _ = detect.New(sBase, detect.DefaultConfig())
 	}
 
 	// If a fixture scenario is requested via configuration, wire it
@@ -127,7 +136,18 @@ func New(cfg config.Config, opts ...Option) *App {
 		a.ingestService, _ = ingest.New(a.collector, a.observationStore)
 	}
 
-	return a
+	return a, nil
+}
+
+// Close releases only stores opened by New, including those replaced by options.
+// Injected stores remain owned by the caller. Call after operations have stopped.
+func (a *App) Close() error {
+	var result error
+	for i := len(a.ownedStores) - 1; i >= 0; i-- {
+		result = errors.Join(result, a.ownedStores[i].Close())
+	}
+	a.ownedStores = nil
+	return result
 }
 
 func wireFixtureScenario(a *App, scenarioName string) {

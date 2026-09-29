@@ -25,9 +25,23 @@ func testConfig() config.Config {
 	}
 }
 
+func newTestApp(t *testing.T, cfg config.Config, opts ...app.Option) *app.App {
+	t.Helper()
+	a, err := app.New(cfg, opts...)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		if err := a.Close(); err != nil {
+			t.Error(err)
+		}
+	})
+	return a
+}
+
 func TestApp_ReadyOutputWithoutCollector(t *testing.T) {
 	cfg := testConfig()
-	application := app.New(cfg)
+	application := newTestApp(t, cfg)
 
 	var buf bytes.Buffer
 	if err := application.Run(context.Background(), &buf); err != nil {
@@ -46,7 +60,7 @@ func TestApp_HealthCheckFailure(t *testing.T) {
 		ServiceName: "", // blank service name triggers health failure
 		Environment: "test",
 	})
-	application := app.New(cfg, app.WithHealthChecker(unhealthyChecker))
+	application := newTestApp(t, cfg, app.WithHealthChecker(unhealthyChecker))
 
 	var buf bytes.Buffer
 	err := application.Run(context.Background(), &buf)
@@ -66,7 +80,7 @@ func TestApp_IngestionUpdatesStorage_InMemory(t *testing.T) {
 	collector := collect.NewFixtureCollector(normal.Observations)
 	obsStore := store.NewObservationMemoryStore()
 
-	application := app.New(cfg,
+	application := newTestApp(t, cfg,
 		app.WithCollector(collector),
 		app.WithObservationStore(obsStore),
 	)
@@ -112,7 +126,7 @@ func TestApp_IngestionUpdatesStorage_SQLite(t *testing.T) {
 	normal := collect.NormalEvaluationScenario()
 	collector := collect.NewFixtureCollector(normal.Observations)
 
-	application := app.New(cfg,
+	application := newTestApp(t, cfg,
 		app.WithCollector(collector),
 		app.WithObservationStore(sObs),
 		app.WithBaselineStore(sBase),
@@ -145,7 +159,7 @@ func TestApp_RunCycle_NormalFixtureProducesNoChanges(t *testing.T) {
 	normal := collect.NormalEvaluationScenario()
 	collector := collect.NewFixtureCollector(normal.Observations)
 
-	application := app.New(cfg, app.WithCollector(collector))
+	application := newTestApp(t, cfg, app.WithCollector(collector))
 
 	// Seed normal baseline
 	if _, err := application.SeedNormalBaselines(ctx); err != nil {
@@ -185,7 +199,7 @@ func TestApp_RunCycle_ChangedScenarios(t *testing.T) {
 			}
 			collector := collect.NewFixtureCollector(shiftedObs)
 
-			application := app.New(cfg, app.WithCollector(collector))
+			application := newTestApp(t, cfg, app.WithCollector(collector))
 
 			// Seed normal baselines
 			if _, err := application.SeedNormalBaselines(ctx); err != nil {
@@ -242,7 +256,7 @@ func TestApp_Run_ReportsDetectedChanges(t *testing.T) {
 	}
 
 	collector := collect.NewFixtureCollector(shiftedObs)
-	application := app.New(cfg, app.WithCollector(collector))
+	application := newTestApp(t, cfg, app.WithCollector(collector))
 
 	// Seed normal baselines
 	if _, err := application.SeedNormalBaselines(ctx); err != nil {
@@ -276,7 +290,7 @@ func TestApp_ConfigurationFixtureScenario(t *testing.T) {
 		FixtureScenario: "volume-spike",
 	}
 
-	application := app.New(cfg)
+	application := newTestApp(t, cfg)
 
 	var buf bytes.Buffer
 	if err := application.Run(context.Background(), &buf); err != nil {
@@ -299,7 +313,7 @@ func TestApp_Cancellation(t *testing.T) {
 	cfg := testConfig()
 	normal := collect.NormalEvaluationScenario()
 	collector := collect.NewFixtureCollector(normal.Observations)
-	application := app.New(cfg, app.WithCollector(collector))
+	application := newTestApp(t, cfg, app.WithCollector(collector))
 
 	if _, err := application.Ingest(ctx); err == nil {
 		t.Error("expected context canceled error from Ingest")
