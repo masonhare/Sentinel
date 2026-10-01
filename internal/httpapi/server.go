@@ -1,0 +1,123 @@
+// Package httpapi provides the HTTP transport for Sentinel's API handlers.
+package httpapi
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"net"
+	"net/http"
+	"time"
+)
+
+// Server exposes a router for later endpoint registration. Configure routes
+// before serving. The same timeout bounds requests and graceful shutdown.
+type Server struct {
+	Router  *http.ServeMux
+	http    *http.Server
+	timeout time.Duration
+}
+
+func New(port int, timeout time.Duration, origins []string) (*Server, error) {
+	if port < 1 || port > 65535 {
+		return nil, errors.New("HTTP port must be between 1 and 65535")
+	}
+	if timeout <= 0 {
+		return nil, errors.New("HTTP timeout must be positive")
+	}
+	router := http.NewServeMux()
+	router.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusNotFound)
+		fmt.Fprintln(w, `{"error":"not found"}`)
+	})
+	handler := cors(http.TimeoutHandler(router, timeout, `{"error":"request timed out"}`), origins)
+	return &Server{
+		Router: router, timeout: timeout,
+		http: &http.Server{
+			Addr: fmt.Sprintf(":%d", port), Handler: handler,
+			ReadHeaderTimeout: timeout, ReadTimeout: timeout,
+			// Leave time for TimeoutHandler to write its timeout response.
+			WriteTimeout: timeout + time.Second, IdleTimeout: 60 * time.Second,
+			MaxHeaderBytes: 1 << 20,
+		},
+	}, nil
+}
+
+func (s *Server) Handler() http.Handler { return s.http.Handler }
+
+// ListenAndServe reports bind errors and otherwise serves until canceled.
+func (s *Server) ListenAndServe(ctx context.Context) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	listener, err := net.Listen("tcp", s.http.Addr)
+	if err != nil {
+		return fmt.Errorf("listen HTTP: %w", err)
+	}
+	return s.Serve(ctx, listener)
+}
+
+// Serve takes ownership of listener. Cancellation stops accepting requests and
+// allows active handlers to finish; deadline expiry force-closes connections.
+func (s *Server) Serve(ctx context.Context, listener net.Listener) error {
+	if err := ctx.Err(); err != nil {
+		listener.Close()
+		return err
+	}
+	done := make(chan error, 1)
+	go func() { done <- s.http.Serve(listener) }()
+	select {
+	case err := <-done:
+		if errors.Is(err, http.ErrServerClosed) {
+			return nil
+		}
+		return err
+	case <-ctx.Done():
+		shutdownCtx, cancel := context.WithTimeout(context.Background(), s.timeout)
+		defer cancel()
+		err := s.http.Shutdown(shutdownCtx)
+		if err != nil {
+			err = errors.Join(err, s.http.Close())
+		}
+		serveErr := <-done
+		if !errors.Is(serveErr, http.ErrServerClosed) {
+			err = errors.Join(err, serveErr)
+		}
+		return err
+	}
+}
+
+func cors(next http.Handler, origins []string) http.Handler {
+	allowed := make(map[string]bool)
+	for _, origin := range origins {
+		if origin != "" {
+			allowed[origin] = true
+		}
+	}
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Add("Vary", "Origin")
+		origin := r.Header.Get("Origin")
+		if origin != "" {
+			if !allowed[origin] {
+				http.Error(w, "origin not allowed", http.StatusForbidden)
+				return
+			}
+			w.Header().Set("Access-Control-Allow-Origin", origin)
+		}
+		if r.Method == http.MethodOptions && r.Header.Get("Access-Control-Request-Method") != "" {
+			w.Header().Add("Vary", "Access-Control-Request-Method")
+			w.Header().Add("Vary", "Access-Control-Request-Headers")
+			method := r.Header.Get("Access-Control-Request-Method")
+			if method != "GET" && method != "PATCH" && method != "POST" && method != "OPTIONS" {
+				http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+				return
+			}
+			w.Header().Set("Access-Control-Allow-Methods", "GET, PATCH, POST, OPTIONS")
+			w.Header().Set("Access-Control-Allow-Headers", "Content-Type")
+			w.WriteHeader(http.StatusNoContent)
+			return
+		}
+		next.ServeHTTP(w, r)
+	})
+}

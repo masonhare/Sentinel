@@ -181,6 +181,11 @@ func wireFixtureScenario(a *App, scenarioName string) {
 	}
 }
 
+// Health returns readiness from the application's configured checker.
+func (a *App) Health(ctx context.Context) health.Report {
+	return a.health.Check(ctx)
+}
+
 // Config returns the application's runtime configuration.
 func (a *App) Config() config.Config {
 	return a.config

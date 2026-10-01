@@ -3,6 +3,7 @@ package config
 import (
 	"os"
 	"strconv"
+	"strings"
 	"time"
 )
 
@@ -20,6 +21,7 @@ type Config struct {
 	Timeout         time.Duration
 	DatabasePath    string
 	FixtureScenario string
+	CORSOrigins     []string
 }
 
 // LoadFromEnv builds runtime configuration from SENTINEL_* environment variables.
@@ -41,7 +43,19 @@ func LoadFromEnv() Config {
 		Timeout:         envDuration("SENTINEL_TIMEOUT", defaultTimeout),
 		DatabasePath:    dbPath,
 		FixtureScenario: fixture,
+		CORSOrigins:     corsOrigins(),
 	}
+}
+
+func corsOrigins() []string {
+	value := envString("SENTINEL_CORS_ORIGINS", "http://localhost:5173,http://127.0.0.1:5173")
+	var origins []string
+	for _, origin := range strings.Split(value, ",") {
+		if origin = strings.TrimSpace(origin); origin != "" {
+			origins = append(origins, origin)
+		}
+	}
+	return origins
 }
 
 func envString(key string, fallback string) string {

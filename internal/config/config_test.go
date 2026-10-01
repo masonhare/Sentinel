@@ -2,9 +2,26 @@ package config
 
 import (
 	"os"
+	"reflect"
 	"testing"
 	"time"
 )
+
+func TestCORSOrigins(t *testing.T) {
+	for _, tc := range []struct {
+		value string
+		want  []string
+	}{
+		{"", []string{"http://localhost:5173", "http://127.0.0.1:5173"}},
+		{" http://localhost:3000, ,http://example.test ", []string{"http://localhost:3000", "http://example.test"}},
+		{" ", nil},
+	} {
+		t.Setenv("SENTINEL_CORS_ORIGINS", tc.value)
+		if got := LoadFromEnv().CORSOrigins; !reflect.DeepEqual(got, tc.want) {
+			t.Fatalf("origins %q: got %v, want %v", tc.value, got, tc.want)
+		}
+	}
+}
 
 func TestLoadFromEnv_Defaults(t *testing.T) {
 	// Ensure clean environment for test

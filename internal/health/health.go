@@ -2,7 +2,6 @@ package health
 
 import (
 	"context"
-	"fmt"
 	"time"
 
 	"project-sentinel/internal/config"
@@ -50,7 +49,7 @@ func (c Checker) Check(ctx context.Context) Report {
 	return Report{
 		Service: c.config.ServiceName,
 		Ready:   true,
-		Message: fmt.Sprintf("listening on port %d", c.config.Port),
+		Message: "startup checks passed",
 		Checked: time.Now().UTC(),
 	}
 }

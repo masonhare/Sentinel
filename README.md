@@ -43,6 +43,71 @@ The project focuses on metadata and behavior rather than encrypted payload inspe
 go run ./cmd/sentinel
 ```
 
+Sentinel performs its startup/fixture pass, then serves HTTP on port 8080
+(override with `SENTINEL_PORT`). Press Ctrl+C to stop accepting requests and allow
+active requests to finish. Connections are force-closed if the shutdown deadline
+expires, then application-owned database stores are closed.
+
+W3-01 provides the router; business endpoints are added in subsequent tasks.
+An unregistered path currently returns HTTP 404 with `{"error":"not found"}`.
+The health endpoint is available:
+
+```powershell
+Invoke-RestMethod http://localhost:8080/api/health
+```
+
+It returns service, environment, ready, message, and checked (UTC). Ready uses
+HTTP 200; unready uses HTTP 503. Readiness currently checks startup configuration
+and cancellation, not network connectivity or an ongoing database probe.
+
+Findings are available through `GET /api/changes` and `GET /api/changes/{id}`.
+To populate a finding, start Sentinel with a fixture:
+
+```powershell
+$env:SENTINEL_FIXTURE_SCENARIO = "volume-spike"
+go run ./cmd/sentinel
+```
+
+In another terminal:
+
+```powershell
+$changes = Invoke-RestMethod 'http://localhost:8080/api/changes?deviceId=laptop-a&risk=medium&status=detected'
+$changes
+Invoke-RestMethod "http://localhost:8080/api/changes/$($changes[0].id)"
+```
+
+Update a finding's review status using its ID:
+
+```powershell
+Invoke-RestMethod -Method Patch -Uri "http://localhost:8080/api/changes/$($changes[0].id)" -ContentType 'application/json' -Body '{"status":"reviewing"}'
+```
+
+Allowed targets are reviewing, explained, and dismissed. The response includes
+the saved status and updatedAt; repeating the same status preserves its timestamp.
+Review changes are kept in memory for this process, including when SQLite is
+configured for observations and baselines.
+
+Inspect a device's current normal-behavior baseline (the fixture run seeds it):
+
+```powershell
+Invoke-RestMethod http://localhost:8080/api/baselines/laptop-a
+```
+
+The response includes destinations, byte/connection ranges, training timestamps,
+the measurement interval, and recurring UTC activity windows. Durations include
+units, such as `1h0m0s`. A device without a saved baseline returns HTTP 404.
+
+The list is an array (`[]` if empty), and detail is an object. Findings remain in
+memory for the current process. After stopping the fixture run, remove its setting
+with `Remove-Item Env:SENTINEL_FIXTURE_SCENARIO` in the startup terminal.
+
+`SENTINEL_TIMEOUT` bounds header/body reads, handler execution, and graceful
+shutdown. Handler timeout returns HTTP 503 and cancels the request context;
+handlers must respect that context. The server stays running between requests.
+CORS allows `http://localhost:5173` and `http://127.0.0.1:5173` by default.
+Override with comma-separated `SENTINEL_CORS_ORIGINS`. Preflight supports
+GET, PATCH, POST, OPTIONS and the Content-Type header; credentials are not enabled.
+
 To run a controlled fixture scenario through the application:
 
 ```powershell
@@ -69,6 +134,17 @@ See `docs/evaluation-report.md` for scoring and timing definitions.
 
 ## Automated Checks
 
+API integration tests run a real HTTP test server with fixture-generated findings,
+using both memory and SQLite observation/baseline storage. They check health,
+finding queries, baseline inspection, review updates, JSON contracts, and deadline
+cancellation. Finding/review storage remains in memory in both configurations.
+
+```powershell
+go test ./internal/httpapi -run TestAPIIntegration -v
+```
+
+Observation/device endpoint coverage will be added when those APIs are implemented.
+
 The GitHub Actions workflow in `.github/workflows/go.yml` runs `go build ./...`
 and `go test ./...` on pushes and pull requests. It uses the Go version declared
 in `go.mod` and read-only repository permissions. A build or test failure fails
@@ -88,8 +164,9 @@ go test ./...
 | --- | --- | --- |
 | `SENTINEL_SERVICE_NAME` | `sentinel` | Service name used in readiness output. |
 | `SENTINEL_ENV` | `development` | Runtime environment label. |
-| `SENTINEL_PORT` | `8080` | Planned service port. |
-| `SENTINEL_TIMEOUT` | `5s` | Default operation timeout. |
+| `SENTINEL_PORT` | `8080` | HTTP server port. |
+| `SENTINEL_TIMEOUT` | `5s` | HTTP request/read and shutdown timeout; write timeout has an additional second. |
+| `SENTINEL_CORS_ORIGINS` | `http://localhost:5173,http://127.0.0.1:5173` | Comma-separated browser origins allowed by CORS. |
 | `SENTINEL_DATABASE_PATH` | `""` (in-memory) | Optional SQLite database path. |
 | `SENTINEL_FIXTURE_SCENARIO` | `""` | Optional fixture scenario to replay on startup (`normal`, `new-device`, `volume-spike`, `new-destination`, `unusual-timing`). |
 

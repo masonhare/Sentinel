@@ -27,8 +27,6 @@ usable endpoints. The completed W3-13 priority records its importance, not remai
 
 | ID | Priority | Task | Outcome |
 | --- | --- | --- | --- |
-| W3-07 | Medium | Implement baseline inspection API | `GET /api/baselines/{deviceId}` returns current baseline snapshot (destinations, volume ranges, activity windows) for UI comparison. |
-| W3-08 | High | Add API integration and contract tests | End-to-end HTTP tests verify JSON structure, error handling, cancellation, and alignment with `docs/frontend-api-contracts.md`. |
 | W3-09 | High | Connect frontend dashboard to backend API | Frontend React app replaces static mocks with live backend endpoints for health, overview metrics, devices, and change review. |
 | W3-10 | Medium | Design live network collection adapter | `collect.PacketCollector` or flow log adapter captures network metadata from test router/interface, implementing `collect.Collector`. |
 | W3-11 | Medium | Implement periodic analysis scheduler | Configurable background loop in `App` runs collection, storage, and detection at regular measurement intervals. |
@@ -38,17 +36,24 @@ usable endpoints. The completed W3-13 priority records its importance, not remai
 
 | ID | Priority | Task | Outcome |
 | --- | --- | --- | --- |
-| W3-01 | Highest | Add HTTP server skeleton and routing | Application starts an HTTP server on configured port with graceful shutdown, timeout handling, and CORS support. |
-| W3-02 | High | Implement health check endpoint | `GET /api/health` returns service readiness, environment, and check timestamp matching contract. |
-| W3-03 | High | Implement behavioral changes API | `GET /api/changes` and `GET /api/changes/{id}` return detected changes with filtering by device, risk, and status. |
-| W3-04 | High | Implement change triage status endpoint | `PATCH /api/changes/{id}` updates workflow status (`reviewing`, `explained`, `dismissed`) with validation and audit timestamps. |
 | W3-05 | High | Implement observations query API | `GET /api/observations` allows querying historical observations by device ID and `[start, end)` time window. |
 | W3-06 | High | Implement device inventory API | `GET /api/devices` returns known devices, last seen timestamps, traffic totals, and open change counts. |
+
+## In Progress
+
+| ID | Priority | Task | Outcome |
+| --- | --- | --- | --- |
+| W3-08 | High | Add API integration and contract tests | Real HTTP workflow tests cover health, findings, review updates, and baseline inspection with memory/SQLite observation and baseline stores. Verify camelCase JSON, evidence, UTC timestamps, filtering after updates, error responses, CORS headers, and request deadlines reaching storage. Tests and build pass. Remaining: observation/device API coverage once W3-05 and W3-06 are implemented. |
 
 ## Done
 
 | ID | Priority | Task | Outcome |
 | --- | --- | --- | --- |
+| W3-07 | Medium | Implement baseline inspection API | `GET /api/baselines/{deviceId}` returns the current snapshot through `core.BaselineReader`, with camelCase JSON, UTC timestamps, explicit duration strings, destinations, byte/connection ranges, and UTC activity windows. Tests cover memory and SQLite readers, snapshot replacement, empty arrays, exact IDs, missing/invalid IDs, methods, cancellation, and store failures. Tests and build pass. |
+| W3-04 | High | Implement change triage status endpoint | `PATCH /api/changes/{id}` validates JSON review statuses and atomically saves status plus UTC updatedAt in the existing memory store, preserving other fields. Supports reviewing/explained/dismissed and reopening; identical-status retries are no-ops. Tests cover read-after-write, invalid requests, cancellation, timestamps, ownership, and concurrent updates. Tests and build pass. Updates survive subsequent requests, not process restart; durable finding storage remains future work. |
+| W3-03 | High | Implement behavioral changes API | `GET /api/changes` lists findings in store order with exact deviceId, risk, and status filters combined using AND; `GET /api/changes/{id}` returns one finding. Uses camelCase JSON and UTC timestamps including evidence, empty arrays for no matches, and JSON 400/404/405/500 errors. Filter, serialization, ordering, empty-store, detail, and error tests pass; build passes. |
+| W3-02 | High | Implement health check endpoint | `GET /api/health` uses the application readiness checker and returns camelCase JSON with service, environment, ready, message, and a UTC checked timestamp. Ready responses use 200; unready responses use 503; unsupported methods use 405. Tests cover JSON, timestamps, readiness, cancellation, CORS, and method handling. Tests and build pass. |
+| W3-01 | Highest | Add HTTP server skeleton and routing | `cmd/sentinel` starts the `internal/httpapi` server on the configured port after startup analysis. Includes extensible routing, request/read/write timeouts, configurable CORS, signal-driven graceful shutdown, and database cleanup. Tests cover routing, CORS, request cancellation, active-request draining, and occupied-port errors. Tests and build pass. |
 | W3-13 | High | Report configured database initialization failures instead of silently using memory | `app.New` returns an error when either configured SQLite store cannot initialize. Startup stops with a clear error, partially opened connections are released, and memory remains the default when no database path is configured. `App.Close` releases application-owned stores. Tests and build pass. |
 
 ### W3-13 task details
@@ -74,7 +79,6 @@ Files added/updated:
 - `README.md`
 - `docs/kanban/week-3.md`
 
-Jira issue key: not yet recorded. W3-13 is the repository task identifier; this document does not create or update a Jira issue.
 
 ## Acceptance Criteria
 
