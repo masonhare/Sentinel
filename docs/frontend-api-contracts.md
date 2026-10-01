@@ -1,6 +1,6 @@
 # Frontend API Contracts
 
-This document identifies the initial data that the Project Sentinel frontend will need from the backend. These endpoints are proposals for team coordination and have not been implemented yet.
+This document identifies the initial data that the Project Sentinel frontend needs. Health, behavioral-change read, review-status, and baseline inspection endpoints are implemented; observation endpoints below remain proposals.
 
 ## General Format
 
@@ -17,9 +17,13 @@ The frontend needs to display whether the Sentinel service is ready.
 
 `GET /api/health`
 
+Implemented in W3-02. Returns HTTP 200 when ready or 503 when unready; unsupported
+methods return 405. Responses use `application/json` and `Cache-Control: no-store`.
+
 ### Required Data
 
 - `service`
+- `environment`
 - `ready`
 - `message`
 - `checked`
@@ -29,8 +33,9 @@ The frontend needs to display whether the Sentinel service is ready.
 ```json
 {
   "service": "sentinel",
+  "environment": "development",
   "ready": true,
-  "message": "listening on port 8080",
+  "message": "startup checks passed",
   "checked": "2026-09-20T21:45:00Z"
 }
 ```
@@ -43,6 +48,43 @@ The frontend needs to display behavioral changes detected by Sentinel.
 
 - `GET /api/changes`
 - `GET /api/changes/{changeId}`
+
+Implemented in W3-03. The list returns a JSON array, ordered by creation time
+(earliest first), then ID. An empty store or no matches returns `[]` with HTTP 200.
+The detail route returns a single object or HTTP 404 if the ID does not exist.
+
+List filters: `deviceId`, `risk`, and `status`, combined with AND. Values are exact
+and case-sensitive. Each supplied filter must have one nonblank value. Unsupported
+filters, repeated values, and invalid risk/status values return HTTP 400.
+Example: `/api/changes?deviceId=laptop-a&risk=medium&status=detected`.
+Unsupported methods return 405; unexpected lookup failures return 500 without
+exposing internal error details. Responses use JSON and `Cache-Control: no-store`.
+Finding storage is currently in memory.
+
+### Review status update (implemented W3-04)
+
+`PATCH /api/changes/{changeId}` with `Content-Type: application/json`:
+
+```json
+{"status":"reviewing"}
+```
+
+Allowed targets: `reviewing`, `explained`, `dismissed`. An existing finding can
+move to any of these targets, including reopening an explained/dismissed finding
+as reviewing. `detected` is the initial detector state and cannot be set through
+this endpoint. No stricter transition graph was specified by the Week 3 task.
+
+HTTP 200 returns the complete updated change in the same format as GET. Only
+status and updatedAt change. The server sets updatedAt in UTC and keeps it
+increasing; identical-status retries leave the timestamp unchanged. CreatedAt,
+evidence, summary, risk, and identifiers are preserved. Updates are atomic and
+visible to subsequent list/detail requests. They are stored in memory and do not
+survive restarting the process, even when observation/baseline SQLite is enabled.
+
+HTTP errors: 400 for malformed/extra JSON, unknown fields or invalid/missing
+status; 404 for a missing finding; 413 for bodies exceeding 4096 bytes; 415 for
+unsupported content type; 503 for cancellation; 500 for unexpected update errors.
+Requests accept exactly one JSON value and only the status field.
 
 ### Required Data
 
@@ -117,6 +159,39 @@ The frontend may need historical observations for traffic charts and supporting 
 - `connections`
 - `observedAt`
 
+## Baseline inspection (implemented W3-07)
+
+`GET /api/baselines/{deviceId}` returns the last successfully saved current
+snapshot for that exact device ID. Encode the ID as a URL path segment.
+
+Example response (HTTP 200):
+
+```json
+{
+  "deviceId": "laptop-a",
+  "learnedFrom": "2026-09-21T09:00:00Z",
+  "learnedUntil": "2026-09-21T10:00:00Z",
+  "builtAt": "2026-09-21T10:00:00Z",
+  "measurementWindow": "1h0m0s",
+  "normalDestinations": ["mail.example.net", "updates.example.net"],
+  "normalVolume": {"min": 7000000, "max": 7000000},
+  "normalActivity": [{"start": "9h0m0s", "end": "10h0m0s"}],
+  "normalConnections": {"min": 40, "max": 40}
+}
+```
+
+Timestamps are ISO 8601 UTC. Duration values are Go duration strings with explicit
+units. MeasurementWindow describes the interval to which byte and connection
+ranges apply. Activity start/end are offsets from UTC midnight, start inclusive
+and end exclusive; `24h0m0s` is the end of the day. Overnight activity is split
+into separate windows. Empty destination/activity lists return `[]`.
+
+Errors use JSON `{"error":"..."}`: 400 for a blank device ID, 404 for an absent
+baseline, 405 for unsupported methods, 503 for cancellation/deadline expiry, and
+500 for storage errors or invalid/mismatched stored snapshots. Responses use
+`application/json` and `Cache-Control: no-store`. The endpoint retrieves data;
+it does not build or replace baselines.
+
 ## Future Contracts
 
 The following contracts will be added after the backend defines the necessary models:
@@ -124,7 +199,6 @@ The following contracts will be added after the backend defines the necessary mo
 - Device inventory
 - Device details
 - Dashboard summary
-- Behavioral baselines
 - Aggregated traffic history
 
 ## Questions for the Backend Team
@@ -132,6 +206,6 @@ The following contracts will be added after the backend defines the necessary mo
 1. Will the first API expose observations directly?
 2. Should behavioral changes support filtering by device, risk, and status?
 3. Should list responses support pagination?
-4. Will the frontend be allowed to change a behavioral change's status?
+4. Resolved in W3-04: the frontend can update review status using PATCH.
 5. Should the health route be `/api/health` or `/health`?
 6. When will device and baseline models be defined?
