@@ -39,16 +39,11 @@ usable endpoints. The completed W3-13 priority records its importance, not remai
 | W3-05 | High | Implement observations query API | `GET /api/observations` allows querying historical observations by device ID and `[start, end)` time window. |
 | W3-06 | High | Implement device inventory API | `GET /api/devices` returns known devices, last seen timestamps, traffic totals, and open change counts. |
 
-## In Progress
-
-| ID | Priority | Task | Outcome |
-| --- | --- | --- | --- |
-| W3-08 | High | Add API integration and contract tests | Real HTTP workflow tests cover health, findings, review updates, and baseline inspection with memory/SQLite observation and baseline stores. Verify camelCase JSON, evidence, UTC timestamps, filtering after updates, error responses, CORS headers, and request deadlines reaching storage. Tests and build pass. Remaining: observation/device API coverage once W3-05 and W3-06 are implemented. |
-
 ## Done
 
 | ID | Priority | Task | Outcome |
 | --- | --- | --- | --- |
+| W3-08 | High | Add API integration and contract tests | Completed integration/contract coverage for the implemented health, findings, review-update, and baseline endpoints through real HTTP requests with memory/SQLite observation and baseline stores. Verifies camelCase JSON, evidence, UTC timestamps, filtering after updates, error responses, CORS headers, and request deadlines reaching storage. Tests and build pass. Observation/device endpoints are outside this completed coverage; extend the suite when W3-05 and W3-06 land. |
 | W3-07 | Medium | Implement baseline inspection API | `GET /api/baselines/{deviceId}` returns the current snapshot through `core.BaselineReader`, with camelCase JSON, UTC timestamps, explicit duration strings, destinations, byte/connection ranges, and UTC activity windows. Tests cover memory and SQLite readers, snapshot replacement, empty arrays, exact IDs, missing/invalid IDs, methods, cancellation, and store failures. Tests and build pass. |
 | W3-04 | High | Implement change triage status endpoint | `PATCH /api/changes/{id}` validates JSON review statuses and atomically saves status plus UTC updatedAt in the existing memory store, preserving other fields. Supports reviewing/explained/dismissed and reopening; identical-status retries are no-ops. Tests cover read-after-write, invalid requests, cancellation, timestamps, ownership, and concurrent updates. Tests and build pass. Updates survive subsequent requests, not process restart; durable finding storage remains future work. |
 | W3-03 | High | Implement behavioral changes API | `GET /api/changes` lists findings in store order with exact deviceId, risk, and status filters combined using AND; `GET /api/changes/{id}` returns one finding. Uses camelCase JSON and UTC timestamps including evidence, empty arrays for no matches, and JSON 400/404/405/500 errors. Filter, serialization, ordering, empty-store, detail, and error tests pass; build passes. |
