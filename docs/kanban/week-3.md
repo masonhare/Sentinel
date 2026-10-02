@@ -1,23 +1,20 @@
-# Week 3 Kanban
+# Week 3 — HTTP API, Triage Workflows, and Persistence Hardening
 
-Week 3 connects the core behavioral analysis loop to external and user-facing boundaries: expose HTTP REST APIs for health, behavioral changes, observations, devices, and baselines; enable analyst triage workflows; integrate the React frontend dashboard; and introduce live network collection adapters beyond static fixtures.
+## Overview
 
-## Goal
+Week 3 shifts focus from batch evaluation to interactive and integration workflows.
+The objective is to expose Sentinel's detection engine and storage layers through
+HTTP APIs, connect the frontend dashboard to live backend data, support basic
+operator review workflows, and harden persistence failure handling.
 
-Provide HTTP API access to Sentinel's observations, baselines, and behavioral changes, enable analyst triage workflows, connect the frontend dashboard, and establish the live network collection pipeline.
+Work packages are tracked on the Kanban board below.
 
-## Priority guidance
+## Prioritization Rationale
 
-Suggested Jira priorities reflect dependencies and impact on the Week 3 working
-API/dashboard milestone. They do not change task status or update Jira itself.
-
-- **Highest — W3-01:** The HTTP server is the prerequisite for the planned endpoints and frontend connection.
-- **High — W3-02 through W3-06:** Establish service readiness, findings, review actions, observations, and device data needed by the dashboard.
-- **High — W3-08 and W3-09:** Verify API behavior and connect the user interface. Add contract tests as endpoints become available; integrate the frontend incrementally.
-- **High — W3-13 (Done):** Prevent silent loss of persistence when a configured database fails to initialize.
-- **Medium — W3-07:** Expose baseline details after the primary observation and finding endpoints.
-- **Medium — W3-10 and W3-11:** Extend the fixture-based application to live collection and repeated analysis after the single-cycle behavior and measurement-window requirements are established. These remain important Week 3 goals.
-- **Low — W3-12:** Additional evaluation access is lower priority because a working CLI JSON report already exists.
+- **Highest \u2014 W3-01:** HTTP server skeleton is the prerequisite for all API endpoints.
+- **High \u2014 W3-02 through W3-06, W3-08, W3-09, W3-13:** Core endpoints (`/api/health`, `/api/changes`, `/api/observations`, `/api/devices`), triage review, and frontend integration deliver end-to-end functionality. W3-13 hardens SQLite initialization so deployments never silently lose data.
+- **Medium \u2014 W3-07, W3-10, W3-11:** Baseline inspection supports frontend explainability; live capture and scheduling move Sentinel toward continuous operation.
+- **Low \u2014 W3-12:** Additional evaluation access is lower priority because a working CLI JSON report already exists.
 
 Priority is not execution order: dependent tasks must wait for their prerequisites.
 For example, review updates build on change lookup, and frontend integration needs
@@ -36,13 +33,13 @@ usable endpoints. The completed W3-13 priority records its importance, not remai
 
 | ID | Priority | Task | Outcome |
 | --- | --- | --- | --- |
-| W3-05 | High | Implement observations query API | `GET /api/observations` allows querying historical observations by device ID and `[start, end)` time window. |
 | W3-06 | High | Implement device inventory API | `GET /api/devices` returns known devices, last seen timestamps, traffic totals, and open change counts. |
 
 ## Done
 
 | ID | Priority | Task | Outcome |
 | --- | --- | --- | --- |
+| W3-05 | High | Implement observations query API | `GET /api/observations` allows querying historical observations by device ID and `[start, end)` time window, with optional protocol filter. Implemented in `internal/httpapi`, wired in `cmd/sentinel/main.go`, and verified through unit and integration contract tests against memory and SQLite stores. |
 | W3-08 | High | Add API integration and contract tests | Completed integration/contract coverage for the implemented health, findings, review-update, and baseline endpoints through real HTTP requests with memory/SQLite observation and baseline stores. Verifies camelCase JSON, evidence, UTC timestamps, filtering after updates, error responses, CORS headers, and request deadlines reaching storage. Tests and build pass. Observation/device endpoints are outside this completed coverage; extend the suite when W3-05 and W3-06 land. |
 | W3-07 | Medium | Implement baseline inspection API | `GET /api/baselines/{deviceId}` returns the current snapshot through `core.BaselineReader`, with camelCase JSON, UTC timestamps, explicit duration strings, destinations, byte/connection ranges, and UTC activity windows. Tests cover memory and SQLite readers, snapshot replacement, empty arrays, exact IDs, missing/invalid IDs, methods, cancellation, and store failures. Tests and build pass. |
 | W3-04 | High | Implement change triage status endpoint | `PATCH /api/changes/{id}` validates JSON review statuses and atomically saves status plus UTC updatedAt in the existing memory store, preserving other fields. Supports reviewing/explained/dismissed and reopening; identical-status retries are no-ops. Tests cover read-after-write, invalid requests, cancellation, timestamps, ownership, and concurrent updates. Tests and build pass. Updates survive subsequent requests, not process restart; durable finding storage remains future work. |
@@ -50,6 +47,34 @@ usable endpoints. The completed W3-13 priority records its importance, not remai
 | W3-02 | High | Implement health check endpoint | `GET /api/health` uses the application readiness checker and returns camelCase JSON with service, environment, ready, message, and a UTC checked timestamp. Ready responses use 200; unready responses use 503; unsupported methods use 405. Tests cover JSON, timestamps, readiness, cancellation, CORS, and method handling. Tests and build pass. |
 | W3-01 | Highest | Add HTTP server skeleton and routing | `cmd/sentinel` starts the `internal/httpapi` server on the configured port after startup analysis. Includes extensible routing, request/read/write timeouts, configurable CORS, signal-driven graceful shutdown, and database cleanup. Tests cover routing, CORS, request cancellation, active-request draining, and occupied-port errors. Tests and build pass. |
 | W3-13 | High | Report configured database initialization failures instead of silently using memory | `app.New` returns an error when either configured SQLite store cannot initialize. Startup stops with a clear error, partially opened connections are released, and memory remains the default when no database path is configured. `App.Close` releases application-owned stores. Tests and build pass. |
+
+### W3-05 task details
+
+Description: Implement historical observation query endpoint allowing operators and the frontend to query observations for an exact device ID across a half-open `[start, end)` time window, with optional protocol filtering.
+
+Acceptance criteria:
+
+- `GET /api/observations` validates required `deviceId` (with fallback `device_id`), `start`, and `end` query parameters.
+- Window validation enforces half-open `[start, end)` with `end` strictly after `start`.
+- Optional `protocol` filter performs case-insensitive filtering on matching observations.
+- Responses serialize as camelCase JSON array (`deviceId`, `destination`, `protocol`, `bytes`, `connections`, `observedAt` in UTC).
+- Empty results return an empty JSON array `[]`, not `null`.
+- Missing or invalid query parameters return JSON HTTP 400.
+- Unsupported methods return HTTP 405 with `Allow: GET, HEAD`.
+- Request cancellation returns HTTP 503.
+- Database store failures return HTTP 500 without exposing internal details.
+- Registered on `httpapi.Server` and wired in `cmd/sentinel/main.go`.
+- Unit and integration tests cover memory and SQLite stores.
+- `go test ./...` and `go build ./...` pass.
+
+Files added/updated:
+
+- `internal/httpapi/observations.go`
+- `internal/httpapi/observations_test.go`
+- `internal/httpapi/integration_test.go`
+- `cmd/sentinel/main.go`
+- `docs/frontend-api-contracts.md`
+- `docs/kanban/week-3.md`
 
 ### W3-13 task details
 
