@@ -43,6 +43,7 @@ func TestAPIIntegrationWorkflow(t *testing.T) {
 			s.RegisterChanges(a.ChangeStore())
 			s.RegisterTriage(a.ChangeStore())
 			s.RegisterBaselines(a.BaselineStore())
+			s.RegisterObservations(a.ObservationStore())
 			server := httptest.NewServer(s.Handler())
 			defer server.Close()
 			client := server.Client()
@@ -105,6 +106,24 @@ func TestAPIIntegrationWorkflow(t *testing.T) {
 				t.Fatal("wrong fixture evidence")
 			}
 			contractTime(t, observation["observedAt"])
+
+			// Historical observations endpoint contract verification
+			var historical []json.RawMessage
+			if err := json.Unmarshal(request("GET", "/api/observations?deviceId=laptop-a&start=2026-09-22T09:00:00Z&end=2026-09-22T10:00:00Z", "", 200), &historical); err != nil {
+				t.Fatal(err)
+			}
+			if len(historical) != 1 {
+				t.Fatalf("expected 1 historical observation, got %d", len(historical))
+			}
+			histObs := contractObject(t, historical[0], "deviceId", "destination", "protocol", "bytes", "connections", "observedAt")
+			if string(histObs["bytes"]) != "92000000" {
+				t.Fatal("wrong historical observation bytes")
+			}
+			contractTime(t, histObs["observedAt"])
+			if string(request("GET", "/api/observations?deviceId=laptop-a&start=2026-09-22T09:00:00Z&end=2026-09-22T10:00:00Z&protocol=dns", "", 200)) != "[]\n" {
+				t.Fatal("expected empty observations list for non-matching protocol")
+			}
+
 			baseline := contractObject(t, request("GET", "/api/baselines/laptop-a", "", 200), "deviceId", "learnedFrom", "learnedUntil", "builtAt", "measurementWindow", "normalDestinations", "normalVolume", "normalActivity", "normalConnections")
 			for _, key := range []string{"learnedFrom", "learnedUntil", "builtAt"} {
 				contractTime(t, baseline[key])
@@ -149,8 +168,10 @@ func TestAPIIntegrationWorkflow(t *testing.T) {
 				{"GET", "/api/changes/missing", "", 404},
 				{"GET", "/api/baselines/missing", "", 404},
 				{"GET", "/api/changes?risk=urgent", "", 400},
+				{"GET", "/api/observations?start=2026-09-22T09:00:00Z&end=2026-09-22T10:00:00Z", "", 400},
 				{"PATCH", "/api/changes/" + id, `{"status":"detected"}`, 400},
 				{"POST", "/api/health", "{}", 405},
+				{"POST", "/api/observations", "{}", 405},
 			} {
 				contractObject(t, request(tc.method, tc.path, tc.body, tc.status), "error")
 			}

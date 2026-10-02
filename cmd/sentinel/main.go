@@ -38,6 +38,7 @@ func run() (err error) {
 	server.RegisterChanges(sentinel.ChangeStore())
 	server.RegisterTriage(sentinel.ChangeStore())
 	server.RegisterBaselines(sentinel.BaselineStore())
+	server.RegisterObservations(sentinel.ObservationStore())
 	if err := sentinel.Run(ctx, os.Stdout); err != nil {
 		return err
 	}

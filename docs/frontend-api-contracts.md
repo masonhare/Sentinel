@@ -1,6 +1,6 @@
 # Frontend API Contracts
 
-This document identifies the initial data that the Project Sentinel frontend needs. Health, behavioral-change read, review-status, and baseline inspection endpoints are implemented; observation endpoints below remain proposals.
+This document identifies the initial data that the Project Sentinel frontend needs. Health, behavioral-change read, review-status, baseline inspection, and historical observation endpoints are implemented.
 
 ## General Format
 
@@ -137,18 +137,21 @@ Requests accept exactly one JSON value and only the status field.
 
 ## Observations
 
-The frontend may need historical observations for traffic charts and supporting evidence.
+The frontend needs historical observations for traffic charts and supporting evidence.
 
 ### Proposed Endpoint
 
 `GET /api/observations`
 
-### Possible Filters
+Implemented in W3-05. Queries historical observations for a device across a half-open
+`[start, end)` time window, with an optional case-insensitive `protocol` filter.
 
-- `deviceId`
-- `start`
-- `end`
-- `protocol`
+### Query Parameters
+
+- `deviceId` (required): device identifier. Also accepts `device_id` as fallback.
+- `start` (required): window start timestamp in RFC3339 format.
+- `end` (required): window end timestamp in RFC3339 format (must be strictly after `start`).
+- `protocol` (optional): filter observations by network protocol (e.g. `HTTPS`, `DNS`).
 
 ### Required Data
 
@@ -158,6 +161,39 @@ The frontend may need historical observations for traffic charts and supporting 
 - `bytes`
 - `connections`
 - `observedAt`
+
+### Example Response (HTTP 200)
+
+```json
+[
+  {
+    "deviceId": "device-001",
+    "destination": "example.com",
+    "protocol": "HTTPS",
+    "bytes": 4500000,
+    "connections": 25,
+    "observedAt": "2026-09-20T21:10:00Z"
+  },
+  {
+    "deviceId": "device-001",
+    "destination": "dns.quad9.net",
+    "protocol": "DNS",
+    "bytes": 1024,
+    "connections": 4,
+    "observedAt": "2026-09-20T21:25:00Z"
+  }
+]
+```
+
+Observations are returned in store order (ordered by `ObservedAt`, destination, protocol, bytes, connections).
+Empty results return `[]`. Timestamps use ISO 8601 UTC (`Z`). Responses include `application/json` and
+`Cache-Control: no-store`.
+
+HTTP errors use JSON `{"error":"..."}`:
+- `400 Bad Request`: missing or blank `deviceId`, missing or unparseable `start`/`end` timestamps, or invalid window where `end <= start`.
+- `405 Method Not Allowed`: methods other than `GET` or `HEAD` (sets `Allow: GET, HEAD`).
+- `503 Service Unavailable`: request canceled or context deadline exceeded.
+- `500 Internal Server Error`: storage lookup failures.
 
 ## Baseline inspection (implemented W3-07)
 
@@ -203,7 +239,7 @@ The following contracts will be added after the backend defines the necessary mo
 
 ## Questions for the Backend Team
 
-1. Will the first API expose observations directly?
+1. Will the first API expose observations directly? (Resolved in W3-05: exposed via `GET /api/observations`).
 2. Should behavioral changes support filtering by device, risk, and status?
 3. Should list responses support pagination?
 4. Resolved in W3-04: the frontend can update review status using PATCH.
