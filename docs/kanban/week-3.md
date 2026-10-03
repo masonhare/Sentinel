@@ -11,10 +11,10 @@ Work packages are tracked on the Kanban board below.
 
 ## Prioritization Rationale
 
-- **Highest \u2014 W3-01:** HTTP server skeleton is the prerequisite for all API endpoints.
-- **High \u2014 W3-02 through W3-06, W3-08, W3-09, W3-13:** Core endpoints (`/api/health`, `/api/changes`, `/api/observations`, `/api/devices`), triage review, and frontend integration deliver end-to-end functionality. W3-13 hardens SQLite initialization so deployments never silently lose data.
-- **Medium \u2014 W3-07, W3-10, W3-11:** Baseline inspection supports frontend explainability; live capture and scheduling move Sentinel toward continuous operation.
-- **Low \u2014 W3-12:** Additional evaluation access is lower priority because a working CLI JSON report already exists.
+- **Highest — W3-01:** HTTP server skeleton is the prerequisite for all API endpoints.
+- **High — W3-02 through W3-06, W3-08, W3-09, W3-13:** Core endpoints (`/api/health`, `/api/changes`, `/api/observations`, `/api/devices`), triage review, and frontend integration deliver end-to-end functionality. W3-13 hardens SQLite initialization so deployments never silently lose data.
+- **Medium — W3-07, W3-10, W3-11:** Baseline inspection supports frontend explainability; live capture and scheduling move Sentinel toward continuous operation.
+- **Low — W3-12:** Additional evaluation access is lower priority because a working CLI JSON report already exists.
 
 Priority is not execution order: dependent tasks must wait for their prerequisites.
 For example, review updates build on change lookup, and frontend integration needs
@@ -24,7 +24,6 @@ usable endpoints. The completed W3-13 priority records its importance, not remai
 
 | ID | Priority | Task | Outcome |
 | --- | --- | --- | --- |
-| W3-09 | High | Connect frontend dashboard to backend API | Frontend React app replaces static mocks with live backend endpoints for health, overview metrics, devices, and change review. |
 | W3-10 | Medium | Design live network collection adapter | `collect.PacketCollector` or flow log adapter captures network metadata from test router/interface, implementing `collect.Collector`. |
 | W3-11 | Medium | Implement periodic analysis scheduler | Configurable background loop in `App` runs collection, storage, and detection at regular measurement intervals. |
 | W3-12 | Low | Add evaluation export and metrics API | `GET /api/evaluation` or CLI export delivers fixture scoring and detection latency metrics over HTTP. |
@@ -33,12 +32,13 @@ usable endpoints. The completed W3-13 priority records its importance, not remai
 
 | ID | Priority | Task | Outcome |
 | --- | --- | --- | --- |
-| W3-06 | High | Implement device inventory API | `GET /api/devices` returns known devices, last seen timestamps, traffic totals, and open change counts. |
+| W3-09 | High | Connect frontend dashboard to backend API | Frontend React app replaces static mocks with live backend endpoints for health, overview metrics, devices, and change review. |
 
 ## Done
 
 | ID | Priority | Task | Outcome |
 | --- | --- | --- | --- |
+| W3-06 | High | Implement device inventory API | `GET /api/devices` returns known devices, last seen timestamps, traffic totals, and open change counts. Implemented in `internal/httpapi`, backed by `store.ObservationMemoryStore` and `store.SQLiteObservationStore` via `core.DeviceReader`, wired in `cmd/sentinel/main.go`, and verified with unit and integration contract tests. |
 | W3-05 | High | Implement observations query API | `GET /api/observations` allows querying historical observations by device ID and `[start, end)` time window, with optional protocol filter. Implemented in `internal/httpapi`, wired in `cmd/sentinel/main.go`, and verified through unit and integration contract tests against memory and SQLite stores. |
 | W3-08 | High | Add API integration and contract tests | Completed integration/contract coverage for the implemented health, findings, review-update, and baseline endpoints through real HTTP requests with memory/SQLite observation and baseline stores. Verifies camelCase JSON, evidence, UTC timestamps, filtering after updates, error responses, CORS headers, and request deadlines reaching storage. Tests and build pass. Observation/device endpoints are outside this completed coverage; extend the suite when W3-05 and W3-06 land. |
 | W3-07 | Medium | Implement baseline inspection API | `GET /api/baselines/{deviceId}` returns the current snapshot through `core.BaselineReader`, with camelCase JSON, UTC timestamps, explicit duration strings, destinations, byte/connection ranges, and UTC activity windows. Tests cover memory and SQLite readers, snapshot replacement, empty arrays, exact IDs, missing/invalid IDs, methods, cancellation, and store failures. Tests and build pass. |
@@ -47,6 +47,39 @@ usable endpoints. The completed W3-13 priority records its importance, not remai
 | W3-02 | High | Implement health check endpoint | `GET /api/health` uses the application readiness checker and returns camelCase JSON with service, environment, ready, message, and a UTC checked timestamp. Ready responses use 200; unready responses use 503; unsupported methods use 405. Tests cover JSON, timestamps, readiness, cancellation, CORS, and method handling. Tests and build pass. |
 | W3-01 | Highest | Add HTTP server skeleton and routing | `cmd/sentinel` starts the `internal/httpapi` server on the configured port after startup analysis. Includes extensible routing, request/read/write timeouts, configurable CORS, signal-driven graceful shutdown, and database cleanup. Tests cover routing, CORS, request cancellation, active-request draining, and occupied-port errors. Tests and build pass. |
 | W3-13 | High | Report configured database initialization failures instead of silently using memory | `app.New` returns an error when either configured SQLite store cannot initialize. Startup stops with a clear error, partially opened connections are released, and memory remains the default when no database path is configured. `App.Close` releases application-owned stores. Tests and build pass. |
+
+### W3-06 task details
+
+Description: Implement device inventory API returning known devices, last seen timestamps, traffic totals (bytes and connections), and open change counts.
+
+Acceptance criteria:
+
+- `GET /api/devices` returns known devices sorted by `deviceId` ascending.
+- Aggregate traffic totals (`totalBytes`, `totalConnections`) and `lastSeen` timestamp in UTC calculated across historical observations.
+- Open behavioral changes count computed per device (status `detected` or `reviewing`).
+- Responses serialize as camelCase JSON array matching frontend contracts.
+- Empty store returns an empty JSON array `[]`, not `null`.
+- Unsupported methods return HTTP 405 with `Allow: GET, HEAD`.
+- Request cancellation returns HTTP 503.
+- Database store failures return HTTP 500 without exposing internal details.
+- Core interfaces (`core.DeviceTraffic`, `core.DeviceReader`) implemented by `store.ObservationMemoryStore` and `store.SQLiteObservationStore`.
+- Registered on `httpapi.Server` and wired in `cmd/sentinel/main.go`.
+- Unit tests cover memory and SQLite store implementations, HTTP handler, and real store integration.
+- `go test ./...` and `go build ./...` pass.
+
+Files added/updated:
+
+- `internal/core/device.go`
+- `internal/core/observation_store.go`
+- `internal/store/observation_memory.go`
+- `internal/store/sqlite_observation.go`
+- `internal/store/observation_store_test.go`
+- `internal/httpapi/devices.go`
+- `internal/httpapi/devices_test.go`
+- `internal/httpapi/integration_test.go`
+- `cmd/sentinel/main.go`
+- `docs/frontend-api-contracts.md`
+- `docs/kanban/week-3.md`
 
 ### W3-05 task details
 

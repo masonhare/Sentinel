@@ -65,6 +65,59 @@ func (s *ObservationMemoryStore) ListObservations(ctx context.Context, deviceID 
 	return result, nil
 }
 
+// ListDevices returns aggregate traffic totals for all known devices,
+// ordered by DeviceID ascending.
+func (s *ObservationMemoryStore) ListDevices(ctx context.Context) ([]core.DeviceTraffic, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+
+	if len(s.observations) == 0 {
+		return []core.DeviceTraffic{}, nil
+	}
+
+	type aggregate struct {
+		lastSeen         time.Time
+		totalBytes       int64
+		totalConnections int
+	}
+	deviceMap := make(map[string]*aggregate)
+	for _, obs := range s.observations {
+		agg, exists := deviceMap[obs.DeviceID]
+		if !exists {
+			deviceMap[obs.DeviceID] = &aggregate{
+				lastSeen:         obs.ObservedAt.UTC(),
+				totalBytes:       obs.Bytes,
+				totalConnections: obs.Connections,
+			}
+			continue
+		}
+		if obs.ObservedAt.After(agg.lastSeen) {
+			agg.lastSeen = obs.ObservedAt.UTC()
+		}
+		agg.totalBytes += obs.Bytes
+		agg.totalConnections += obs.Connections
+	}
+
+	result := make([]core.DeviceTraffic, 0, len(deviceMap))
+	for deviceID, agg := range deviceMap {
+		result = append(result, core.DeviceTraffic{
+			DeviceID:         deviceID,
+			LastSeen:         agg.lastSeen,
+			TotalBytes:       agg.totalBytes,
+			TotalConnections: agg.totalConnections,
+		})
+	}
+
+	sort.Slice(result, func(i, j int) bool {
+		return result[i].DeviceID < result[j].DeviceID
+	})
+
+	return result, nil
+}
+
 func validateAndCopyObservations(observations []core.Observation) ([]core.Observation, error) {
 	copied := make([]core.Observation, len(observations))
 	for i, observation := range observations {

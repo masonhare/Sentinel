@@ -44,6 +44,7 @@ func TestAPIIntegrationWorkflow(t *testing.T) {
 			s.RegisterTriage(a.ChangeStore())
 			s.RegisterBaselines(a.BaselineStore())
 			s.RegisterObservations(a.ObservationStore())
+			s.RegisterDevices(a.ObservationStore(), a.ChangeStore())
 			server := httptest.NewServer(s.Handler())
 			defer server.Close()
 			client := server.Client()
@@ -124,6 +125,29 @@ func TestAPIIntegrationWorkflow(t *testing.T) {
 				t.Fatal("expected empty observations list for non-matching protocol")
 			}
 
+			// Device inventory endpoint contract verification
+			var devices []json.RawMessage
+			if err := json.Unmarshal(request("GET", "/api/devices", "", 200), &devices); err != nil {
+				t.Fatal(err)
+			}
+			if len(devices) != 1 {
+				t.Fatalf("expected 1 device in inventory, got %d", len(devices))
+			}
+			devObj := contractObject(t, devices[0], "id", "deviceId", "name", "ipAddress", "type", "status", "lastSeen", "totalBytes", "totalConnections", "openChangeCount")
+			contractTime(t, devObj["lastSeen"])
+			if string(devObj["deviceId"]) != `"laptop-a"` {
+				t.Fatalf("expected laptop-a deviceId, got %s", devObj["deviceId"])
+			}
+			if string(devObj["totalBytes"]) != "92000000" {
+				t.Fatalf("expected 92000000 totalBytes, got %s", devObj["totalBytes"])
+			}
+			if string(devObj["totalConnections"]) != "320" {
+				t.Fatalf("expected 320 totalConnections, got %s", devObj["totalConnections"])
+			}
+			if string(devObj["openChangeCount"]) != "1" {
+				t.Fatalf("expected 1 openChangeCount, got %s", devObj["openChangeCount"])
+			}
+
 			baseline := contractObject(t, request("GET", "/api/baselines/laptop-a", "", 200), "deviceId", "learnedFrom", "learnedUntil", "builtAt", "measurementWindow", "normalDestinations", "normalVolume", "normalActivity", "normalConnections")
 			for _, key := range []string{"learnedFrom", "learnedUntil", "builtAt"} {
 				contractTime(t, baseline[key])
@@ -161,6 +185,17 @@ func TestAPIIntegrationWorkflow(t *testing.T) {
 			if err := json.Unmarshal(request("GET", "/api/changes?status=dismissed", "", 200), &findings); err != nil || len(findings) != 1 {
 				t.Fatal("updated status not filterable")
 			}
+
+			// After change is dismissed, openChangeCount for laptop-a must be 0
+			var devicesAfterDismiss []json.RawMessage
+			if err := json.Unmarshal(request("GET", "/api/devices", "", 200), &devicesAfterDismiss); err != nil {
+				t.Fatal(err)
+			}
+			devAfter := contractObject(t, devicesAfterDismiss[0], "id", "deviceId", "name", "ipAddress", "type", "status", "lastSeen", "totalBytes", "totalConnections", "openChangeCount")
+			if string(devAfter["openChangeCount"]) != "0" {
+				t.Fatalf("expected 0 openChangeCount after dismissal, got %s", devAfter["openChangeCount"])
+			}
+
 			for _, tc := range []struct {
 				method, path, body string
 				status             int
@@ -172,6 +207,7 @@ func TestAPIIntegrationWorkflow(t *testing.T) {
 				{"PATCH", "/api/changes/" + id, `{"status":"detected"}`, 400},
 				{"POST", "/api/health", "{}", 405},
 				{"POST", "/api/observations", "{}", 405},
+				{"POST", "/api/devices", "{}", 405},
 			} {
 				contractObject(t, request(tc.method, tc.path, tc.body, tc.status), "error")
 			}

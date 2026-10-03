@@ -1,6 +1,6 @@
 # Frontend API Contracts
 
-This document identifies the initial data that the Project Sentinel frontend needs. Health, behavioral-change read, review-status, baseline inspection, and historical observation endpoints are implemented.
+This document identifies the initial data that the Project Sentinel frontend needs. Health, behavioral-change read, review-status, baseline inspection, historical observation, and device inventory endpoints are implemented.
 
 ## General Format
 
@@ -32,11 +32,11 @@ methods return 405. Responses use `application/json` and `Cache-Control: no-stor
 
 ```json
 {
-  "service": "sentinel",
-  "environment": "development",
-  "ready": true,
-  "message": "startup checks passed",
-  "checked": "2026-09-20T21:45:00Z"
+  \"service\": \"sentinel\",
+  \"environment\": \"development\",
+  \"ready\": true,
+  \"message\": \"startup checks passed\",
+  \"checked\": \"2026-09-20T21:45:00Z\"
 }
 ```
 
@@ -195,6 +195,58 @@ HTTP errors use JSON `{"error":"..."}`:
 - `503 Service Unavailable`: request canceled or context deadline exceeded.
 - `500 Internal Server Error`: storage lookup failures.
 
+## Device Inventory (implemented W3-06)
+
+The frontend needs an inventory of known network devices, their recent activity, traffic volume, and active change counts.
+
+### Proposed Endpoint
+
+`GET /api/devices`
+
+Implemented in W3-06. Returns known devices ordered by `deviceId` ascending, with aggregated traffic metrics and open behavioral change counts.
+
+### Required Data
+
+- `id`
+- `deviceId`
+- `name`
+- `ipAddress`
+- `type`
+- `status`
+- `lastSeen`
+- `totalBytes`
+- `totalConnections`
+- `openChangeCount`
+
+### Example Response (HTTP 200)
+
+```json
+[
+  {
+    "id": "device-001",
+    "deviceId": "device-001",
+    "name": "device-001",
+    "ipAddress": "device-001",
+    "type": "Device",
+    "status": "online",
+    "lastSeen": "2026-09-20T21:40:00Z",
+    "totalBytes": 4501024,
+    "totalConnections": 29,
+    "openChangeCount": 1
+  }
+]
+```
+
+Devices are sorted by `deviceId` ascending. Empty stores return `[]`. Timestamps use ISO 8601 UTC (`Z`).
+Responses include `application/json` and `Cache-Control: no-store`.
+
+`openChangeCount` reflects the number of behavioral changes for the device currently in `detected` or `reviewing` status (`explained` and `dismissed` changes are excluded).
+
+HTTP errors use JSON `{"error":"..."}`:
+- `405 Method Not Allowed`: methods other than `GET` or `HEAD` (sets `Allow: GET, HEAD`).
+- `503 Service Unavailable`: request canceled or context deadline exceeded.
+- `500 Internal Server Error`: storage lookup failures.
+
 ## Baseline inspection (implemented W3-07)
 
 `GET /api/baselines/{deviceId}` returns the last successfully saved current
@@ -232,7 +284,6 @@ it does not build or replace baselines.
 
 The following contracts will be added after the backend defines the necessary models:
 
-- Device inventory
 - Device details
 - Dashboard summary
 - Aggregated traffic history
@@ -244,4 +295,4 @@ The following contracts will be added after the backend defines the necessary mo
 3. Should list responses support pagination?
 4. Resolved in W3-04: the frontend can update review status using PATCH.
 5. Should the health route be `/api/health` or `/health`?
-6. When will device and baseline models be defined?
+6. When will device and baseline models be defined? (Resolved in W3-06 and W3-07: device aggregate models in `core.DeviceTraffic` and baseline snapshots in `core.BaselineSnapshot`).
