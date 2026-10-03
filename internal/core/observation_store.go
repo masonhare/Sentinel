@@ -25,9 +25,10 @@ type ObservationReader interface {
 	ListObservations(ctx context.Context, deviceID string, start, end time.Time) ([]Observation, error)
 }
 
-// ObservationStore saves and retrieves collected observations.
+// ObservationStore saves and retrieves collected observations and aggregate device activity.
 type ObservationStore interface {
 	ObservationReader
+	DeviceReader
 
 	// SaveObservations validates every observation and appends the batch
 	// atomically. Invalid observations return an error matching

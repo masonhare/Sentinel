@@ -49,53 +49,67 @@ func OpenSQLiteObservationStore(ctx context.Context, path string) (*SQLiteObserv
 			ON observations(device_id, observed_at_unix_nano)`)
 	}
 	if err != nil {
-		db.Close()
+		_ = db.Close()
 		return nil, fmt.Errorf("initialize observation database: %w", err)
 	}
 	return &SQLiteObservationStore{db: db}, nil
 }
 
-// Close releases the store's connections. Saved observations remain on disk.
-func (s *SQLiteObservationStore) Close() error { return s.db.Close() }
+// Close closes the underlying SQLite connection pool.
+func (s *SQLiteObservationStore) Close() error {
+	if s.db == nil {
+		return nil
+	}
+	return s.db.Close()
+}
 
-// SaveObservations validates and appends the batch in one transaction.
+// SaveObservations validates and writes a batch in a single transaction.
 func (s *SQLiteObservationStore) SaveObservations(ctx context.Context, observations []core.Observation) error {
 	if err := ctx.Err(); err != nil {
 		return err
 	}
-	copied, err := validateAndCopyObservations(observations)
-	if err != nil {
-		return err
+	for i, observation := range observations {
+		if err := observation.Validate(); err != nil {
+			return fmt.Errorf("%w: observation %d: %v", core.ErrInvalidObservation, i, err)
+		}
 	}
-	if len(copied) == 0 {
+	if len(observations) == 0 {
 		return nil
 	}
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
-		return fmt.Errorf("begin observation save: %w", err)
+		return fmt.Errorf("begin observation transaction: %w", err)
 	}
-	defer tx.Rollback()
-	stmt, err := tx.PrepareContext(ctx, `INSERT INTO observations(
+	defer func() { _ = tx.Rollback() }()
+
+	stmt, err := tx.PrepareContext(ctx, `INSERT INTO observations (
 		device_id, destination, protocol, bytes, connections, observed_at_unix_nano
 	) VALUES (?, ?, ?, ?, ?, ?)`)
 	if err != nil {
-		return fmt.Errorf("prepare observation save: %w", err)
+		return fmt.Errorf("prepare observation insert: %w", err)
 	}
 	defer stmt.Close()
-	for _, observation := range copied {
-		_, err = stmt.ExecContext(ctx, observation.DeviceID, observation.Destination, observation.Protocol,
-			observation.Bytes, observation.Connections, observation.ObservedAt.UnixNano())
+
+	for _, observation := range observations {
+		_, err := stmt.ExecContext(ctx,
+			observation.DeviceID,
+			observation.Destination,
+			observation.Protocol,
+			observation.Bytes,
+			observation.Connections,
+			observation.ObservedAt.UTC().UnixNano(),
+		)
 		if err != nil {
-			return fmt.Errorf("save observation: %w", err)
+			return fmt.Errorf("insert observation: %w", err)
 		}
 	}
 	if err := tx.Commit(); err != nil {
-		return fmt.Errorf("commit observation save: %w", err)
+		return fmt.Errorf("commit observation transaction: %w", err)
 	}
 	return nil
 }
 
-// ListObservations returns observations for deviceID in [start, end).
+// ListObservations queries the [start, end) half-open window for deviceID.
 func (s *SQLiteObservationStore) ListObservations(ctx context.Context, deviceID string, start, end time.Time) ([]core.Observation, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
@@ -106,7 +120,8 @@ func (s *SQLiteObservationStore) ListObservations(ctx context.Context, deviceID 
 	if err := core.ValidateObservationWindow(start, end); err != nil {
 		return nil, err
 	}
-	rows, err := s.db.QueryContext(ctx, `SELECT device_id, destination, protocol, bytes, connections, observed_at_unix_nano
+	rows, err := s.db.QueryContext(ctx, `
+		SELECT device_id, destination, protocol, bytes, connections, observed_at_unix_nano
 		FROM observations
 		WHERE device_id = ? AND observed_at_unix_nano >= ? AND observed_at_unix_nano < ?
 		ORDER BY observed_at_unix_nano, destination, protocol, bytes, connections, id`,
@@ -131,6 +146,44 @@ func (s *SQLiteObservationStore) ListObservations(ctx context.Context, deviceID 
 	}
 	if err := rows.Err(); err != nil {
 		return nil, fmt.Errorf("read observations: %w", err)
+	}
+	return result, nil
+}
+
+// ListDevices returns aggregate traffic totals for all known devices,
+// ordered by DeviceID ascending.
+func (s *SQLiteObservationStore) ListDevices(ctx context.Context) ([]core.DeviceTraffic, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	rows, err := s.db.QueryContext(ctx, `
+		SELECT device_id, MAX(observed_at_unix_nano), SUM(bytes), SUM(connections)
+		FROM observations
+		GROUP BY device_id
+		ORDER BY device_id ASC`)
+	if err != nil {
+		return nil, fmt.Errorf("query devices: %w", err)
+	}
+	defer rows.Close()
+
+	result := make([]core.DeviceTraffic, 0)
+	for rows.Next() {
+		var deviceID string
+		var lastSeenNano int64
+		var totalBytes int64
+		var totalConnections int
+		if err := rows.Scan(&deviceID, &lastSeenNano, &totalBytes, &totalConnections); err != nil {
+			return nil, fmt.Errorf("scan device: %w", err)
+		}
+		result = append(result, core.DeviceTraffic{
+			DeviceID:         deviceID,
+			LastSeen:         time.Unix(0, lastSeenNano).UTC(),
+			TotalBytes:       totalBytes,
+			TotalConnections: totalConnections,
+		})
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("read devices: %w", err)
 	}
 	return result, nil
 }
