@@ -96,6 +96,7 @@
     flex-direction: column;
     background-color: var(--bg);
     color: var(--text-primary);
+    overflow-y: auto;
 }
 
 /* Top bar component */
@@ -165,4 +166,6 @@
 .content {
     flex: 1;
     padding: 20px;
+    overflow-y: auto;
+    min-height: 0;
 }
