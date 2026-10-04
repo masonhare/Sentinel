@@ -1,0 +1,73 @@
+.statusChart{
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    padding: 16px 20px;
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+}
+
+.statusChartTitle{
+    color: var(--text-primary);
+    font-size: 15px;
+    font-weight: 600;
+}
+
+.statusChartRing{
+    position: relative;
+}
+
+.statusChartTotal{
+    position: absolute;
+    inset: 0;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    pointer-events: none;
+}
+
+.statusChartTotalValue{
+    color: var(--text-primary);
+    font-family: ui-monospace, monospace;
+    font-size: 24px;
+    font-weight: 600;
+}
+
+.statusChartTotalLabel{
+    color: var(--text-muted);
+    font-size: 10px;
+    letter-spacing: 0.05em;
+
+}
+
+.statusChartLegend{
+    list-style: none;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+}
+
+.statusChartLegendRow{
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    font-size: 13px;
+}
+
+.statusChartDot{
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+}
+
+.statusChartLegendLabel{
+    color: var(--text-secondary);
+    flex: 1;
+}
+
+.statusChartLegendCount{
+    color: var(--text-primary);
+    font-weight: 600;
+}
