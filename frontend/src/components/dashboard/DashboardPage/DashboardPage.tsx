@@ -5,16 +5,23 @@ import './DashboardPage.css'
 import NetworkActivityChart from '../NetworkActivityChart/NetworkActivityChart'
 import DeviceStatusChart from '../DeviceStatusChart/DeviceStatusChart'
 
-function DashboardPage() {    return(
+function DashboardPage() {    
+    return(
         <section className='dashboardPage'>
             <div className='statCardsRow'>
                 {mockStats.map((stat) => (
                     <StatCard key={stat.label} {...stat}/>
                 ))}
             </div>
-            <ChangesFeed/>
-            <NetworkActivityChart/>
-            <DeviceStatusChart/>
+
+            <div className='dashboardGrid'>
+                <ChangesFeed/>
+
+                <div className='dashboardSide'>
+                    <NetworkActivityChart/>
+                    <DeviceStatusChart/>
+                </div>
+            </div>
         </section>
     )
 }
