@@ -1,0 +1,11 @@
+.dashboardPage{
+    display: flex;
+    flex-direction: column;
+    gap: 24px;
+}
+
+.statCardsRow{
+    display: flex;
+    flex-wrap: wrap;
+    gap: 16px;
+}

@@ -8,9 +8,9 @@
     gap: 8px;
 }
 
-.changeCardheader{
+.changeCardHeader{
     display: flex;
-    justify-content: space-betwee;
+    justify-content: space-between;
     align-items: center;
     gap :12px;
 }
@@ -31,7 +31,7 @@
     font-size: 10px;
     font-weight: 600;
     letter-spacing: 0.05em;
-    padding: 3px, 8px;
+    padding: 3px 8px;
     border-radius: 6px;
 }
 
@@ -55,4 +55,8 @@
     color: var(--text-secondary);
     font-size: 13px;
     font-weight: 600;
+}
+.changeCardSummary{
+    color: var(--text-muted);
+    font-size: 13px;
 }
