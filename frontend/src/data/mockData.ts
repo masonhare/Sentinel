@@ -105,3 +105,19 @@ export const mockChanges: Change[] = [
     evidence: [mockObservations[2]],
   },
 ]
+
+
+export type Stat = {
+  label: string
+  value: string
+  caption: string
+  status: 'ok' | 'warning' | 'info'
+}
+
+export const mockStats: Stat[] = [
+  {label: 'Active Devices', value: '28 / 32', caption: '3 new detected this week', status: 'ok'},
+  {label: 'Changes Detected Today', value: '5', caption: '2 flagged as suspicious', status: 'warning'},
+  {label: 'Baseline health', value: '94.2%', caption: 'Normal behavioral bounds', status: 'ok'},
+  {label: 'Avg Detection Latency', value: '140 ms', caption: 'Live stream analysis', status: 'info'}
+
+]
