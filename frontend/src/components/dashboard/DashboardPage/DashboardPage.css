@@ -9,3 +9,22 @@
     flex-wrap: wrap;
     gap: 16px;
 }
+
+.dashboardGrid{
+    display: grid;
+    grid-template-columns: minmax(0, 2fr) minmax(0, 1fr);
+    gap: 24px;
+    align-items: start;
+}
+
+.dashboardSide{
+    display: flex;
+    flex-direction: column;
+    gap: 24px;
+}
+
+@media (max-width: 900px){
+    .dashboardGrid{
+        grid-template-columns: 1fr;
+    }
+}
