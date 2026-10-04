@@ -156,3 +156,15 @@ export const mockActivity: ActivityPoint[] = [
   { time: '20:00', actual: 52, baseline: 25 },
   { time: '22:00', actual: 46, baseline: 23 },
 ]
+
+export type DeviceStatusSlice ={
+  label: string
+  count: number
+  status: 'online' | 'anomalous' | "offline"
+}
+
+export const mockDeviceStatus: DeviceStatusSlice[] = [
+  {label: 'Online', count: 24, status: 'online'},
+  {label: 'Anomalous', count: 5, status: 'anomalous'},
+  {label: 'Offline', count: 3, status: 'offline'}
+]

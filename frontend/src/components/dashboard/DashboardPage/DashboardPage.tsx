@@ -3,6 +3,7 @@ import ChangesFeed from '../ChangesFeed/ChangesFeed'
 import StatCard from '../StatCard/StatCard'
 import './DashboardPage.css'
 import NetworkActivityChart from '../NetworkActivityChart/NetworkActivityChart'
+import DeviceStatusChart from '../DeviceStatusChart/DeviceStatusChart'
 
 function DashboardPage() {    return(
         <section className='dashboardPage'>
@@ -13,6 +14,7 @@ function DashboardPage() {    return(
             </div>
             <ChangesFeed/>
             <NetworkActivityChart/>
+            <DeviceStatusChart/>
         </section>
     )
 }
