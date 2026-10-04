@@ -3,6 +3,7 @@ package ingest
 import (
 	"context"
 	"errors"
+	"strings"
 	"testing"
 	"time"
 
@@ -30,6 +31,27 @@ func TestServiceIngestsCollectorOutput(t *testing.T) {
 	}
 	if len(stored) != 1 || stored[0].DeviceID != "laptop-a" {
 		t.Fatalf("stored observations = %+v", stored)
+	}
+}
+
+func TestServiceIngestsFlowLogCollectorOutput(t *testing.T) {
+	ctx := context.Background()
+	jsonFlows := `{"deviceId":"workstation","destination":"api.github.com","protocol":"https","bytes":4096,"connections":1,"timestamp":"2026-09-22T10:00:00Z"}`
+	flowCollector := collect.NewFlowLogCollectorFromReader(strings.NewReader(jsonFlows))
+	obsStore := store.NewObservationMemoryStore()
+
+	service, err := New(flowCollector, obsStore)
+	if err != nil {
+		t.Fatalf("New failed: %v", err)
+	}
+
+	stored, err := service.Ingest(ctx)
+	if err != nil {
+		t.Fatalf("Ingest failed: %v", err)
+	}
+
+	if len(stored) != 1 || stored[0].DeviceID != "workstation" || stored[0].Destination != "api.github.com" {
+		t.Fatalf("unexpected stored observations: %+v", stored)
 	}
 }
 
