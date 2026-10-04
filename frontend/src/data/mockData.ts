@@ -21,6 +21,7 @@ export type Observation = {
 export type Change = {
   id: string
   deviceId: string
+  title: string
   summary: string
   risk: 'low' | 'medium' | 'high' | 'critical'
   status: 'detected' | 'reviewing' | 'explained' | 'dismissed'
@@ -87,6 +88,7 @@ export const mockChanges: Change[] = [
   {
     id: 'change-001',
     deviceId: 'device-001',
+    title: 'Traffic Volume Spike',
     summary: 'Traffic volume increased from its normal pattern.',
     risk: 'medium',
     status: 'detected',
@@ -97,12 +99,24 @@ export const mockChanges: Change[] = [
   {
     id: 'change-002',
     deviceId: 'device-003',
+    title: 'New Device Discovered',
     summary: 'An unfamiliar device was observed on the network.',
     risk: 'high',
     status: 'reviewing',
     createdAt: '2026-09-26T17:30:00Z',
     updatedAt: '2026-09-26T18:00:00Z',
     evidence: [mockObservations[2]],
+  },
+  {
+    id: 'change-003',
+    deviceId: 'device-001',
+    title: 'New Communication Pattern',
+    summary: 'Initiated connection to an external server over port 443.',
+    risk: 'medium',
+    status: 'detected',
+    createdAt: '2026-09-26T18:40:00Z',
+    updatedAt: '2026-09-26T18:40:00Z',
+    evidence: [mockObservations[0]],
   },
 ]
 
@@ -117,7 +131,7 @@ export type Stat = {
 export const mockStats: Stat[] = [
   {label: 'Active Devices', value: '28 / 32', caption: '3 new detected this week', status: 'ok'},
   {label: 'Changes Detected Today', value: '5', caption: '2 flagged as suspicious', status: 'warning'},
-  {label: 'Baseline health', value: '94.2%', caption: 'Normal behavioral bounds', status: 'ok'},
+  {label: 'Baseline Health', value: '94.2%', caption: 'Normal behavioral bounds', status: 'ok'},
   {label: 'Avg Detection Latency', value: '140 ms', caption: 'Live stream analysis', status: 'info'}
 
 ]
