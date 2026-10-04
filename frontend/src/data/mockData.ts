@@ -135,3 +135,24 @@ export const mockStats: Stat[] = [
   {label: 'Avg Detection Latency', value: '140 ms', caption: 'Live stream analysis', status: 'info'}
 
 ]
+
+export type ActivityPoint = {
+  time: string
+  actual: number
+  baseline: number
+}
+
+export const mockActivity: ActivityPoint[] = [
+  { time: '00:00', actual: 22, baseline: 20 },
+  { time: '02:00', actual: 25, baseline: 21 },
+  { time: '04:00', actual: 21, baseline: 20 },
+  { time: '06:00', actual: 28, baseline: 23 },
+  { time: '08:00', actual: 70, baseline: 26 },
+  { time: '10:00', actual: 74, baseline: 27 },
+  { time: '12:00', actual: 40, baseline: 26 },
+  { time: '14:00', actual: 37, baseline: 25 },
+  { time: '16:00', actual: 32, baseline: 24 },
+  { time: '18:00', actual: 58, baseline: 26 },
+  { time: '20:00', actual: 52, baseline: 25 },
+  { time: '22:00', actual: 46, baseline: 23 },
+]

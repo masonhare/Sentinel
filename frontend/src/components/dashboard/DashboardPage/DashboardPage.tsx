@@ -2,6 +2,7 @@ import { mockStats } from '../../../data/mockData'
 import ChangesFeed from '../ChangesFeed/ChangesFeed'
 import StatCard from '../StatCard/StatCard'
 import './DashboardPage.css'
+import NetworkActivityChart from '../NetworkActivityChart/NetworkActivityChart'
 
 function DashboardPage() {    return(
         <section className='dashboardPage'>
@@ -11,6 +12,7 @@ function DashboardPage() {    return(
                 ))}
             </div>
             <ChangesFeed/>
+            <NetworkActivityChart/>
         </section>
     )
 }
