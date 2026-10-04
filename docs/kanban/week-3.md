@@ -24,7 +24,6 @@ usable endpoints. The completed W3-13 priority records its importance, not remai
 
 | ID | Priority | Task | Outcome |
 | --- | --- | --- | --- |
-| W3-10 | Medium | Design live network collection adapter | `collect.PacketCollector` or flow log adapter captures network metadata from test router/interface, implementing `collect.Collector`. |
 | W3-11 | Medium | Implement periodic analysis scheduler | Configurable background loop in `App` runs collection, storage, and detection at regular measurement intervals. |
 | W3-12 | Low | Add evaluation export and metrics API | `GET /api/evaluation` or CLI export delivers fixture scoring and detection latency metrics over HTTP. |
 
@@ -38,6 +37,7 @@ usable endpoints. The completed W3-13 priority records its importance, not remai
 
 | ID | Priority | Task | Outcome |
 | --- | --- | --- | --- |
+| W3-10 | Medium | Design live network collection adapter | `collect.PacketCollector` and `collect.FlowLogCollector` capture network metadata from live packet streams (PCAP) and router flow exports (NetFlow v5, JSON, CSV), mapping monitored devices and aggregating traffic flows without inspecting encrypted payloads. Verified with unit tests and ingest pipeline integration. |
 | W3-06 | High | Implement device inventory API | `GET /api/devices` returns known devices, last seen timestamps, traffic totals, and open change counts. Implemented in `internal/httpapi`, backed by `store.ObservationMemoryStore` and `store.SQLiteObservationStore` via `core.DeviceReader`, wired in `cmd/sentinel/main.go`, and verified with unit and integration contract tests. |
 | W3-05 | High | Implement observations query API | `GET /api/observations` allows querying historical observations by device ID and `[start, end)` time window, with optional protocol filter. Implemented in `internal/httpapi`, wired in `cmd/sentinel/main.go`, and verified through unit and integration contract tests against memory and SQLite stores. |
 | W3-08 | High | Add API integration and contract tests | Completed integration/contract coverage for the implemented health, findings, review-update, and baseline endpoints through real HTTP requests with memory/SQLite observation and baseline stores. Verifies camelCase JSON, evidence, UTC timestamps, filtering after updates, error responses, CORS headers, and request deadlines reaching storage. Tests and build pass. Observation/device endpoints are outside this completed coverage; extend the suite when W3-05 and W3-06 land. |
@@ -47,6 +47,36 @@ usable endpoints. The completed W3-13 priority records its importance, not remai
 | W3-02 | High | Implement health check endpoint | `GET /api/health` uses the application readiness checker and returns camelCase JSON with service, environment, ready, message, and a UTC checked timestamp. Ready responses use 200; unready responses use 503; unsupported methods use 405. Tests cover JSON, timestamps, readiness, cancellation, CORS, and method handling. Tests and build pass. |
 | W3-01 | Highest | Add HTTP server skeleton and routing | `cmd/sentinel` starts the `internal/httpapi` server on the configured port after startup analysis. Includes extensible routing, request/read/write timeouts, configurable CORS, signal-driven graceful shutdown, and database cleanup. Tests cover routing, CORS, request cancellation, active-request draining, and occupied-port errors. Tests and build pass. |
 | W3-13 | High | Report configured database initialization failures instead of silently using memory | `app.New` returns an error when either configured SQLite store cannot initialize. Startup stops with a clear error, partially opened connections are released, and memory remains the default when no database path is configured. `App.Close` releases application-owned stores. Tests and build pass. |
+
+### W3-10 task details
+
+Description: Design and implement live network collection adapters capturing network metadata from test routers or packet interfaces, adhering strictly to the metadata-only requirement in `Sentinel.pdf` and implementing `collect.Collector`.
+
+Acceptance criteria:
+
+- `collect.DeviceMapper` attributes monitored devices by mapping local IP/MAC identifiers to friendly device names while distinguishing local from remote endpoints using configurable CIDR subnets or RFC 1918 / RFC 4193 defaults.
+- `collect.PacketCollector` parses pure-Go PCAP streams without CGO/libpcap dependencies, supporting Ethernet II, 802.1Q VLAN, Linux SLL, IPv4, IPv6, TCP, UDP, ICMP, microsecond/nanosecond timestamps, and big/little endian byte orders.
+- Well-known port identification maps standard traffic to descriptive protocol names (`https`, `http`, `dns`, `ssh`, `rtsp`, `ipp`, `ntp`, `mqtt`).
+- Packets are aggregated by `(DeviceID, Destination, Protocol)`, accumulating bytes and connection counts with UTC timestamps.
+- `collect.FlowLogCollector` parses router exports including binary NetFlow v5 datagrams, line-delimited JSON flow records, and CSV records with format auto-detection.
+- Empty streams return `collect.ErrNoObservations`.
+- Stream iteration honors context cancellation (`ctx.Done()`).
+- All output observations are validated against `core.Observation.Validate()`.
+- End-to-end integration verified with `ingest.Service`.
+- Unit tests cover packet decoders, endianness, VLANs, IPv6, inbound/outbound directions, flow log formats, error cases, and cancellation.
+- `go test ./...` and `go build ./...` pass.
+
+Files added/updated:
+
+- `internal/collect/device_map.go`
+- `internal/collect/device_map_test.go`
+- `internal/collect/packet_collector.go`
+- `internal/collect/packet_collector_test.go`
+- `internal/collect/flow_collector.go`
+- `internal/collect/flow_collector_test.go`
+- `internal/ingest/service_test.go`
+- `docs/network-collection-adapter.md`
+- `docs/kanban/week-3.md`
 
 ### W3-06 task details
 
@@ -58,8 +88,7 @@ Acceptance criteria:
 - Aggregate traffic totals (`totalBytes`, `totalConnections`) and `lastSeen` timestamp in UTC calculated across historical observations.
 - Open behavioral changes count computed per device (status `detected` or `reviewing`).
 - Responses serialize as camelCase JSON array matching frontend contracts.
-- Empty store returns an empty JSON array `[]`, not `null`.
-- Unsupported methods return HTTP 405 with `Allow: GET, HEAD`.
+- Empty store returns an empty JSON array `[]`, not `null`.\n- Unsupported methods return HTTP 405 with `Allow: GET, HEAD`.
 - Request cancellation returns HTTP 503.
 - Database store failures return HTTP 500 without exposing internal details.
 - Core interfaces (`core.DeviceTraffic`, `core.DeviceReader`) implemented by `store.ObservationMemoryStore` and `store.SQLiteObservationStore`.
