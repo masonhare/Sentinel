@@ -1,7 +1,17 @@
 import type { ApiChange, ApiDevice, ApiError, HealthResponse } from './types'
 
+const TIMEOUT_MS = 10_000
+
 async function getJson<T>(path: string): Promise<T> {
-    const response = await fetch(path)
+    let response: Response
+    try{
+        response = await fetch(path, {signal: AbortSignal.timeout(TIMEOUT_MS)})
+    }catch(err){
+        if(err instanceof DOMException && err.name=== 'TimeoutError'){
+            throw new Error('The server took too long to respond', {cause:err})
+        }
+        throw new Error('Could not reach the server', {cause: err})
+    }
 
     if(!response.ok){
         let message = `Request failed with status ${response.status}`
