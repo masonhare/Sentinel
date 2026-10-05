@@ -1,0 +1,252 @@
+import { useEffect, useState } from "react";
+import type {
+  ApiChange,
+  ApiDevice,
+  ApiOverview,
+  EvaluationReport,
+  HealthResponse,
+} from "./api/types";
+import { getOverview } from "./api/client";
+import { Badge, Chart, Empty, Panel } from "./ui";
+import { bytes, date } from "./format";
+
+export default function LiveDashboard({
+  devices,
+  changes,
+  health,
+  evaluation,
+  refresh,
+  search,
+  onDevice,
+  onAlerts,
+  onSettings,
+}: {
+  devices: ApiDevice[];
+  changes: ApiChange[];
+  health?: HealthResponse;
+  evaluation?: EvaluationReport;
+  refresh: number;
+  search: string;
+  onDevice: (id: string) => void;
+  onAlerts: () => void;
+  onSettings: () => void;
+}) {
+  const [anchor, setAnchor] = useState("now");
+  const [result, setResult] = useState<{ report?: ApiOverview; error: string }>(
+    { error: "" },
+  );
+  const latest = Math.max(
+    0,
+    ...devices.map((d) => new Date(d.lastSeen).getTime()),
+    ...changes.map((c) => new Date(c.createdAt).getTime()),
+  );
+  const end =
+    anchor === "latest" && latest
+      ? new Date(latest + 1).toISOString()
+      : undefined;
+  const start = end
+    ? new Date(new Date(end).getTime() - 86400000).toISOString()
+    : undefined;
+  useEffect(() => {
+    const controller = new AbortController();
+    getOverview(controller.signal, start, end)
+      .then((report) => {
+        if (!controller.signal.aborted) setResult({ report, error: "" });
+      })
+      .catch((e) => {
+        if (!controller.signal.aborted)
+          setResult({
+            error: e instanceof Error ? e.message : "Overview unavailable",
+          });
+      });
+    return () => controller.abort();
+  }, [refresh, start, end]);
+  const report = result.report;
+  const latency = evaluation?.scenarios.length
+    ? evaluation.scenarios.reduce((sum, s) => sum + s.detectionLatencyNs, 0) /
+      evaluation.scenarios.length
+    : undefined;
+  const metrics = [
+    [
+      "Observed / Known Devices",
+      report ? `${report.observedDevices} / ${report.knownDevices}` : "—",
+      "Recorded activity in the selected 24 hours",
+      "green",
+    ],
+    [
+      "Changes in Window",
+      report ? String(report.changesInWindow) : "—",
+      report
+        ? `${report.openChanges} open findings across all dates`
+        : "Waiting for API",
+      "yellow",
+    ],
+    [
+      "Baseline Coverage",
+      report ? `${report.devicesWithBaseline} / ${report.knownDevices}` : "—",
+      "Known devices with a saved baseline",
+      "green",
+    ],
+    [
+      "Fixture Execution Time",
+      latency === undefined ? "—" : `${Math.round(latency)} ns`,
+      "Mean detector execution · controlled fixtures",
+      "blue",
+    ],
+  ];
+  const open = changes.filter(
+    (c) => c.status === "detected" || c.status === "reviewing",
+  );
+  const flagged = devices.filter((d) =>
+    open.some((c) => c.deviceId === d.deviceId),
+  ).length;
+  const recent = changes.filter((c) =>
+    `${c.deviceId} ${c.summary}`.toLowerCase().includes(search.toLowerCase()),
+  );
+  return (
+    <>
+      <div className="toolbar">
+        <label>
+          Overview window{" "}
+          <select
+            aria-label="Overview window"
+            value={anchor}
+            onChange={(e) => {
+              setResult({ error: "" });
+              setAnchor(e.target.value);
+            }}
+          >
+            <option value="now">Last 24 hours (current time)</option>
+            <option value="latest">
+              24 hours ending at latest stored activity
+            </option>
+          </select>
+        </label>
+        <button onClick={onSettings}>Service details</button>
+      </div>
+      {result.error && (
+        <div className="notice error" role="alert">
+          Overview could not load: {result.error}
+        </div>
+      )}
+      <div className="stats-grid">
+        {metrics.map(([label, value, caption, color]) => (
+          <Panel key={label}>
+            <div className="stat-label">
+              {label}
+              <span className={`dot ${color}`} />
+            </div>
+            <strong className="stat-value">{value}</strong>
+            <p>{caption}</p>
+          </Panel>
+        ))}
+      </div>
+      <div className="dashboard-grid">
+        <section>
+          <div className="section-heading">
+            <h2>Recent Significant Changes</h2>
+            <button className="text-button" onClick={onAlerts}>
+              View all →
+            </button>
+          </div>
+          <div className="stack">
+            {recent.slice(0, 5).map((c) => (
+              <button
+                className="change-preview panel"
+                key={c.id}
+                onClick={() => onDevice(c.deviceId)}
+              >
+                <div className="row">
+                  <strong>
+                    {devices.find((d) => d.deviceId === c.deviceId)?.name ||
+                      c.deviceId}
+                  </strong>
+                  <Badge
+                    tone={
+                      c.risk === "medium"
+                        ? "yellow"
+                        : c.risk === "low"
+                          ? "blue"
+                          : "orange"
+                    }
+                  >
+                    {c.risk}
+                  </Badge>
+                  <small className="push">{date(c.createdAt)}</small>
+                </div>
+                <p>{c.summary}</p>
+                <p>Status: {c.status}</p>
+              </button>
+            ))}
+            {!recent.length && <Empty>No findings match your search.</Empty>}
+          </div>
+        </section>
+        <div className="stack">
+          <Panel title="Network Activity (24h)">
+            {report ? (
+              <>
+                <Chart
+                  data={report.activity.map((b) => ({
+                    time: new Date(b.start).toISOString().slice(11, 16),
+                    actual: b.bytes,
+                  }))}
+                  labels={[
+                    date(report.start),
+                    "Hourly byte totals",
+                    date(report.end),
+                  ]}
+                />
+                <p>
+                  {bytes(report.totalBytes)} · {report.totalConnections}{" "}
+                  collector-reported connections
+                </p>
+                <small>
+                  Window: [start, end). No baseline curve is shown because
+                  device baselines use different measurement windows.
+                </small>
+              </>
+            ) : (
+              <Empty>
+                {result.error
+                  ? "Activity unavailable."
+                  : "Loading recorded activity…"}
+              </Empty>
+            )}
+          </Panel>
+          <Panel title="Device Review Status">
+            <div className="legend-row">
+              <span className="dot green" />
+              No open findings
+              <strong className="push">{devices.length - flagged}</strong>
+            </div>
+            <div className="legend-row">
+              <span className="dot orange" />
+              With open findings<strong className="push">{flagged}</strong>
+            </div>
+            <p>Known devices: {devices.length}</p>
+            <small>
+              Based on recorded findings, not an online/offline reachability
+              test.
+            </small>
+          </Panel>
+          <Panel title="Service Readiness">
+            <Badge tone={health?.ready ? "green" : "orange"}>
+              {health?.ready ? "READY" : "UNAVAILABLE"}
+            </Badge>
+            <p>{health?.message || "Readiness has not loaded."}</p>
+            <small>
+              {health
+                ? `${health.service} · ${health.environment} · checked ${date(health.checked)}`
+                : "Start the Go service and refresh."}
+            </small>
+          </Panel>
+        </div>
+      </div>
+      <p className="footnote">
+        Baseline coverage measures saved snapshots, not confidence. Fixture
+        execution time is not live event-to-alert latency; zero can mean below
+        timer resolution.
+      </p>
+    </>
+  );
+}

@@ -295,13 +295,30 @@ return JSON 500 without internal details; canceled/deadline-expired evaluation
 returns JSON 503. Unsupported methods return JSON 405 with `Allow: GET, HEAD`.
 The endpoint evaluates isolated fixtures and never changes application stores.
 
+## Dashboard overview and effective runtime configuration (W3-09)
+
+`GET /api/overview` aggregates stored observations into 24 hourly buckets.
+The default window ends at the current UTC time. Optional `start` and `end`
+must both be supplied and span exactly 24 hours; boundaries are `[start, end)`.
+The JSON response contains `start`, `end`, `knownDevices`, `observedDevices`,
+`openChanges`, `changesInWindow`, `devicesWithBaseline`, `totalBytes`,
+`totalConnections`, and `activity` (`start`, `bytes`, `connections` per bucket).
+Open changes are detected/reviewing findings across all dates; window changes
+use creation timestamps. Baseline coverage counts snapshots, not confidence.
+Invalid queries return 400; storage failures return generic 500; canceled or
+expired requests return 503. Memory and SQLite aggregation are tested.
+
+`GET /api/runtime` returns effective service/environment/port, duration strings,
+scheduler enablement, configured collector/fixture, storage modes and CORS origins.
+It omits database filesystem paths and cannot change service configuration.
+Both endpoints support HEAD, use JSON and no-store, and reject other methods.
+
 ## Future Contracts
 
 The following contracts will be added after the backend defines the necessary models:
 
 - Device details
-- Dashboard summary
-- Aggregated traffic history
+- Longer-range aggregated traffic history
 
 ## Questions for the Backend Team
 
