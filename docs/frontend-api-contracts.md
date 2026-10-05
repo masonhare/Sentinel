@@ -280,6 +280,21 @@ baseline, 405 for unsupported methods, 503 for cancellation/deadline expiry, and
 `application/json` and `Cache-Control: no-store`. The endpoint retrieves data;
 it does not build or replace baselines.
 
+## Evaluation report (W3-12)
+
+`GET /api/evaluation` returns the existing `evaluate.Report` JSON contract:
+`scenarios`, `totals`, and `latencyDefinition`. Each scenario contains `name`,
+`expected`, `detected`, `metrics`, and `detectionLatencyNs`. Metrics contain
+`expectedChanges`, `detectedChanges`, `truePositives`, `falsePositives`, and
+`falseNegatives`; findings contain `rule`, `deviceId`, and optional `destination`.
+See `evaluation-report.md` for fixture and latency definitions.
+
+The response uses `application/json` and `Cache-Control: no-store`. Successful
+evaluation returns 200 even when scores contain mismatches. Execution failures
+return JSON 500 without internal details; canceled/deadline-expired evaluation
+returns JSON 503. Unsupported methods return JSON 405 with `Allow: GET, HEAD`.
+The endpoint evaluates isolated fixtures and never changes application stores.
+
 ## Future Contracts
 
 The following contracts will be added after the backend defines the necessary models:

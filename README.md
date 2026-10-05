@@ -137,6 +137,18 @@ The JSON report includes expected and detected findings, false positives, false
 negatives, and detector execution time per scenario, plus overall finding counts.
 See `docs/evaluation-report.md` for scoring and timing definitions.
 
+With Sentinel running, retrieve the same fixture report over HTTP:
+
+```powershell
+Invoke-RestMethod http://localhost:8080/api/evaluation
+Invoke-WebRequest http://localhost:8080/api/evaluation -OutFile evaluation-report.json
+```
+
+Each request runs an isolated evaluation without modifying stored observations,
+baselines, or findings. Scoring mismatches remain visible in an HTTP 200 report;
+execution failures return 500, and cancellation returns 503. These metrics measure
+controlled fixtures, not live network accuracy or event-to-alert delay.
+
 ## Automated Checks
 
 API integration tests run a real HTTP test server with fixture-generated findings,
