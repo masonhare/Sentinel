@@ -48,7 +48,12 @@ Sentinel performs its startup/fixture pass, then serves HTTP on port 8080
 active requests to finish. Connections are force-closed if the shutdown deadline
 expires, then application-owned database stores are closed.
 
-W3-01 provides the router; business endpoints are added in subsequent tasks.
+Set `SENTINEL_ANALYSIS_INTERVAL` to a Go duration such as `1h`, `5m`, or `30s`
+to run collection, observation storage, and detection repeatedly in the
+background while the HTTP server remains available. Empty collection intervals
+are logged and skipped; other scheduler errors stop the process so deployment
+problems are visible.
+
 An unregistered path currently returns HTTP 404 with `{"error":"not found"}`.
 The health endpoint is available:
 
@@ -166,6 +171,7 @@ go test ./...
 | `SENTINEL_ENV` | `development` | Runtime environment label. |
 | `SENTINEL_PORT` | `8080` | HTTP server port. |
 | `SENTINEL_TIMEOUT` | `5s` | HTTP request/read and shutdown timeout; write timeout has an additional second. |
+| `SENTINEL_ANALYSIS_INTERVAL` | `0` (disabled) | Optional recurring analysis cadence. When set, Sentinel runs collection, storage, and detection on this interval while serving HTTP. |
 | `SENTINEL_CORS_ORIGINS` | `http://localhost:5173,http://127.0.0.1:5173` | Comma-separated browser origins allowed by CORS. |
 | `SENTINEL_DATABASE_PATH` | `""` (in-memory) | Optional SQLite database path. |
 | `SENTINEL_FIXTURE_SCENARIO` | `""` | Optional fixture scenario to replay on startup (`normal`, `new-device`, `volume-spike`, `new-destination`, `unusual-timing`). |

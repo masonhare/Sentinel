@@ -15,13 +15,14 @@ const (
 )
 
 type Config struct {
-	ServiceName     string
-	Environment     string
-	Port            int
-	Timeout         time.Duration
-	DatabasePath    string
-	FixtureScenario string
-	CORSOrigins     []string
+	ServiceName      string
+	Environment      string
+	Port             int
+	Timeout          time.Duration
+	AnalysisInterval time.Duration
+	DatabasePath     string
+	FixtureScenario  string
+	CORSOrigins      []string
 }
 
 // LoadFromEnv builds runtime configuration from SENTINEL_* environment variables.
@@ -37,13 +38,14 @@ func LoadFromEnv() Config {
 	}
 
 	return Config{
-		ServiceName:     envString("SENTINEL_SERVICE_NAME", defaultServiceName),
-		Environment:     envString("SENTINEL_ENV", defaultEnvironment),
-		Port:            envInt("SENTINEL_PORT", defaultPort),
-		Timeout:         envDuration("SENTINEL_TIMEOUT", defaultTimeout),
-		DatabasePath:    dbPath,
-		FixtureScenario: fixture,
-		CORSOrigins:     corsOrigins(),
+		ServiceName:      envString("SENTINEL_SERVICE_NAME", defaultServiceName),
+		Environment:      envString("SENTINEL_ENV", defaultEnvironment),
+		Port:             envInt("SENTINEL_PORT", defaultPort),
+		Timeout:          envDuration("SENTINEL_TIMEOUT", defaultTimeout),
+		AnalysisInterval: envDuration("SENTINEL_ANALYSIS_INTERVAL", 0),
+		DatabasePath:     dbPath,
+		FixtureScenario:  fixture,
+		CORSOrigins:      corsOrigins(),
 	}
 }
 

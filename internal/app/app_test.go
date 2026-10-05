@@ -3,8 +3,11 @@ package app_test
 import (
 	"bytes"
 	"context"
+	"errors"
+	"io"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -37,6 +40,27 @@ func newTestApp(t *testing.T, cfg config.Config, opts ...app.Option) *app.App {
 		}
 	})
 	return a
+}
+
+type countingObservationStore struct {
+	core.ObservationStore
+	mu         sync.Mutex
+	saves      int
+	savedTwice chan struct{}
+	once       sync.Once
+}
+
+func (s *countingObservationStore) SaveObservations(ctx context.Context, observations []core.Observation) error {
+	if err := s.ObservationStore.SaveObservations(ctx, observations); err != nil {
+		return err
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.saves++
+	if s.saves >= 2 {
+		s.once.Do(func() { close(s.savedTwice) })
+	}
+	return nil
 }
 
 func TestApp_ReadyOutputWithoutCollector(t *testing.T) {
@@ -241,6 +265,73 @@ func TestApp_RunCycle_ChangedScenarios(t *testing.T) {
 				t.Errorf("stored change ID %q does not match %q", storedChanges[0].ID, change.ID)
 			}
 		})
+	}
+}
+
+func TestApp_ScheduledAnalysisRunsRepeatedCycles(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	cfg := testConfig()
+	normal := collect.NormalEvaluationScenario()
+	obsStore := &countingObservationStore{
+		ObservationStore: store.NewObservationMemoryStore(),
+		savedTwice:       make(chan struct{}),
+	}
+	application := newTestApp(t, cfg,
+		app.WithCollector(collect.NewFixtureCollector(normal.Observations)),
+		app.WithObservationStore(obsStore),
+	)
+	if _, err := application.SeedNormalBaselines(ctx); err != nil {
+		t.Fatalf("failed to seed normal baselines: %v", err)
+	}
+
+	var buf bytes.Buffer
+	done, err := application.StartScheduledAnalysis(ctx, 5*time.Millisecond, &buf)
+	if err != nil {
+		t.Fatalf("StartScheduledAnalysis returned error: %v", err)
+	}
+	select {
+	case <-obsStore.savedTwice:
+	case <-time.After(time.Second):
+		t.Fatal("scheduler did not run two analysis cycles")
+	}
+	cancel()
+	select {
+	case err := <-done:
+		if err != nil {
+			t.Fatalf("scheduled analysis returned error: %v", err)
+		}
+	case <-time.After(time.Second):
+		t.Fatal("scheduler did not stop after cancellation")
+	}
+
+	start := normal.Observations[0].ObservedAt.Truncate(time.Hour)
+	stored, err := obsStore.ListObservations(context.Background(), "laptop-a", start, start.Add(time.Hour))
+	if err != nil {
+		t.Fatalf("unexpected observation query error: %v", err)
+	}
+	if len(stored) < 4 {
+		t.Fatalf("expected at least two saved cycles for laptop-a, got %d observations", len(stored))
+	}
+	output := buf.String()
+	if !strings.Contains(output, "scheduled analysis enabled every 5ms") {
+		t.Fatalf("missing scheduler start output: %s", output)
+	}
+	if !strings.Contains(output, "scheduled analysis detected 0 behavioral change(s)") {
+		t.Fatalf("missing scheduler cycle output: %s", output)
+	}
+}
+
+func TestApp_ScheduledAnalysisValidation(t *testing.T) {
+	cfg := testConfig()
+	application := newTestApp(t, cfg, app.WithCollector(collect.NewFixtureCollector(collect.NormalEvaluationScenario().Observations)))
+	if _, err := application.StartScheduledAnalysis(context.Background(), 0, io.Discard); err == nil {
+		t.Fatal("accepted non-positive analysis interval")
+	}
+
+	withoutCollector := newTestApp(t, cfg)
+	if _, err := withoutCollector.StartScheduledAnalysis(context.Background(), time.Second, io.Discard); !errors.Is(err, app.ErrNoCollector) {
+		t.Fatalf("got %v, want ErrNoCollector", err)
 	}
 }
 

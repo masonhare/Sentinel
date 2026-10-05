@@ -290,6 +290,74 @@ func (a *App) RunCycle(ctx context.Context, start, end, now time.Time) ([]core.B
 	return a.DetectChanges(ctx, observations, start, end, now)
 }
 
+// StartScheduledAnalysis starts a background loop that runs one analysis cycle
+// after each interval until ctx is canceled. The returned channel receives the
+// terminal loop error, or nil for context cancellation.
+func (a *App) StartScheduledAnalysis(ctx context.Context, interval time.Duration, output io.Writer) (<-chan error, error) {
+	if err := a.validateSchedule(interval); err != nil {
+		return nil, err
+	}
+	done := make(chan error, 1)
+	go func() {
+		done <- a.RunScheduledAnalysis(ctx, interval, output)
+	}()
+	return done, nil
+}
+
+// RunScheduledAnalysis repeatedly runs collection, storage, and detection at a
+// fixed interval. Empty collection windows are reported and skipped; other cycle
+// failures stop the loop so deployment problems are visible.
+func (a *App) RunScheduledAnalysis(ctx context.Context, interval time.Duration, output io.Writer) error {
+	if err := a.validateSchedule(interval); err != nil {
+		return err
+	}
+	if output == nil {
+		output = io.Discard
+	}
+	if _, err := fmt.Fprintf(output, "scheduled analysis enabled every %s\n", interval); err != nil {
+		return err
+	}
+	ticker := time.NewTicker(interval)
+	defer ticker.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return nil
+		case <-ticker.C:
+		}
+
+		changes, err := a.RunCycle(ctx, time.Time{}, time.Time{}, time.Time{})
+		if err != nil {
+			if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
+				return nil
+			}
+			if errors.Is(err, collect.ErrNoObservations) {
+				if _, writeErr := fmt.Fprintln(output, "scheduled analysis skipped: no observations collected"); writeErr != nil {
+					return writeErr
+				}
+				continue
+			}
+			return fmt.Errorf("scheduled analysis cycle failed: %w", err)
+		}
+		if _, err := fmt.Fprintf(output, "scheduled analysis detected %d behavioral change(s)\n", len(changes)); err != nil {
+			return err
+		}
+	}
+}
+
+func (a *App) validateSchedule(interval time.Duration) error {
+	if interval <= 0 {
+		return errors.New("analysis interval must be positive")
+	}
+	if a.collector == nil {
+		return ErrNoCollector
+	}
+	if a.detector == nil {
+		return ErrNoDetector
+	}
+	return nil
+}
+
 // SeedNormalBaselines extracts and stores baseline snapshots from the normal evaluation scenario.
 func (a *App) SeedNormalBaselines(ctx context.Context) ([]core.BaselineSnapshot, error) {
 	if err := ctx.Err(); err != nil {

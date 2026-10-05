@@ -29,6 +29,7 @@ func TestLoadFromEnv_Defaults(t *testing.T) {
 	os.Unsetenv("SENTINEL_ENV")
 	os.Unsetenv("SENTINEL_PORT")
 	os.Unsetenv("SENTINEL_TIMEOUT")
+	os.Unsetenv("SENTINEL_ANALYSIS_INTERVAL")
 	os.Unsetenv("SENTINEL_DATABASE_PATH")
 	os.Unsetenv("SENTINEL_DB_PATH")
 	os.Unsetenv("SENTINEL_FIXTURE_SCENARIO")
@@ -47,6 +48,9 @@ func TestLoadFromEnv_Defaults(t *testing.T) {
 	if cfg.Timeout != 5*time.Second {
 		t.Errorf("got Timeout %v, want 5s", cfg.Timeout)
 	}
+	if cfg.AnalysisInterval != 0 {
+		t.Errorf("got AnalysisInterval %v, want disabled", cfg.AnalysisInterval)
+	}
 	if cfg.DatabasePath != "" {
 		t.Errorf("got DatabasePath %q, want empty", cfg.DatabasePath)
 	}
@@ -60,6 +64,7 @@ func TestLoadFromEnv_Custom(t *testing.T) {
 	t.Setenv("SENTINEL_ENV", "production")
 	t.Setenv("SENTINEL_PORT", "9090")
 	t.Setenv("SENTINEL_TIMEOUT", "10s")
+	t.Setenv("SENTINEL_ANALYSIS_INTERVAL", "30s")
 	t.Setenv("SENTINEL_DATABASE_PATH", "/tmp/sentinel.db")
 	t.Setenv("SENTINEL_FIXTURE_SCENARIO", "volume-spike")
 
@@ -75,6 +80,9 @@ func TestLoadFromEnv_Custom(t *testing.T) {
 	}
 	if cfg.Timeout != 10*time.Second {
 		t.Errorf("got Timeout %v, want 10s", cfg.Timeout)
+	}
+	if cfg.AnalysisInterval != 30*time.Second {
+		t.Errorf("got AnalysisInterval %v, want 30s", cfg.AnalysisInterval)
 	}
 	if cfg.DatabasePath != "/tmp/sentinel.db" {
 		t.Errorf("got DatabasePath %q, want /tmp/sentinel.db", cfg.DatabasePath)
