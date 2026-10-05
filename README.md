@@ -197,3 +197,17 @@ Go callers must handle the error returned by `app.New` and call `App.Close` when
 finished. Failed database initialization releases connections already opened;
 `Close` releases application-opened stores, while stores supplied through options
 remain the caller's responsibility.
+
+## Frontend integration
+
+Start the Go service at the repository root and run `npm install` followed by
+`npm run dev` inside `frontend`. The dashboard defaults to live API data; Design
+preview is explicitly labeled sample data. See [frontend instructions](frontend/README.md).
+
+The UI exposes readiness, device inventory, finding filters/details/review updates,
+complete baselines, device/time/protocol observation queries and JSON exports,
+and full fixture evaluation reports. `GET /api/overview` supplies actual 24-hour
+traffic aggregates and baseline coverage; `GET /api/runtime` supplies read-only
+effective collection, scheduling, HTTP and storage configuration. Configuration
+changes still use environment variables and a service restart. Findings and
+review updates remain in memory. No browser control starts physical live capture.

@@ -1,36 +1,105 @@
-import type { ApiChange, ApiDevice, ApiError, HealthResponse } from './types'
+import type {
+  ApiBaseline,
+  ApiChange,
+  ApiDevice,
+  ApiError,
+  ApiObservation,
+  EvaluationReport,
+  HealthResponse,
+  ApiOverview,
+  RuntimeConfig,
+} from "./types";
 
-async function getJson<T>(path: string): Promise<T> {
-    const response = await fetch(path)
+async function getJson<T>(path: string, init?: RequestInit): Promise<T> {
+  const response = await fetch(path, init);
 
-    if(!response.ok){
-        let message = `Request failed with status ${response.status}`
-        try{
-            const body = (await response.json()) as Partial<ApiError>
-            if(body.error){
-                message = body.error
-            }
-        } catch {
-            //response not json; keep the default message
-        }
-        throw new Error(message)
+  if (!response.ok) {
+    let message = `Request failed with status ${response.status}`;
+    try {
+      const body = (await response.json()) as Partial<ApiError>;
+      if (body.error) {
+        message = body.error;
+      }
+    } catch {
+      //response not json; keep the default message
     }
+    throw new Error(message);
+  }
 
-    return (await response.json()) as T
+  return (await response.json()) as T;
 }
 
-export function getHealth(){
-    return getJson<HealthResponse>('/api/health')
+export async function getHealth(signal?: AbortSignal): Promise<HealthResponse> {
+  const response = await fetch("/api/health", { signal });
+  const body = await response.json().catch(() => {
+    throw new Error(`Readiness request failed with status ${response.status}`);
+  });
+  // An unready service intentionally returns 503 with a readiness report.
+  if (
+    (response.ok || response.status === 503) &&
+    typeof body.ready === "boolean"
+  ) {
+    return body as HealthResponse;
+  }
+  throw new Error(
+    body.error || `Readiness request failed with status ${response.status}`,
+  );
 }
 
-export function getDevices(){
-    return getJson<ApiDevice[]>('/api/devices')
+export function getDevices(signal?: AbortSignal) {
+  return getJson<ApiDevice[]>("/api/devices", { signal });
 }
 
-export function getChanges() {
-    return getJson<ApiChange[]>('/api/changes')
+export function getChanges(
+  signal?: AbortSignal,
+  filters?: { deviceId?: string; risk?: string; status?: string },
+) {
+  const query = new URLSearchParams(
+    Object.entries(filters || {}).filter(([, value]) => Boolean(value)) as [
+      string,
+      string,
+    ][],
+  );
+  return getJson<ApiChange[]>(`/api/changes${query.size ? `?${query}` : ""}`, {
+    signal,
+  });
 }
 
-export function getChange(id: string){
-    return getJson<ApiChange>(`/api/changes/${encodeURIComponent(id)}`)
+export function getChange(id: string, signal?: AbortSignal) {
+  return getJson<ApiChange>(`/api/changes/${encodeURIComponent(id)}`, {
+    signal,
+  });
 }
+
+export const getBaseline = (id: string, signal?: AbortSignal) =>
+  getJson<ApiBaseline>(`/api/baselines/${encodeURIComponent(id)}`, { signal });
+export const getEvaluation = (signal?: AbortSignal) =>
+  getJson<EvaluationReport>("/api/evaluation", { signal });
+export function getObservations(
+  id: string,
+  start: string,
+  end: string,
+  signal?: AbortSignal,
+  protocol?: string,
+) {
+  const query = new URLSearchParams({ deviceId: id, start, end });
+  if (protocol?.trim()) query.set("protocol", protocol.trim());
+  return getJson<ApiObservation[]>(`/api/observations?${query}`, { signal });
+}
+export const updateChange = (id: string, status: ApiChange["status"]) =>
+  getJson<ApiChange>(`/api/changes/${encodeURIComponent(id)}`, {
+    method: "PATCH",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ status }),
+  });
+export const getOverview = (
+  signal?: AbortSignal,
+  start?: string,
+  end?: string,
+) =>
+  getJson<ApiOverview>(
+    `/api/overview${start && end ? `?${new URLSearchParams({ start, end })}` : ""}`,
+    { signal },
+  );
+export const getRuntime = (signal?: AbortSignal) =>
+  getJson<RuntimeConfig>("/api/runtime", { signal });

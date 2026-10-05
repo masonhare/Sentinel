@@ -1,0 +1,36 @@
+package httpapi
+
+import (
+	"net/http"
+
+	"project-sentinel/internal/config"
+)
+
+// RegisterRuntime exposes effective non-secret configuration for inspection.
+// It does not mutate configuration or expose database filesystem paths.
+func (s *Server) RegisterRuntime(cfg config.Config) {
+	s.Router.HandleFunc("/api/runtime", func(w http.ResponseWriter, r *http.Request) {
+		if !readMethod(w, r) {
+			return
+		}
+		if r.Context().Err() != nil {
+			writeJSON(w, 503, map[string]string{"error": "request canceled"})
+			return
+		}
+		storage := "memory"
+		if cfg.DatabasePath != "" {
+			storage = "sqlite"
+		}
+		collector := "none"
+		if cfg.FixtureScenario != "" {
+			collector = "fixture"
+		}
+		writeJSON(w, 200, map[string]any{
+			"service": cfg.ServiceName, "environment": cfg.Environment, "port": cfg.Port,
+			"requestTimeout": cfg.Timeout.String(), "analysisInterval": cfg.AnalysisInterval.String(),
+			"scheduledAnalysis": cfg.AnalysisInterval > 0, "observationStorage": storage,
+			"baselineStorage": storage, "findingStorage": "memory", "collector": collector,
+			"fixtureScenario": cfg.FixtureScenario, "corsOrigins": append([]string{}, cfg.CORSOrigins...),
+		})
+	})
+}

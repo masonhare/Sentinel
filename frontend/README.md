@@ -1,75 +1,89 @@
-# React + TypeScript + Vite
+# Sentinel dashboard
 
-This template provides a minimal setup to get React working in Vite with HMR and some ESLint rules.
+React and TypeScript dashboard based on the supplied Sentinel Figma design.
+Screens: dashboard, discovered devices, device detail, alerts and review,
+logical network map, behavioral analysis, and settings.
 
-Currently, two official plugins are available:
+## Start
 
-- [@vitejs/plugin-react](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react) uses [Oxc](https://oxc.rs)
-- [@vitejs/plugin-react-swc](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react-swc) uses [SWC](https://swc.rs/)
+From the `frontend` directory:
 
-## React Compiler
-
-The React Compiler is not enabled on this template because of its impact on dev & build performances. To add it, see [this documentation](https://react.dev/learn/react-compiler/installation).
-
-## Expanding the ESLint configuration
-
-If you are developing a production application, we recommend updating the configuration to enable type-aware lint rules:
-
-```js
-export default defineConfig([
-  globalIgnores(['dist']),
-  {
-    files: ['**/*.{ts,tsx}'],
-    extends: [
-      // Other configs...
-
-      // Remove tseslint.configs.recommended and replace with this
-      tseslint.configs.recommendedTypeChecked,
-      // Alternatively, use this for stricter rules
-      tseslint.configs.strictTypeChecked,
-      // Optionally, add this for stylistic rules
-      tseslint.configs.stylisticTypeChecked,
-
-      // Other configs...
-    ],
-    languageOptions: {
-      parserOptions: {
-        project: ['./tsconfig.node.json', './tsconfig.app.json'],
-        tsconfigRootDir: import.meta.dirname,
-      },
-      // other options...
-    },
-  },
-])
-
+```powershell
+npm install
+npm run dev
 ```
 
-You can also install [eslint-plugin-react-x](https://npmx.dev/package/eslint-plugin-react-x) and [eslint-plugin-react-dom](https://npmx.dev/package/eslint-plugin-react-dom) for React-specific lint rules:
+Open the URL printed by Vite (normally http://localhost:5173).
 
-```js
-// eslint.config.js
-import reactX from 'eslint-plugin-react-x'
-import reactDom from 'eslint-plugin-react-dom'
+## Data modes
 
-export default defineConfig([
-  globalIgnores(['dist']),
-  {
-    files: ['**/*.{ts,tsx}'],
-    extends: [
-      // Other configs...
-      // Enable lint rules for React
-      reactX.configs['recommended-typescript'],
-      // Enable lint rules for React DOM
-      reactDom.configs.recommended,
-    ],
-    languageOptions: {
-      parserOptions: {
-        project: ['./tsconfig.node.json', './tsconfig.app.json'],
-        tsconfigRootDir: import.meta.dirname,
-      },
-      // other options...
-    },
-  },
-])
+Optional **Design preview** uses explicitly labeled sample data to show the
+reference layout without a running Go service. Preview review actions affect
+only the sample data in this browser session.
 
+**Live API** is the default and uses the Go endpoints through Vite's `/api` proxy to
+http://localhost:8080. Start `go run ./cmd/sentinel` in a separate terminal at
+the repository root. Use `SENTINEL_FIXTURE_SCENARIO=volume-spike` to populate
+observations and findings. Click Refresh after changing the service's data.
+Connection errors remain visible; sample data never silently replaces API data.
+
+| Screen         | Data/action                                                                                     |
+| -------------- | ----------------------------------------------------------------------------------------------- |
+| Header/sidebar | GET /api/health                                                                                 |
+| Dashboard      | GET /api/overview; real 24-hour byte/connection totals, finding counts and baseline coverage    |
+| Devices        | GET /api/devices; browser search, type/status filters and sorting                               |
+| Device detail  | Complete baseline; observation query by exact device, UTC window and protocol; JSON export      |
+| Alerts         | GET /api/changes and /api/changes/{id}; PATCH /api/changes/{id}                                 |
+| Network map    | Logical view of devices and finding evidence; node selection and device detail                  |
+| Analysis       | Baseline/observation comparison, recorded findings, GET /api/evaluation and JSON export         |
+| Settings       | GET /api/runtime: effective service, collector, scheduler and storage configuration (read-only) |
+
+Device history queries the seven days ending at its last recorded observation,
+so historical imported fixtures remain visible. The chart shows individual
+observation volumes, not daily aggregated totals. Timeline days are UTC and end
+at the latest finding for the selected device. The service does not provide
+baseline confidence, MAC addresses, behavioral
+scores, physical topology, authentication, notification delivery, or configurable
+capture/retention/AI settings. These are shown as samples in preview mode or
+explicitly unavailable in live mode. Backend device status/type/name placeholders
+are not proof of device identity or reachability. Review updates currently reset
+when the Go service restarts.
+
+Dashboard activity uses 24 hourly buckets over `[start, end)`. Choose current time
+or the latest stored activity to inspect historical fixtures. Baseline coverage
+counts saved snapshots; fixture execution time measures controlled detector runs,
+not live event-to-alert latency. Alerts send exact device/risk/status filters to
+the API. Refresh manually or enable the 30-second refresh option. Full evaluation
+reports include expected findings, detections, scoring and execution timings.
+Settings in Design preview remains a local browser draft; it does not configure
+the Go service. Live settings reflects existing environment configuration.
+
+## Checks
+
+```powershell
+npm run build
+npm run lint
 ```
+
+Manual regression flow:
+
+1. Open each sidebar screen in preview mode; Devices → Laptop A → Back.
+2. Filter IoT devices, search by address, change status filter, and sort.
+3. Open an alert, inspect evidence, save a review state, and filter by that state.
+4. Select nodes on the map and devices in Behavioral Analysis.
+5. Edit settings; discard, reset, save a local draft, and reload to check storage.
+6. Start the fixture Go service, select Live API, and repeat device/review flows.
+7. Inspect the five evaluation scenarios and export their JSON report.
+8. Stop the service and Refresh: connection errors must appear without sample data.
+9. Check desktop and 390-pixel mobile widths for navigation and horizontal overflow.
+
+`App.tsx` manages navigation and data mode; `pages.tsx` contains monitoring views;
+`Settings.tsx` contains the local settings draft; `ui.tsx` holds shared display
+components; `api/` defines transport/types; `data/designPreview.ts` holds design
+samples. Earlier scaffold components remain in `components/` but are not mounted
+by the new application.
+
+`ReferenceViews.tsx` reproduces the supplied network-map and behavioral-analysis
+preview screens, including their sample topology, score, protocol percentages,
+and AI explanation text. Those values are design samples only. Live views keep
+their existing endpoint integration and do not present these samples as telemetry.

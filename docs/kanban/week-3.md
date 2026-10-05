@@ -29,12 +29,12 @@ usable endpoints. The completed W3-13 priority records its importance, not remai
 
 | ID | Priority | Task | Outcome |
 | --- | --- | --- | --- |
-| W3-09 | High | Connect frontend dashboard to backend API | Frontend React app replaces static mocks with live backend endpoints for health, overview metrics, devices, and change review. |
 
 ## Done
 
 | ID | Priority | Task | Outcome |
 | --- | --- | --- | --- |
+| W3-09 | High | Connect frontend dashboard to backend API | Live API is the default. UI exposes health, real 24-hour overview aggregates, devices, complete baseline snapshots, UTC/device/protocol observation queries and export, finding filters/details/review updates, full fixture evaluation and export, and read-only effective runtime configuration. Preview samples are explicit; errors never substitute mocks. Go tests/build and frontend lint/build pass; browser checks verify real totals, protocol/device filtering, saved reviews, runtime settings, evaluation, mobile width and offline errors. |
 | W3-12 | Low | Add evaluation export and metrics API | `GET /api/evaluation` runs the existing isolated fixture evaluation and returns scoring, expected/detected findings, and per-scenario detector execution latency as JSON. Wired in `cmd/sentinel`; report export documented; HTTP contract, cancellation, failures, and scoring mismatch tests pass. Tests and build pass locally. |
 | W3-11 | Medium | Implement periodic analysis scheduler | `App` exposes a cancellable scheduled analysis loop that runs collection, observation storage, and detection on a configured interval. `cmd/sentinel` starts it in the background when `SENTINEL_ANALYSIS_INTERVAL` is set, while HTTP serving continues and cancellation shuts both down cleanly. |
 | W3-10 | Medium | Design live network collection adapter | `collect.PacketCollector` and `collect.FlowLogCollector` capture network metadata from live packet streams (PCAP) and router flow exports (NetFlow v5, JSON, CSV), mapping monitored devices and aggregating traffic flows without inspecting encrypted payloads. Verified with unit tests and ingest pipeline integration. |
