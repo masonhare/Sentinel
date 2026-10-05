@@ -14,7 +14,7 @@ Work packages are tracked on the Kanban board below.
 - **Highest — W3-01:** HTTP server skeleton is the prerequisite for all API endpoints.
 - **High — W3-02 through W3-06, W3-08, W3-09, W3-13:** Core endpoints (`/api/health`, `/api/changes`, `/api/observations`, `/api/devices`), triage review, and frontend integration deliver end-to-end functionality. W3-13 hardens SQLite initialization so deployments never silently lose data.
 - **Medium — W3-07, W3-10, W3-11:** Baseline inspection supports frontend explainability; live capture and scheduling move Sentinel toward continuous operation.
-- **Low — W3-12:** Additional evaluation access is lower priority because a working CLI JSON report already exists.
+- **Low — W3-12, W3-14:** Additional evaluation access is lower priority because a working CLI JSON report already exists. Week 4 planning preserves continuity but does not block Week 3 runtime functionality.
 
 Priority is not execution order: dependent tasks must wait for their prerequisites.
 For example, review updates build on change lookup, and frontend integration needs
@@ -35,6 +35,7 @@ usable endpoints. The completed W3-13 priority records its importance, not remai
 | ID | Priority | Task | Outcome |
 | --- | --- | --- | --- |
 | W3-09 | High | Connect frontend dashboard to backend API | Live API is the default. UI exposes health, real 24-hour overview aggregates, devices, complete baseline snapshots, UTC/device/protocol observation queries and export, finding filters/details/review updates, full fixture evaluation and export, and read-only effective runtime configuration. Preview samples are explicit; errors never substitute mocks. Go tests/build and frontend lint/build pass; browser checks verify real totals, protocol/device filtering, saved reviews, runtime settings, evaluation, mobile width and offline errors. |
+| W3-14 | Low | Draft Week 4 implementation plan | `docs/kanban/week-4.md` defines the next operational push: local PCAP import, configurable collector source wiring, durable finding/review storage, baseline training from captured observations, collection runbooks, frontend operational states, and release hardening. |
 | W3-12 | Low | Add evaluation export and metrics API | `GET /api/evaluation` runs the existing isolated fixture evaluation and returns scoring, expected/detected findings, and per-scenario detector execution latency as JSON. Wired in `cmd/sentinel`; report export documented; HTTP contract, cancellation, failures, and scoring mismatch tests pass. Tests and build pass locally. |
 | W3-11 | Medium | Implement periodic analysis scheduler | `App` exposes a cancellable scheduled analysis loop that runs collection, observation storage, and detection on a configured interval. `cmd/sentinel` starts it in the background when `SENTINEL_ANALYSIS_INTERVAL` is set, while HTTP serving continues and cancellation shuts both down cleanly. |
 | W3-10 | Medium | Design live network collection adapter | `collect.PacketCollector` and `collect.FlowLogCollector` capture network metadata from live packet streams (PCAP) and router flow exports (NetFlow v5, JSON, CSV), mapping monitored devices and aggregating traffic flows without inspecting encrypted payloads. Verified with unit tests and ingest pipeline integration. |
@@ -185,6 +186,23 @@ Files added/updated:
 - `cmd/sentinel/main.go`
 - `README.md`
 - `docs/kanban/week-3.md`
+
+### W3-14 task details
+
+Description: Draft the Week 4 implementation plan so the project can move from API/frontend integration toward local-network validation and operational persistence.
+
+Acceptance criteria:
+
+- Week 4 has a dedicated Kanban document at `docs/kanban/week-4.md`.
+- The plan names a clear Week 4 objective and prioritization rationale.
+- Tasks cover local PCAP import, configurable collector source wiring, durable finding/review storage, baseline training from captured observations, collection documentation, frontend operational states, and release hardening.
+- Each task has a concrete outcome and acceptance criteria.
+- Dependencies and sequencing constraints are visible enough for implementation planning.
+
+Files added/updated:
+
+- `docs/kanban/week-3.md`
+- `docs/kanban/week-4.md` (new)
 
 
 ## Acceptance Criteria
