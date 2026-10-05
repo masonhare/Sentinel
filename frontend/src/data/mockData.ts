@@ -159,9 +159,3 @@ export type DeviceStatusSlice ={
   count: number
   status: 'online' | 'anomalous' | "offline"
 }
-
-export const mockDeviceStatus: DeviceStatusSlice[] = [
-  {label: 'Online', count: 24, status: 'online'},
-  {label: 'Anomalous', count: 5, status: 'anomalous'},
-  {label: 'Offline', count: 3, status: 'offline'}
-]

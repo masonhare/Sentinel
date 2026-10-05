@@ -1,6 +1,7 @@
 import { PieChart, Pie, ResponsiveContainer } from 'recharts'
-import { mockDeviceStatus } from '../../../data/mockData'
 import './DeviceStatusChart.css'
+import type { ApiDevice } from '../../../api/types'
+import type { DeviceStatusSlice } from '../../../data/mockData'
 
 const statusColors = {
     online: 'var(--ok)',
@@ -8,9 +9,16 @@ const statusColors = {
     offline: 'var(--text-muted)'
 }
 
-function DeviceStatusChart() {
-    const total = mockDeviceStatus.reduce((sum, slice) => sum + slice.count, 0)
-    const slices = mockDeviceStatus.map((slice) => ({ ...slice, fill: statusColors[slice.status]}))
+function DeviceStatusChart({devices}: {devices: ApiDevice[]}) {
+
+    const deviceStatus: DeviceStatusSlice[] = [
+        { label: 'Online', count: devices.filter((d) => d.status === 'online').length, status: 'online' },
+        { label: 'Anomalous', count: devices.filter((d) => d.status === 'anomalous').length, status: 'anomalous' },
+        { label: 'Offline', count: devices.filter((d) => d.status === 'offline').length, status: 'offline' },
+    ]
+    const total = deviceStatus.reduce((sum,slice) => sum + slice.count, 0)
+    const slices = deviceStatus.map((slice) => ({ ...slice, fill: statusColors[slice.status]}))
+
 
     return (
         <section className='statusChart'>
@@ -36,7 +44,7 @@ function DeviceStatusChart() {
                 </div>
             </div>
             <ul className='statusChartLegend'>
-                {mockDeviceStatus.map((slice) => (
+                {deviceStatus.map((slice) => (
                     <li key={slice.status} className='statusChartLegendRow'>
                         <span className='statusChartDot' style={{background: statusColors[slice.status]}}></span>
                         <span className='statusChartLegendLabel'>{slice.label}</span>
