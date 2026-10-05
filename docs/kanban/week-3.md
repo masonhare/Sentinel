@@ -24,7 +24,6 @@ usable endpoints. The completed W3-13 priority records its importance, not remai
 
 | ID | Priority | Task | Outcome |
 | --- | --- | --- | --- |
-| W3-12 | Low | Add evaluation export and metrics API | `GET /api/evaluation` or CLI export delivers fixture scoring and detection latency metrics over HTTP. |
 
 ## Ready
 
@@ -36,6 +35,7 @@ usable endpoints. The completed W3-13 priority records its importance, not remai
 
 | ID | Priority | Task | Outcome |
 | --- | --- | --- | --- |
+| W3-12 | Low | Add evaluation export and metrics API | `GET /api/evaluation` runs the existing isolated fixture evaluation and returns scoring, expected/detected findings, and per-scenario detector execution latency as JSON. Wired in `cmd/sentinel`; report export documented; HTTP contract, cancellation, failures, and scoring mismatch tests pass. Tests and build pass locally. |
 | W3-11 | Medium | Implement periodic analysis scheduler | `App` exposes a cancellable scheduled analysis loop that runs collection, observation storage, and detection on a configured interval. `cmd/sentinel` starts it in the background when `SENTINEL_ANALYSIS_INTERVAL` is set, while HTTP serving continues and cancellation shuts both down cleanly. |
 | W3-10 | Medium | Design live network collection adapter | `collect.PacketCollector` and `collect.FlowLogCollector` capture network metadata from live packet streams (PCAP) and router flow exports (NetFlow v5, JSON, CSV), mapping monitored devices and aggregating traffic flows without inspecting encrypted payloads. Verified with unit tests and ingest pipeline integration. |
 | W3-06 | High | Implement device inventory API | `GET /api/devices` returns known devices, last seen timestamps, traffic totals, and open change counts. Implemented in `internal/httpapi`, backed by `store.ObservationMemoryStore` and `store.SQLiteObservationStore` via `core.DeviceReader`, wired in `cmd/sentinel/main.go`, and verified with unit and integration contract tests. |

@@ -16,6 +16,22 @@ The command prints JSON and exits with an error if evaluation fails, output cann
 be written, or any false positives or false negatives occur. Findings that differ
 from expectations still appear in the report before the unsuccessful exit.
 
+## HTTP export (W3-12)
+
+Start `go run ./cmd/sentinel`, then request or save the report:
+
+```powershell
+Invoke-RestMethod http://localhost:8080/api/evaluation
+Invoke-WebRequest http://localhost:8080/api/evaluation -OutFile evaluation-report.json
+```
+
+The API reuses `evaluate.Run` with the HTTP request context and the same JSON
+schema as the CLI. Each call trains and evaluates isolated in-memory fixtures;
+it does not read or update the running application's stores. HTTP 200 means
+evaluation completed, including reports with false positives/negatives. Failures
+return 500; cancellation or deadline expiry returns 503. The existing CLI exit
+behavior is unchanged. Latency values vary on each request.
+
 ## Scenarios
 
 The normal fixture trains an in-memory baseline reader. The report evaluates a
