@@ -129,11 +129,8 @@ export type Stat = {
 }
 
 export const mockStats: Stat[] = [
-  {label: 'Active Devices', value: '28 / 32', caption: '3 new detected this week', status: 'ok'},
-  {label: 'Changes Detected Today', value: '5', caption: '2 flagged as suspicious', status: 'warning'},
   {label: 'Baseline Health', value: '94.2%', caption: 'Normal behavioral bounds', status: 'ok'},
   {label: 'Avg Detection Latency', value: '140 ms', caption: 'Live stream analysis', status: 'info'}
-
 ]
 
 export type ActivityPoint = {
