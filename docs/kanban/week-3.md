@@ -24,7 +24,6 @@ usable endpoints. The completed W3-13 priority records its importance, not remai
 
 | ID | Priority | Task | Outcome |
 | --- | --- | --- | --- |
-| W3-11 | Medium | Implement periodic analysis scheduler | Configurable background loop in `App` runs collection, storage, and detection at regular measurement intervals. |
 | W3-12 | Low | Add evaluation export and metrics API | `GET /api/evaluation` or CLI export delivers fixture scoring and detection latency metrics over HTTP. |
 
 ## Ready
@@ -37,6 +36,7 @@ usable endpoints. The completed W3-13 priority records its importance, not remai
 
 | ID | Priority | Task | Outcome |
 | --- | --- | --- | --- |
+| W3-11 | Medium | Implement periodic analysis scheduler | `App` exposes a cancellable scheduled analysis loop that runs collection, observation storage, and detection on a configured interval. `cmd/sentinel` starts it in the background when `SENTINEL_ANALYSIS_INTERVAL` is set, while HTTP serving continues and cancellation shuts both down cleanly. |
 | W3-10 | Medium | Design live network collection adapter | `collect.PacketCollector` and `collect.FlowLogCollector` capture network metadata from live packet streams (PCAP) and router flow exports (NetFlow v5, JSON, CSV), mapping monitored devices and aggregating traffic flows without inspecting encrypted payloads. Verified with unit tests and ingest pipeline integration. |
 | W3-06 | High | Implement device inventory API | `GET /api/devices` returns known devices, last seen timestamps, traffic totals, and open change counts. Implemented in `internal/httpapi`, backed by `store.ObservationMemoryStore` and `store.SQLiteObservationStore` via `core.DeviceReader`, wired in `cmd/sentinel/main.go`, and verified with unit and integration contract tests. |
 | W3-05 | High | Implement observations query API | `GET /api/observations` allows querying historical observations by device ID and `[start, end)` time window, with optional protocol filter. Implemented in `internal/httpapi`, wired in `cmd/sentinel/main.go`, and verified through unit and integration contract tests against memory and SQLite stores. |
@@ -47,6 +47,31 @@ usable endpoints. The completed W3-13 priority records its importance, not remai
 | W3-02 | High | Implement health check endpoint | `GET /api/health` uses the application readiness checker and returns camelCase JSON with service, environment, ready, message, and a UTC checked timestamp. Ready responses use 200; unready responses use 503; unsupported methods use 405. Tests cover JSON, timestamps, readiness, cancellation, CORS, and method handling. Tests and build pass. |
 | W3-01 | Highest | Add HTTP server skeleton and routing | `cmd/sentinel` starts the `internal/httpapi` server on the configured port after startup analysis. Includes extensible routing, request/read/write timeouts, configurable CORS, signal-driven graceful shutdown, and database cleanup. Tests cover routing, CORS, request cancellation, active-request draining, and occupied-port errors. Tests and build pass. |
 | W3-13 | High | Report configured database initialization failures instead of silently using memory | `app.New` returns an error when either configured SQLite store cannot initialize. Startup stops with a clear error, partially opened connections are released, and memory remains the default when no database path is configured. `App.Close` releases application-owned stores. Tests and build pass. |
+
+### W3-11 task details
+
+Description: Add a configurable background scheduler so Sentinel can repeatedly run collection, persistence, and detection without restarting the process.
+
+Acceptance criteria:
+
+- `SENTINEL_ANALYSIS_INTERVAL` configures the recurring analysis cadence using Go duration strings such as `1h`, `5m`, or `30s`; the default `0` disables scheduled analysis.
+- `App.StartScheduledAnalysis` starts a cancellable background loop, and `App.RunScheduledAnalysis` provides the blocking loop for direct callers and tests.
+- Each tick runs the existing `RunCycle` path, preserving the same collector, observation store, baseline store, detector, and change store behavior as a manual cycle.
+- Empty collection windows (`collect.ErrNoObservations`) are logged and skipped so live adapters can continue waiting for later traffic.
+- Other cycle errors stop the scheduler and are surfaced to `cmd/sentinel`; command startup cancels HTTP serving if the scheduler exits unexpectedly.
+- Context cancellation stops the scheduler cleanly without reporting a failure.
+- Tests cover repeated scheduled cycles, stored observations, scheduler cancellation, interval validation, missing collectors, and environment configuration.
+- `go test ./...` and `go build ./...` pass.
+
+Files added/updated:
+
+- `internal/config/config.go`
+- `internal/config/config_test.go`
+- `internal/app/app.go`
+- `internal/app/app_test.go`
+- `cmd/sentinel/main.go`
+- `README.md`
+- `docs/kanban/week-3.md`
 
 ### W3-10 task details
 

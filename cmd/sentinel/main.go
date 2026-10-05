@@ -21,8 +21,10 @@ func main() {
 }
 
 func run() (err error) {
-	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	signalCtx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
+	ctx, cancel := context.WithCancel(signalCtx)
+	defer cancel()
 	cfg := config.LoadFromEnv()
 	server, err := httpapi.New(cfg.Port, cfg.Timeout, cfg.CORSOrigins)
 	if err != nil {
@@ -43,6 +45,27 @@ func run() (err error) {
 	if err := sentinel.Run(ctx, os.Stdout); err != nil {
 		return err
 	}
+	var scheduled <-chan error
+	if cfg.AnalysisInterval > 0 {
+		scheduled, err = sentinel.StartScheduledAnalysis(ctx, cfg.AnalysisInterval, os.Stdout)
+		if err != nil {
+			return err
+		}
+	}
 	fmt.Fprintf(os.Stdout, "starting HTTP server on port %d\n", cfg.Port)
-	return server.ListenAndServe(ctx)
+	if scheduled == nil {
+		return server.ListenAndServe(ctx)
+	}
+	serverDone := make(chan error, 1)
+	go func() { serverDone <- server.ListenAndServe(ctx) }()
+	select {
+	case err := <-serverDone:
+		cancel()
+		schedulerErr := <-scheduled
+		return errors.Join(err, schedulerErr)
+	case schedulerErr := <-scheduled:
+		cancel()
+		serverErr := <-serverDone
+		return errors.Join(schedulerErr, serverErr)
+	}
 }
