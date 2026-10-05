@@ -14,3 +14,8 @@
     color: var(--text-muted);
     font-size: 13px;
 }
+
+.changesFeedError{
+    color: var(--alert);
+    font-size: 13px;
+}
