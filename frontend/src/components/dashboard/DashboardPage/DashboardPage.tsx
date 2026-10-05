@@ -71,7 +71,7 @@ function DashboardPage(){
                 <ChangesFeed/>
                 <div className='dashboardSide'>
                     <NetworkActivityChart/>
-                    <DeviceStatusChart devices={devices}/>
+                    <DeviceStatusChart devices={devices} loading={loading} error={error}/>
                 </div>
             </div>
         </section>

@@ -9,7 +9,29 @@ const statusColors = {
     offline: 'var(--text-muted)'
 }
 
-function DeviceStatusChart({devices}: {devices: ApiDevice[]}) {
+type DeviceStatusChartProps ={
+    devices: ApiDevice[]
+    loading: boolean
+    error: string | null
+}
+
+function DeviceStatusChart({devices, loading, error}: DeviceStatusChartProps) {
+
+    if(loading || error || devices.length === 0){
+        let message = 'No devices found'
+        if(loading){
+            message = 'Loading devices...'
+        }else if (error){
+            message = `Couldn't load devices: ${error}`
+        }
+
+        return (
+            <section className='statusChart'>
+                <h2 className='statusChartTitle'>Device Status</h2>
+                <p className={error ? 'statusChartError' : 'statusChartMessage'}>{message}</p>
+            </section>
+        )
+    }
 
     const deviceStatus: DeviceStatusSlice[] = [
         { label: 'Online', count: devices.filter((d) => d.status === 'online').length, status: 'online' },
