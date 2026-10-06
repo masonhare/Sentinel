@@ -293,7 +293,7 @@ export default function App() {
             )}
           </div>
         </div>
-        <div className="content">
+        <div className="content" key={`${page}-${preview}`}>
           {!preview && error && (
             <div role="alert" className="notice error">
               Cannot load the API: {error}. Start the Go service and click

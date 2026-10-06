@@ -1,5 +1,5 @@
 import type { ReactNode } from "react";
-import { useEffect, useRef } from "react";
+import { useEffect, useId, useRef, useState, useSyncExternalStore } from "react";
 import { bytes } from "./format";
 import {
   Area,
@@ -132,6 +132,23 @@ export function Panel({
     </section>
   );
 }
+export function DeviceStatusWheel({ online, anomalous, offline }: { online: number; anomalous: number; offline: number }) {
+  const maskId = useId();
+  const total = online + anomalous + offline;
+  let offset = 0;
+  return <svg className="status-wheel" viewBox="0 0 120 120" role="img" aria-label={`${total} devices: ${online} online without open findings, ${anomalous} anomalous, ${offline} offline or unknown`} key={`${online}-${anomalous}-${offline}`}>
+    <defs><mask id={maskId}><circle className="wheel-reveal" cx="60" cy="60" r="45" fill="none" stroke="white" strokeWidth="17" pathLength="100" strokeDasharray="100" transform="rotate(-90 60 60)" /></mask></defs>
+    <circle cx="60" cy="60" r="45" fill="none" stroke="#25323c" strokeWidth="15" />
+    <g mask={`url(#${maskId})`} transform="rotate(-90 60 60)">
+      {[online, anomalous, offline].map((count, index) => {
+        const length = total ? count / total * 100 : 0;
+        const start = offset; offset += length;
+        return <circle key={index} cx="60" cy="60" r="45" fill="none" stroke={["#0db98a", "#ff790a", "#64748b"][index]} strokeWidth="15" pathLength="100" strokeDasharray={`${length} ${100-length}`} strokeDashoffset={-start} />;
+      })}
+    </g>
+  </svg>;
+}
+
 export function Badge({
   children,
   tone = "muted",
@@ -181,6 +198,41 @@ export function ReviewDialog({
     </dialog>
   );
 }
+const motionQuery = "(prefers-reduced-motion: reduce)";
+function subscribeMotion(listener: () => void) {
+  const media = window.matchMedia(motionQuery);
+  media.addEventListener("change", listener);
+  return () => media.removeEventListener("change", listener);
+}
+function reducedMotionSnapshot() {
+  return window.matchMedia(motionQuery).matches;
+}
+
+export function AnimatedMetric({ value }: { value: string | number }) {
+  const text = String(value);
+  const reduced = useSyncExternalStore(subscribeMotion, reducedMotionSnapshot, () => true);
+  const [frame, setFrame] = useState({ text, progress: 0 });
+  useEffect(() => {
+    if (reduced) return;
+    let request = 0;
+    let began: number | undefined;
+    const tick = (now: number) => {
+      began ??= now;
+      const progress = Math.min((now - began) / 650, 1);
+      setFrame({ text, progress: 1 - (1 - progress) ** 3 });
+      if (progress < 1) request = requestAnimationFrame(tick);
+    };
+    request = requestAnimationFrame(tick);
+    return () => cancelAnimationFrame(request);
+  }, [text, reduced]);
+  const progress = reduced ? 1 : frame.text === text ? frame.progress : 0;
+  const displayed = text.replace(/\d+(?:\.\d+)?/g, match => {
+    const decimals = match.includes(".") ? match.split(".")[1].length : 0;
+    return (Number(match) * progress).toFixed(decimals);
+  });
+  return <span aria-label={text}><span aria-hidden="true">{displayed}</span></span>;
+}
+
 export function Chart({
   data,
   labels = ["00:00", "12:00", "23:59"],
@@ -188,6 +240,7 @@ export function Chart({
   data: { time: string; actual: number; baseline?: number }[];
   labels?: string[];
 }) {
+  const reducedMotion = useSyncExternalStore(subscribeMotion, reducedMotionSnapshot, () => true);
   return (
     <>
       <div className="chart">
@@ -212,7 +265,9 @@ export function Chart({
             />
             <Area
               dataKey="baseline"
-              isAnimationActive={false}
+              isAnimationActive={!reducedMotion}
+              animationDuration={800}
+              animationEasing="ease-out"
               stroke="#64748b"
               strokeDasharray="4 5"
               fill="#263746"
@@ -220,7 +275,10 @@ export function Chart({
             />
             <Area
               dataKey="actual"
-              isAnimationActive={false}
+              isAnimationActive={!reducedMotion}
+              animationBegin={120}
+              animationDuration={1200}
+              animationEasing="ease-out"
               stroke="#ff790a"
               strokeWidth={2}
               fill="#ff790a"

@@ -16,7 +16,7 @@ import {
 import ObservationExplorer from "./ObservationExplorer";
 import { previewBaseline, previewObservations } from "./data/designPreview";
 import type { DisplayDevice } from "./data/designPreview";
-import { Badge, Chart, Empty, Icon, Panel, ReviewDialog } from "./ui";
+import { AnimatedMetric, Badge, Chart, DeviceStatusWheel, Empty, Icon, Panel, ReviewDialog } from "./ui";
 import { bytes, date, relativeTime, ipAddress } from "./format";
 
 const isOpen = (c: ApiChange) =>
@@ -117,7 +117,7 @@ export function Dashboard({
               {label}
               <span className={`dot ${color}`} />
             </div>
-            <strong className="stat-value">{value}</strong>
+            <strong className="stat-value"><AnimatedMetric value={value} /></strong>
             <p>{caption}</p>
           </Panel>
         ))}
@@ -193,14 +193,7 @@ export function Dashboard({
                 <strong className="mono">{total}</strong>
                 <small>TOTAL</small>
               </div>
-              <div
-                className="donut"
-                style={{
-                  background: total
-                    ? `conic-gradient(#0db98a 0 ${(normal / total) * 100}%, #ff790a ${(normal / total) * 100}% ${((normal + (preview ? 5 : anomalous)) / total) * 100}%, #64748b 0)`
-                    : "#25323c",
-                }}
-              />
+              <DeviceStatusWheel online={normal} anomalous={preview ? 5 : anomalous} offline={offline} />
             </div>
             {[
               ["Online", normal, "green"],
@@ -989,7 +982,7 @@ export function NetworkMap({
           </div>
         </Panel>
       </section>
-      <Panel title="Node Details" className="node-details">
+      <Panel key={device?.deviceId} title="Node Details" className="node-details">
         {device ? (
           <>
             <div className="row">
