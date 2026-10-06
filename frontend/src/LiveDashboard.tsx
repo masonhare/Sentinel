@@ -7,7 +7,7 @@ import type {
   HealthResponse,
 } from "./api/types";
 import { getOverview } from "./api/client";
-import { Badge, Chart, Empty, Panel } from "./ui";
+import { AnimatedMetric, Badge, Chart, DeviceStatusWheel, Empty, Panel } from "./ui";
 import { bytes, date } from "./format";
 
 export default function LiveDashboard({
@@ -100,6 +100,10 @@ export default function LiveDashboard({
   const flagged = devices.filter((d) =>
     open.some((c) => c.deviceId === d.deviceId),
   ).length;
+  const online = devices.filter((d) =>
+    !open.some((c) => c.deviceId === d.deviceId) && d.status.toLowerCase() === "online",
+  ).length;
+  const offline = devices.length - flagged - online;
   const recent = changes.filter((c) =>
     `${c.deviceId} ${c.summary}`.toLowerCase().includes(search.toLowerCase()),
   );
@@ -136,7 +140,7 @@ export default function LiveDashboard({
               {label}
               <span className={`dot ${color}`} />
             </div>
-            <strong className="stat-value">{value}</strong>
+            <strong className="stat-value"><AnimatedMetric value={value} /></strong>
             <p>{caption}</p>
           </Panel>
         ))}
@@ -213,20 +217,25 @@ export default function LiveDashboard({
               </Empty>
             )}
           </Panel>
-          <Panel title="Device Review Status">
+          <Panel title="Device Status">
+            <div className="donut-wrap">
+              <div><strong className="mono">{devices.length}</strong><small>TOTAL</small></div>
+              <DeviceStatusWheel online={online} anomalous={flagged} offline={offline} />
+            </div>
             <div className="legend-row">
               <span className="dot green" />
-              No open findings
-              <strong className="push">{devices.length - flagged}</strong>
+              Online
+              <strong className="push">{online}</strong>
             </div>
             <div className="legend-row">
               <span className="dot orange" />
-              With open findings<strong className="push">{flagged}</strong>
+              Anomalous<strong className="push">{flagged}</strong>
             </div>
-            <p>Known devices: {devices.length}</p>
+            <div className="legend-row"><span className="dot muted" />Offline / unknown<strong className="push">{offline}</strong></div>
             <small>
-              Based on recorded findings, not an online/offline reachability
-              test.
+              Anomalous means an open detected/reviewing finding. Other devices
+              use the backend status, which is currently a placeholder—not a
+              reachability test. Each device appears in one segment.
             </small>
           </Panel>
           <Panel title="Service Readiness">

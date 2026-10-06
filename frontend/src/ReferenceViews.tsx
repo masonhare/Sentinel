@@ -109,7 +109,7 @@ export function ReferenceMap({ search }: { search: string }) {
           </div>
         </Panel>
       </section>
-      <aside className="reference-node-details">
+      <aside className="reference-node-details" key={selected.id}>
         <h2>Node Details</h2>
         <div className="reference-node-heading">
           <span className={`node-icon ${selected.tone}`}>

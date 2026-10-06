@@ -996,12 +996,13 @@
   height: 14px;
   border-radius: 50%;
   background: #a4b3be;
+  transition: transform 180ms ease, background-color 180ms ease;
 }
 .switch:checked {
   background: var(--teal);
 }
 .switch:checked:after {
-  left: 19px;
+  transform: translateX(16px);
   background: #09242c;
 }
 .segmented {
@@ -1647,5 +1648,83 @@
   .alert-card .row small {
     width: 100%;
     margin-left: 0;
+  }
+}
+
+/* Brief, purposeful motion: reveal new views and acknowledge interaction. */
+@keyframes connections-draw {
+  from { clip-path: inset(0 100% 0 0); }
+  to { clip-path: inset(0 0 0 0); }
+}
+.topology-lines { animation: connections-draw 900ms ease-out backwards; }
+.reference-node-details { animation: view-enter 220ms ease-out; }
+details[open] > :not(summary) { animation: view-enter 180ms ease-out; }
+@supports (interpolate-size: allow-keywords) {
+  details { interpolate-size: allow-keywords; }
+  details::details-content {
+    height: 0;
+    overflow: clip;
+    transition: height 220ms ease, content-visibility 220ms allow-discrete;
+  }
+  details[open]::details-content { height: auto; }
+}
+.status-wheel { width: 120px; height: 120px; flex-shrink: 0; }
+@keyframes wheel-draw {
+  from { stroke-dashoffset: 100; }
+  to { stroke-dashoffset: 0; }
+}
+.wheel-reveal { animation: wheel-draw 1100ms ease-out backwards; }
+@keyframes view-enter {
+  from { opacity: 0; transform: translateY(8px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+@keyframes dialog-enter {
+  from { opacity: 0; transform: translateY(10px) scale(.98); }
+  to { opacity: 1; transform: translateY(0) scale(1); }
+}
+@keyframes backdrop-enter {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+.content { animation: view-enter 280ms ease-out; }
+.stats-grid > *, .settings-card, .alert-card, .change-preview {
+  animation: view-enter 360ms ease-out backwards;
+}
+.stats-grid > :nth-child(2) { animation-delay: 40ms; }
+.stats-grid > :nth-child(3) { animation-delay: 80ms; }
+.stats-grid > :nth-child(4) { animation-delay: 120ms; }
+.content .panel:not(.modal), .donut, .node, .reference-node,
+.day-timeline > *, tbody tr {
+  animation: view-enter 320ms ease-out backwards;
+}
+tbody tr:nth-child(2), .day-timeline > :nth-child(2) { animation-delay: 30ms; }
+tbody tr:nth-child(3), .day-timeline > :nth-child(3) { animation-delay: 60ms; }
+tbody tr:nth-child(4), .day-timeline > :nth-child(4) { animation-delay: 90ms; }
+button, a, input, select, .panel, .node-icon, .day-dot, .badge {
+  transition: background-color 180ms ease, border-color 180ms ease,
+    color 180ms ease, box-shadow 180ms ease, transform 180ms ease;
+}
+button:active:not(:disabled) { transform: scale(.98); }
+input:focus-visible, select:focus-visible {
+  box-shadow: 0 0 0 3px rgb(20 184 166 / 14%);
+}
+@media (hover: hover) {
+  .change-preview:hover, .alert-card:hover {
+    transform: translateY(-2px);
+    box-shadow: 0 6px 18px rgb(0 0 0 / 16%);
+  }
+  .sidebar button:hover svg { transform: translateX(2px); }
+}
+.sidebar button svg { transition: transform 180ms ease; }
+.toggle-row input, .switch, tbody tr {
+  transition: background-color 180ms ease, border-color 180ms ease;
+}
+.modal[open] { animation: dialog-enter 220ms ease-out; }
+.modal::backdrop { animation: backdrop-enter 180ms ease-out; }
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation: none !important;
+    transition: none !important;
+    scroll-behavior: auto !important;
   }
 }

@@ -60,6 +60,11 @@ the Go service. Live settings reflects existing environment configuration.
 
 ## Checks
 
+Charts draw in on entry and animate updated values. Pages, cards, tables, map
+nodes and dialogs use brief entrance transitions; controls provide hover, focus
+and press feedback. Operating-system reduced-motion preferences disable these
+animations. The motion changes presentation only, not traffic data or API behavior.
+
 ```powershell
 npm run build
 npm run lint
