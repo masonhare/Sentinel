@@ -111,8 +111,11 @@ type pcapHeader struct {
 func (c *PacketCollector) parsePCAP(ctx context.Context, r io.Reader) ([]core.Observation, error) {
 	headerBuf := make([]byte, 24)
 	if _, err := io.ReadFull(r, headerBuf); err != nil {
-		if errors.Is(err, io.EOF) || errors.Is(err, io.ErrUnexpectedEOF) {
+		if errors.Is(err, io.EOF) {
 			return nil, ErrNoObservations
+		}
+		if errors.Is(err, io.ErrUnexpectedEOF) {
+			return nil, fmt.Errorf("truncated pcap global header: %w", err)
 		}
 		return nil, fmt.Errorf("read pcap global header: %w", err)
 	}
@@ -133,8 +136,10 @@ func (c *PacketCollector) parsePCAP(ctx context.Context, r io.Reader) ([]core.Ob
 	case headerBuf[0] == 0x4d && headerBuf[1] == 0x3c && headerBuf[2] == 0xb2 && headerBuf[3] == 0xa1:
 		header.byteOrder = binary.LittleEndian
 		header.nanoSec = true
+	case headerBuf[0] == 0x0a && headerBuf[1] == 0x0d && headerBuf[2] == 0x0d && headerBuf[3] == 0x0a:
+		return nil, fmt.Errorf("pcapng format is not supported; export or convert to classic pcap format (e.g. using editcap -F pcap)")
 	default:
-		return nil, fmt.Errorf("unsupported pcap magic bytes: 0x%x 0x%x 0x%x 0x%x",
+		return nil, fmt.Errorf("unsupported pcap magic bytes: 0x%02x 0x%02x 0x%02x 0x%02x (expected classic pcap)",
 			headerBuf[0], headerBuf[1], headerBuf[2], headerBuf[3])
 	}
 
