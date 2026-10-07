@@ -34,7 +34,6 @@ final API behavior from the backend tasks.
 
 | ID | Priority | Task | Outcome |
 | --- | --- | --- | --- |
-| W4-01 | Highest | Add local PCAP import command | A developer can import a classic `.pcap` capture into Sentinel storage using the existing `collect.PacketCollector`, then inspect resulting observations through the existing HTTP APIs and frontend. |
 | W4-02 | High | Wire configurable collection sources | `cmd/sentinel` can run scheduled analysis from configured fixture, PCAP, or flow-log sources without code changes, while preserving metadata-only collection behavior. |
 | W4-03 | High | Persist behavioral findings and review status | Detected changes and triage updates survive process restarts when SQLite is configured, replacing the current memory-only finding store for persistent deployments. |
 | W4-04 | High | Add baseline training from stored observations | Operators can build or refresh baseline snapshots from a selected historical observation window instead of relying only on bundled evaluation fixtures. |
@@ -52,7 +51,9 @@ None
 
 ## Done
 
-None
+| ID | Priority | Task | Outcome |
+| --- | --- | --- | --- |
+| W4-01 | Highest | Add local PCAP import command | A developer can import a classic `.pcap` capture into Sentinel storage using `collect.NewPacketCollectorFromReader`, supporting SQLite persistence (`-db` / `SENTINEL_DATABASE_PATH`) or in-memory preview with durability warning, custom subnet CIDRs and IP/MAC device mappings, actionable error reporting for corrupt/PCAPNG formats, and graceful empty capture handling. |
 
 ### W4-01 task details
 
@@ -69,10 +70,12 @@ Acceptance criteria:
 - Tests cover successful import, empty captures, corrupt files, mapper options, and SQLite persistence.
 - README or Week 4 collection docs show a Windows-friendly capture/import example.
 
-Files expected:
+Files added/updated:
 
 - `cmd/import-pcap/main.go`
-- `internal/collect` tests or command tests as needed
+- `cmd/import-pcap/main_test.go`
+- `internal/collect/packet_collector.go`
+- `internal/collect/packet_collector_test.go`
 - `README.md`
 - `docs/kanban/week-4.md`
 
@@ -131,8 +134,7 @@ Description: Build baseline snapshots from stored observations over an operator-
 Acceptance criteria:
 
 - A command or API path can train baselines from observations already stored in memory or SQLite.
-- Training requires explicit `start` and `end` timestamps and validates `end > start`.
-- Training can target one device or all devices with observations in the window.
+- Training requires explicit `start` and `end` timestamps and validates `end > start`.\n- Training can target one device or all devices with observations in the window.
 - Generated baselines are saved through `core.BaselineStore` replacement semantics.
 - The response/report lists trained devices, skipped devices, source window, and validation errors.
 - Tests cover normal training, empty windows, partial invalid data, per-device selection, SQLite persistence, and cancellation.

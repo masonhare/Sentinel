@@ -17,7 +17,8 @@ The project focuses on metadata and behavior rather than encrypted payload inspe
 
 - **Week 1**: Domain models (`core.Observation`, `core.BehavioralChange`), in-memory change store, health checks, environment configuration, and fixture adapter.
 - **Week 2**: Observation ingestion pipeline (`ingest.Service`), feature extraction (`baseline.ExtractFeatures`), baseline modeling and learning (`baseline.Build`), SQLite and in-memory observation and baseline stores (`store.SQLiteObservationStore`, `store.SQLiteBaselineStore`), multi-rule change detector (`detect.Detector`), controlled scenario evaluation with scoring metrics (`evaluate.Run`, `cmd/evaluate`), and end-to-end application wiring (`app.App`).
-- **Week 3 (Planned)**: HTTP REST API for observations, baselines, devices, and changes; review triage endpoints; frontend dashboard integration; and live network collection adapters.
+- **Week 3**: HTTP REST API for observations, baselines, devices, and changes; review triage endpoints; frontend dashboard integration; and live network collection adapters.
+- **Week 4 (In Progress)**: Local PCAP import, configurable collection sources, durable findings persistence, baseline training from stored observations, operational collection workflows, and release hardening.
 
 ## Repository Layout
 
@@ -25,9 +26,10 @@ The project focuses on metadata and behavior rather than encrypted payload inspe
 | --- | --- |
 | `cmd/sentinel` | Application entry point. |
 | `cmd/evaluate` | Evaluation report runner for controlled fixtures. |
+| `cmd/import-pcap` | Local PCAP capture import tool into observation storage. |
 | `internal/app` | Application layer wiring ingestion, storage, baselines, and detection. |
 | `internal/baseline` | Feature extraction and baseline builder. |
-| `internal/collect` | Collection interfaces, fixture replays, and canonical evaluation scenarios. |
+| `internal/collect` | Collection interfaces, fixture replays, packet/flow parsers, and canonical evaluation scenarios. |
 | `internal/config` | Environment-backed runtime configuration. |
 | `internal/core` | Domain types and storage interfaces for observations, baselines, and changes. |
 | `internal/detect` | Behavioral change detector across device, volume, destination, and timing rules. |
@@ -117,6 +119,63 @@ To run a controlled fixture scenario through the application:
 
 ```powershell
 cmd.exe /c "set SENTINEL_FIXTURE_SCENARIO=volume-spike&& go run ./cmd/sentinel"
+```
+
+## PCAP Import and Local Collection Validation
+
+Sentinel supports importing classic `.pcap` capture files directly into its observation store using `cmd/import-pcap`.
+
+### Windows Packet Capture
+
+To capture network traffic on a Windows machine:
+1. Install [Wireshark](https://www.wireshark.org/) (which includes Npcap and CLI tools like `dumpcap` and `editcap`).
+2. List available network interfaces:
+   ```powershell
+   & "C:\Program Files\Wireshark\dumpcap.exe" -D
+   ```
+3. Capture traffic into classic PCAP format (`-P` flag enforces classic PCAP instead of default PCAPNG):
+   ```powershell
+   & "C:\Program Files\Wireshark\dumpcap.exe" -i 1 -c 100 -F pcap -w <path_to_project_root>\capture.pcap
+   ```
+4. If you already have a `.pcapng` capture file, convert it to classic `.pcap`:
+   ```powershell
+   & "C:\Program Files\Wireshark\editcap.exe" -F pcap input.pcapng capture.pcap
+   ```
+
+### Importing Captures into Sentinel
+
+Import into memory to inspect observations without persisting (warns that results are not durable):
+
+```powershell
+go run ./cmd/import-pcap -file capture.pcap
+```
+
+Import into SQLite observation storage with friendly device names and local subnet attribution:
+
+```powershell
+# Using the -db flag
+go run ./cmd/import-pcap -file capture.pcap -db sentinel.db -subnet 192.168.1.0/24 -ip-map "192.168.1.50=laptop-a,192.168.1.60=iot-printer"
+
+# Or using the SENTINEL_DATABASE_PATH environment variable
+$env:SENTINEL_DATABASE_PATH = "sentinel.db"
+go run ./cmd/import-pcap -file capture.pcap -subnet 192.168.1.0/24 -ip-map "192.168.1.50=laptop-a,192.168.1.60=iot-printer"
+```
+
+Once imported, start Sentinel with the same database to serve HTTP APIs:
+
+```powershell
+$env:SENTINEL_DATABASE_PATH = "sentinel.db"
+go run ./cmd/sentinel
+```
+
+Inspect the imported devices and observations via HTTP:
+
+```powershell
+# View device inventory and aggregate traffic
+Invoke-RestMethod http://localhost:8080/api/devices
+
+# Query observations for a device across a time range
+Invoke-RestMethod "http://localhost:8080/api/observations?deviceId=laptop-a&start=2026-09-21T00:00:00Z&end=2026-09-22T00:00:00Z"
 ```
 
 ## Test

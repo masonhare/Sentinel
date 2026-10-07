@@ -6,6 +6,7 @@ import (
 	"encoding/binary"
 	"errors"
 	"net"
+	"strings"
 	"testing"
 	"time"
 )
@@ -350,11 +351,41 @@ func TestPacketCollectorRejectsEmptyAndCorrupt(t *testing.T) {
 		t.Errorf("expected ErrNoObservations on empty input, got %v", err)
 	}
 
-	// Corrupt magic number
-	cCorrupt := NewPacketCollectorFromReader(bytes.NewReader([]byte{0x00, 0x01, 0x02, 0x03}))
+	// Empty capture with valid header but 0 packets
+	emptyPCAP := buildSyntheticPCAP(binary.LittleEndian, false, linkTypeEthernet, nil, nil)
+	cHeaderOnly := NewPacketCollectorFromReader(bytes.NewReader(emptyPCAP))
+	_, err = cHeaderOnly.Collect(context.Background())
+	if !errors.Is(err, ErrNoObservations) {
+		t.Errorf("expected ErrNoObservations on header-only pcap, got %v", err)
+	}
+
+	// Truncated header (fewer than 24 bytes)
+	cTruncated := NewPacketCollectorFromReader(bytes.NewReader([]byte{0xd4, 0xc3, 0xb2, 0xa1, 0x02, 0x00}))
+	_, err = cTruncated.Collect(context.Background())
+	if err == nil || !strings.Contains(err.Error(), "truncated pcap global header") {
+		t.Errorf("expected truncated header error, got %v", err)
+	}
+
+	// Corrupt magic number (24 bytes of garbage)
+	garbage := make([]byte, 24)
+	garbage[0] = 0x12
+	garbage[1] = 0x34
+	cCorrupt := NewPacketCollectorFromReader(bytes.NewReader(garbage))
 	_, err = cCorrupt.Collect(context.Background())
-	if err == nil {
-		t.Errorf("expected error on corrupt pcap magic")
+	if err == nil || !strings.Contains(err.Error(), "unsupported pcap magic bytes") {
+		t.Errorf("expected unsupported pcap magic error, got %v", err)
+	}
+
+	// PCAPNG format
+	pcapngHeader := make([]byte, 24)
+	pcapngHeader[0] = 0x0a
+	pcapngHeader[1] = 0x0d
+	pcapngHeader[2] = 0x0d
+	pcapngHeader[3] = 0x0a
+	cPCAPNG := NewPacketCollectorFromReader(bytes.NewReader(pcapngHeader))
+	_, err = cPCAPNG.Collect(context.Background())
+	if err == nil || !strings.Contains(err.Error(), "pcapng format is not supported") {
+		t.Errorf("expected pcapng rejection error, got %v", err)
 	}
 
 	// Nil reader provider
