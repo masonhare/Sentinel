@@ -1,6 +1,8 @@
 package config
 
 import (
+	"errors"
+	"fmt"
 	"os"
 	"strconv"
 	"strings"
@@ -14,6 +16,13 @@ const (
 	defaultTimeout     = 5 * time.Second
 )
 
+const (
+	SourceNone    = "none"
+	SourceFixture = "fixture"
+	SourcePCAP    = "pcap"
+	SourceFlow    = "flow"
+)
+
 type Config struct {
 	ServiceName      string
 	Environment      string
@@ -23,6 +32,10 @@ type Config struct {
 	DatabasePath     string
 	FixtureScenario  string
 	CORSOrigins      []string
+	CollectorSource  string
+	PCAPPath         string
+	FlowPath         string
+	FlowFormat       string
 }
 
 // LoadFromEnv builds runtime configuration from SENTINEL_* environment variables.
@@ -37,6 +50,33 @@ func LoadFromEnv() Config {
 		fixture = os.Getenv("SENTINEL_FIXTURE")
 	}
 
+	pcapPath := os.Getenv("SENTINEL_PCAP_PATH")
+
+	flowPath := os.Getenv("SENTINEL_FLOW_PATH")
+	if flowPath == "" {
+		flowPath = os.Getenv("SENTINEL_FLOW_LOG_PATH")
+	}
+
+	flowFormat := strings.ToLower(strings.TrimSpace(os.Getenv("SENTINEL_FLOW_FORMAT")))
+
+	source := envString("SENTINEL_COLLECTOR_SOURCE", "")
+	if source == "" {
+		source = envString("SENTINEL_COLLECTOR", "")
+	}
+	source = strings.ToLower(strings.TrimSpace(source))
+	if source == "" {
+		hasFixture := strings.TrimSpace(fixture) != ""
+		hasPCAP := strings.TrimSpace(pcapPath) != ""
+		hasFlow := strings.TrimSpace(flowPath) != ""
+		if hasFixture && !hasPCAP && !hasFlow {
+			source = SourceFixture
+		} else if hasPCAP && !hasFixture && !hasFlow {
+			source = SourcePCAP
+		} else if hasFlow && !hasFixture && !hasPCAP {
+			source = SourceFlow
+		}
+	}
+
 	return Config{
 		ServiceName:      envString("SENTINEL_SERVICE_NAME", defaultServiceName),
 		Environment:      envString("SENTINEL_ENV", defaultEnvironment),
@@ -46,6 +86,91 @@ func LoadFromEnv() Config {
 		DatabasePath:     dbPath,
 		FixtureScenario:  fixture,
 		CORSOrigins:      corsOrigins(),
+		CollectorSource:  source,
+		PCAPPath:         pcapPath,
+		FlowPath:         flowPath,
+		FlowFormat:       flowFormat,
+	}
+}
+
+// Validate checks for contradictory or invalid collector and runtime configuration.
+func (c Config) Validate() error {
+	source := strings.ToLower(strings.TrimSpace(c.CollectorSource))
+	switch source {
+	case "", SourceNone:
+		var setSources []string
+		if strings.TrimSpace(c.FixtureScenario) != "" {
+			setSources = append(setSources, "fixture")
+		}
+		if strings.TrimSpace(c.PCAPPath) != "" {
+			setSources = append(setSources, "pcap")
+		}
+		if strings.TrimSpace(c.FlowPath) != "" {
+			setSources = append(setSources, "flow")
+		}
+		if len(setSources) > 1 {
+			return fmt.Errorf("conflicting collector configurations: %s configured without explicit SENTINEL_COLLECTOR_SOURCE", strings.Join(setSources, ", "))
+		}
+		if source == SourceNone && len(setSources) > 0 {
+			return fmt.Errorf("collector source is none but %s configured", strings.Join(setSources, ", "))
+		}
+	case SourceFixture:
+		if strings.TrimSpace(c.FixtureScenario) == "" {
+			return errors.New("fixture collector source requires SENTINEL_FIXTURE_SCENARIO")
+		}
+		if strings.TrimSpace(c.PCAPPath) != "" {
+			return errors.New("SENTINEL_PCAP_PATH cannot be set when collector source is fixture")
+		}
+		if strings.TrimSpace(c.FlowPath) != "" {
+			return errors.New("SENTINEL_FLOW_PATH cannot be set when collector source is fixture")
+		}
+		if !isValidFixtureScenario(c.FixtureScenario) {
+			return fmt.Errorf("unknown fixture scenario %q", c.FixtureScenario)
+		}
+	case SourcePCAP:
+		if strings.TrimSpace(c.PCAPPath) == "" {
+			return errors.New("pcap collector source requires SENTINEL_PCAP_PATH")
+		}
+		if strings.TrimSpace(c.FixtureScenario) != "" {
+			return errors.New("SENTINEL_FIXTURE_SCENARIO cannot be set when collector source is pcap")
+		}
+		if strings.TrimSpace(c.FlowPath) != "" {
+			return errors.New("SENTINEL_FLOW_PATH cannot be set when collector source is pcap")
+		}
+	case SourceFlow:
+		if strings.TrimSpace(c.FlowPath) == "" {
+			return errors.New("flow collector source requires SENTINEL_FLOW_PATH")
+		}
+		if strings.TrimSpace(c.FixtureScenario) != "" {
+			return errors.New("SENTINEL_FIXTURE_SCENARIO cannot be set when collector source is flow")
+		}
+		if strings.TrimSpace(c.PCAPPath) != "" {
+			return errors.New("SENTINEL_PCAP_PATH cannot be set when collector source is flow")
+		}
+		if !isValidFlowFormat(c.FlowFormat) {
+			return fmt.Errorf("unsupported flow format %q (must be auto, json, csv, or netflow5)", c.FlowFormat)
+		}
+	default:
+		return fmt.Errorf("unsupported collector source %q (must be fixture, pcap, flow, or none)", c.CollectorSource)
+	}
+	return nil
+}
+
+func isValidFlowFormat(fmtStr string) bool {
+	switch strings.ToLower(strings.TrimSpace(fmtStr)) {
+	case "", "auto", "json", "csv", "netflow5", "netflow-v5", "netflow_v5", "netflow":
+		return true
+	default:
+		return false
+	}
+}
+
+func isValidFixtureScenario(name string) bool {
+	switch strings.TrimSpace(name) {
+	case "normal", "normal-network", "new-device", "volume-spike", "new-destination", "unusual-timing":
+		return true
+	default:
+		return false
 	}
 }
 

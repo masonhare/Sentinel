@@ -3,8 +3,11 @@ package app_test
 import (
 	"bytes"
 	"context"
+	"encoding/binary"
 	"errors"
 	"io"
+	"net"
+	"os"
 	"path/filepath"
 	"strings"
 	"sync"
@@ -417,4 +420,383 @@ func TestApp_Cancellation(t *testing.T) {
 	if _, err := application.RunCycle(ctx, time.Time{}, time.Time{}, time.Time{}); err == nil {
 		t.Error("expected context canceled error from RunCycle")
 	}
+}
+
+// Helpers for PCAP test generation
+func makeTestTCPPacket(srcIP, dstIP net.IP, srcPort, dstPort uint16, payloadLen int) []byte {
+	eth := make([]byte, 14)
+	copy(eth[0:6], []byte{0x00, 0x11, 0x22, 0x33, 0x44, 0x55})
+	copy(eth[6:12], []byte{0x66, 0x77, 0x88, 0x99, 0xaa, 0xbb})
+	binary.BigEndian.PutUint16(eth[12:14], 0x0800) // IPv4
+
+	ipLen := 20 + 20 + payloadLen
+	ip := make([]byte, 20)
+	ip[0] = 0x45
+	binary.BigEndian.PutUint16(ip[2:4], uint16(ipLen))
+	ip[9] = 6 // TCP
+	copy(ip[12:16], srcIP.To4())
+	copy(ip[16:20], dstIP.To4())
+
+	tcp := make([]byte, 20)
+	binary.BigEndian.PutUint16(tcp[0:2], srcPort)
+	binary.BigEndian.PutUint16(tcp[2:4], dstPort)
+	tcp[12] = 0x50
+
+	payload := make([]byte, payloadLen)
+	var full []byte
+	full = append(full, eth...)
+	full = append(full, ip...)
+	full = append(full, tcp...)
+	full = append(full, payload...)
+	return full
+}
+
+func writeTestPCAPFile(t *testing.T, packets [][]byte, packetTimes []time.Time) string {
+	t.Helper()
+	var buf bytes.Buffer
+	_ = binary.Write(&buf, binary.LittleEndian, uint32(0xa1b2c3d4))
+	_ = binary.Write(&buf, binary.LittleEndian, uint16(2))
+	_ = binary.Write(&buf, binary.LittleEndian, uint16(4))
+	_ = binary.Write(&buf, binary.LittleEndian, int32(0))
+	_ = binary.Write(&buf, binary.LittleEndian, uint32(0))
+	_ = binary.Write(&buf, binary.LittleEndian, uint32(65535))
+	_ = binary.Write(&buf, binary.LittleEndian, uint32(1)) // LinkType Ethernet
+
+	for i, pkt := range packets {
+		pktTime := time.Date(2026, 9, 21, 9, 0, 0, 0, time.UTC)
+		if i < len(packetTimes) {
+			pktTime = packetTimes[i]
+		}
+		sec := uint32(pktTime.Unix())
+		usec := uint32(pktTime.Nanosecond() / 1000)
+		_ = binary.Write(&buf, binary.LittleEndian, sec)
+		_ = binary.Write(&buf, binary.LittleEndian, usec)
+		_ = binary.Write(&buf, binary.LittleEndian, uint32(len(pkt)))
+		_ = binary.Write(&buf, binary.LittleEndian, uint32(len(pkt)))
+		buf.Write(pkt)
+	}
+
+	pcapPath := filepath.Join(t.TempDir(), "test.pcap")
+	if err := os.WriteFile(pcapPath, buf.Bytes(), 0600); err != nil {
+		t.Fatalf("write pcap file: %v", err)
+	}
+	return pcapPath
+}
+
+func TestApp_Configuration_PCAPSource(t *testing.T) {
+	pkt := makeTestTCPPacket(net.ParseIP("192.168.1.50"), net.ParseIP("93.184.216.34"), 54321, 443, 200)
+	pcapPath := writeTestPCAPFile(t, [][]byte{pkt}, nil)
+
+	cfg := config.Config{
+		ServiceName:     "sentinel-pcap-test",
+		Environment:     "test",
+		CollectorSource: "pcap",
+		PCAPPath:        pcapPath,
+	}
+
+	application := newTestApp(t, cfg)
+	var buf bytes.Buffer
+	if err := application.Run(context.Background(), &buf); err != nil {
+		t.Fatalf("Run failed: %v", err)
+	}
+
+	out := buf.String()
+	if !strings.Contains(out, "ingested 1 observation(s)") {
+		t.Errorf("expected 1 observation ingested, got: %s", out)
+	}
+
+	// Verify observations in store
+	start := time.Date(2026, 9, 21, 0, 0, 0, 0, time.UTC)
+	end := time.Date(2026, 9, 22, 0, 0, 0, 0, time.UTC)
+	obs, err := application.ObservationStore().ListObservations(context.Background(), "192.168.1.50", start, end)
+	if err != nil {
+		t.Fatalf("ListObservations failed: %v", err)
+	}
+	if len(obs) != 1 {
+		t.Fatalf("expected 1 stored observation, got %d", len(obs))
+	}
+	if obs[0].Destination != "93.184.216.34" || obs[0].Protocol != "https" {
+		t.Errorf("unexpected observation details: %+v", obs[0])
+	}
+}
+
+func TestApp_Configuration_FlowSource_Formats(t *testing.T) {
+	tests := []struct {
+		name       string
+		format     string
+		createFile func(t *testing.T) string
+		wantDev    string
+		wantDst    string
+		wantProto  string
+	}{
+		{
+			name:   "JSON format auto",
+			format: "auto",
+			createFile: func(t *testing.T) string {
+				content := "{\"deviceId\":\"laptop-a\",\"destination\":\"93.184.216.34\",\"protocol\":\"https\",\"bytes\":1500,\"connections\":3,\"observedAt\":\"2026-09-21T09:15:00Z\"}\n"
+				path := filepath.Join(t.TempDir(), "flow.json")
+				if err := os.WriteFile(path, []byte(content), 0600); err != nil {
+					t.Fatalf("write json flow: %v", err)
+				}
+				return path
+			},
+			wantDev:   "laptop-a",
+			wantDst:   "93.184.216.34",
+			wantProto: "https",
+		},
+		{
+			name:   "CSV explicit format",
+			format: "csv",
+			createFile: func(t *testing.T) string {
+				content := "deviceId,destination,protocol,bytes,connections,observedAt\nlaptop-b,1.1.1.1,dns,256,2,2026-09-21T09:30:00Z\n"
+				path := filepath.Join(t.TempDir(), "flow.csv")
+				if err := os.WriteFile(path, []byte(content), 0600); err != nil {
+					t.Fatalf("write csv flow: %v", err)
+				}
+				return path
+			},
+			wantDev:   "laptop-b",
+			wantDst:   "1.1.1.1",
+			wantProto: "dns",
+		},
+		{
+			name:   "NetFlow v5 format",
+			format: "netflow5",
+			createFile: func(t *testing.T) string {
+				var buf bytes.Buffer
+				// NetFlow v5 Header (24 bytes): version 5, count 1
+				_ = binary.Write(&buf, binary.BigEndian, uint16(5))
+				_ = binary.Write(&buf, binary.BigEndian, uint16(1))
+				_ = binary.Write(&buf, binary.BigEndian, uint32(1000))
+				_ = binary.Write(&buf, binary.BigEndian, uint32(1790000000)) // unix secs
+				_ = binary.Write(&buf, binary.BigEndian, uint32(0))          // unix nsecs
+				_ = binary.Write(&buf, binary.BigEndian, uint32(1))
+				_ = binary.Write(&buf, binary.BigEndian, byte(0))
+				_ = binary.Write(&buf, binary.BigEndian, byte(0))
+				_ = binary.Write(&buf, binary.BigEndian, uint16(0))
+
+				// NetFlow v5 Record (48 bytes)
+				rec := make([]byte, 48)
+				copy(rec[0:4], net.ParseIP("192.168.1.100").To4())
+				copy(rec[4:8], net.ParseIP("8.8.8.8").To4())
+				binary.BigEndian.PutUint32(rec[16:20], 5)   // pkts
+				binary.BigEndian.PutUint32(rec[20:24], 500) // octets
+				binary.BigEndian.PutUint16(rec[32:34], 12345)
+				binary.BigEndian.PutUint16(rec[34:36], 53) // dst port = dns
+				rec[38] = 17                               // proto UDP
+				buf.Write(rec)
+
+				path := filepath.Join(t.TempDir(), "flow.bin")
+				if err := os.WriteFile(path, buf.Bytes(), 0600); err != nil {
+					t.Fatalf("write netflow file: %v", err)
+				}
+				return path
+			},
+			wantDev:   "192.168.1.100",
+			wantDst:   "8.8.8.8",
+			wantProto: "dns",
+		},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			filePath := tc.createFile(t)
+			cfg := config.Config{
+				ServiceName:     "sentinel-flow-test",
+				Environment:     "test",
+				CollectorSource: "flow",
+				FlowPath:        filePath,
+				FlowFormat:      tc.format,
+			}
+
+			application := newTestApp(t, cfg)
+			var buf bytes.Buffer
+			if err := application.Run(context.Background(), &buf); err != nil {
+				t.Fatalf("Run failed: %v", err)
+			}
+
+			start := time.Date(2020, 1, 1, 0, 0, 0, 0, time.UTC)
+			end := time.Date(2030, 1, 1, 0, 0, 0, 0, time.UTC)
+			obs, err := application.ObservationStore().ListObservations(context.Background(), tc.wantDev, start, end)
+			if err != nil {
+				t.Fatalf("ListObservations failed: %v", err)
+			}
+			if len(obs) != 1 {
+				t.Fatalf("expected 1 observation, got %d", len(obs))
+			}
+			if obs[0].Destination != tc.wantDst || obs[0].Protocol != tc.wantProto {
+				t.Errorf("expected dst=%s proto=%s, got dst=%s proto=%s",
+					tc.wantDst, tc.wantProto, obs[0].Destination, obs[0].Protocol)
+			}
+		})
+	}
+}
+
+func TestApp_ScheduledAnalysis_WithPCAPRepeated(t *testing.T) {
+	pkt := makeTestTCPPacket(net.ParseIP("192.168.1.50"), net.ParseIP("93.184.216.34"), 54321, 443, 200)
+	pcapPath := writeTestPCAPFile(t, [][]byte{pkt}, nil)
+
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+
+	obsStore := &countingObservationStore{
+		ObservationStore: store.NewObservationMemoryStore(),
+		savedTwice:       make(chan struct{}),
+	}
+
+	cfg := config.Config{
+		ServiceName:     "sentinel-pcap-sched",
+		Environment:     "test",
+		CollectorSource: "pcap",
+		PCAPPath:        pcapPath,
+	}
+
+	application := newTestApp(t, cfg, app.WithObservationStore(obsStore))
+
+	var buf bytes.Buffer
+	done, err := application.StartScheduledAnalysis(ctx, 10*time.Millisecond, &buf)
+	if err != nil {
+		t.Fatalf("StartScheduledAnalysis failed: %v", err)
+	}
+
+	select {
+	case <-obsStore.savedTwice:
+	case <-time.After(2 * time.Second):
+		t.Fatal("scheduled pcap analysis did not run twice")
+	}
+	cancel()
+	_ = <-done
+
+	out := buf.String()
+	if !strings.Contains(out, "scheduled analysis enabled every 10ms") {
+		t.Errorf("missing scheduler enable message: %s", out)
+	}
+}
+
+func TestApp_ScheduledAnalysis_EmptySkipped(t *testing.T) {
+	// Empty PCAP file (zero bytes)
+	emptyPCAP := filepath.Join(t.TempDir(), "empty.pcap")
+	if err := os.WriteFile(emptyPCAP, []byte{}, 0600); err != nil {
+		t.Fatalf("write empty file: %v", err)
+	}
+
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+
+	cfg := config.Config{
+		ServiceName:     "sentinel-empty-test",
+		Environment:     "test",
+		CollectorSource: "pcap",
+		PCAPPath:        emptyPCAP,
+	}
+
+	application := newTestApp(t, cfg)
+	var buf bytes.Buffer
+	done, err := application.StartScheduledAnalysis(ctx, 10*time.Millisecond, &buf)
+	if err != nil {
+		t.Fatalf("StartScheduledAnalysis failed: %v", err)
+	}
+
+	// Give it enough time to run a cycle and skip
+	time.Sleep(35 * time.Millisecond)
+	cancel()
+	_ = <-done
+
+	out := buf.String()
+	if !strings.Contains(out, "scheduled analysis skipped: no observations collected") {
+		t.Errorf("expected skip message in output, got: %s", out)
+	}
+}
+
+func TestApp_Configuration_StartupErrors(t *testing.T) {
+	tempDir := t.TempDir()
+
+	tests := []struct {
+		name        string
+		cfg         config.Config
+		errContains string
+	}{
+		{
+			name: "nonexistent pcap file",
+			cfg: config.Config{
+				CollectorSource: "pcap",
+				PCAPPath:        filepath.Join(tempDir, "missing.pcap"),
+			},
+			errContains: "open pcap file",
+		},
+		{
+			name: "directory specified for pcap path",
+			cfg: config.Config{
+				CollectorSource: "pcap",
+				PCAPPath:        tempDir,
+			},
+			errContains: "is a directory",
+		},
+		{
+			name: "nonexistent flow file",
+			cfg: config.Config{
+				CollectorSource: "flow",
+				FlowPath:        filepath.Join(tempDir, "missing.json"),
+			},
+			errContains: "open flow log file",
+		},
+		{
+			name: "directory specified for flow path",
+			cfg: config.Config{
+				CollectorSource: "flow",
+				FlowPath:        tempDir,
+			},
+			errContains: "is a directory",
+		},
+		{
+			name: "unknown fixture scenario",
+			cfg: config.Config{
+				CollectorSource: "fixture",
+				FixtureScenario: "nonexistent-scenario",
+			},
+			errContains: "unknown fixture scenario",
+		},
+		{
+			name: "unsupported flow format",
+			cfg: config.Config{
+				CollectorSource: "flow",
+				FlowPath:        filepath.Join(tempDir, "dummy.txt"),
+				FlowFormat:      "xml",
+			},
+			errContains: "unsupported flow format",
+		},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			_, err := app.New(tc.cfg)
+			if err == nil {
+				t.Fatalf("expected error for %s, got nil", tc.name)
+			}
+			if !strings.Contains(err.Error(), tc.errContains) {
+				t.Errorf("expected error containing %q, got: %v", tc.errContains, err)
+			}
+		})
+	}
+}
+
+func TestApp_SQLiteClosedWhenCollectorWiringFails(t *testing.T) {
+	dbPath := filepath.Join(t.TempDir(), "cleanup-test.db")
+	cfg := config.Config{
+		DatabasePath:    dbPath,
+		CollectorSource: "pcap",
+		PCAPPath:        filepath.Join(t.TempDir(), "nonexistent.pcap"),
+	}
+
+	_, err := app.New(cfg)
+	if err == nil {
+		t.Fatal("expected startup error, got nil")
+	}
+
+	// Verify database file is not locked and can be opened cleanly
+	store, openErr := store.OpenSQLiteObservationStore(context.Background(), dbPath)
+	if openErr != nil {
+		t.Fatalf("expected database to be unlocked after failed app.New, got: %v", openErr)
+	}
+	_ = store.Close()
 }

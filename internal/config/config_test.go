@@ -3,6 +3,7 @@ package config
 import (
 	"os"
 	"reflect"
+	"strings"
 	"testing"
 	"time"
 )
@@ -34,6 +35,12 @@ func TestLoadFromEnv_Defaults(t *testing.T) {
 	os.Unsetenv("SENTINEL_DB_PATH")
 	os.Unsetenv("SENTINEL_FIXTURE_SCENARIO")
 	os.Unsetenv("SENTINEL_FIXTURE")
+	os.Unsetenv("SENTINEL_COLLECTOR_SOURCE")
+	os.Unsetenv("SENTINEL_COLLECTOR")
+	os.Unsetenv("SENTINEL_PCAP_PATH")
+	os.Unsetenv("SENTINEL_FLOW_PATH")
+	os.Unsetenv("SENTINEL_FLOW_LOG_PATH")
+	os.Unsetenv("SENTINEL_FLOW_FORMAT")
 
 	cfg := LoadFromEnv()
 	if cfg.ServiceName != "sentinel" {
@@ -57,6 +64,18 @@ func TestLoadFromEnv_Defaults(t *testing.T) {
 	if cfg.FixtureScenario != "" {
 		t.Errorf("got FixtureScenario %q, want empty", cfg.FixtureScenario)
 	}
+	if cfg.CollectorSource != "" {
+		t.Errorf("got CollectorSource %q, want empty", cfg.CollectorSource)
+	}
+	if cfg.PCAPPath != "" {
+		t.Errorf("got PCAPPath %q, want empty", cfg.PCAPPath)
+	}
+	if cfg.FlowPath != "" {
+		t.Errorf("got FlowPath %q, want empty", cfg.FlowPath)
+	}
+	if cfg.FlowFormat != "" {
+		t.Errorf("got FlowFormat %q, want empty", cfg.FlowFormat)
+	}
 }
 
 func TestLoadFromEnv_Custom(t *testing.T) {
@@ -67,6 +86,10 @@ func TestLoadFromEnv_Custom(t *testing.T) {
 	t.Setenv("SENTINEL_ANALYSIS_INTERVAL", "30s")
 	t.Setenv("SENTINEL_DATABASE_PATH", "/tmp/sentinel.db")
 	t.Setenv("SENTINEL_FIXTURE_SCENARIO", "volume-spike")
+	t.Setenv("SENTINEL_COLLECTOR_SOURCE", "fixture")
+	t.Setenv("SENTINEL_PCAP_PATH", "")
+	t.Setenv("SENTINEL_FLOW_PATH", "")
+	t.Setenv("SENTINEL_FLOW_FORMAT", "")
 
 	cfg := LoadFromEnv()
 	if cfg.ServiceName != "custom-sentinel" {
@@ -89,5 +112,236 @@ func TestLoadFromEnv_Custom(t *testing.T) {
 	}
 	if cfg.FixtureScenario != "volume-spike" {
 		t.Errorf("got FixtureScenario %q, want volume-spike", cfg.FixtureScenario)
+	}
+	if cfg.CollectorSource != "fixture" {
+		t.Errorf("got CollectorSource %q, want fixture", cfg.CollectorSource)
+	}
+}
+
+func TestLoadFromEnv_SourceInference(t *testing.T) {
+	// Ensure clean collector source
+	os.Unsetenv("SENTINEL_COLLECTOR_SOURCE")
+	os.Unsetenv("SENTINEL_COLLECTOR")
+
+	t.Run("infers fixture from scenario", func(t *testing.T) {
+		t.Setenv("SENTINEL_FIXTURE_SCENARIO", "volume-spike")
+		t.Setenv("SENTINEL_PCAP_PATH", "")
+		t.Setenv("SENTINEL_FLOW_PATH", "")
+		cfg := LoadFromEnv()
+		if cfg.CollectorSource != "fixture" {
+			t.Errorf("got %q, want fixture", cfg.CollectorSource)
+		}
+	})
+
+	t.Run("infers pcap from pcap path", func(t *testing.T) {
+		t.Setenv("SENTINEL_FIXTURE_SCENARIO", "")
+		t.Setenv("SENTINEL_PCAP_PATH", "captures/traffic.pcap")
+		t.Setenv("SENTINEL_FLOW_PATH", "")
+		cfg := LoadFromEnv()
+		if cfg.CollectorSource != "pcap" {
+			t.Errorf("got %q, want pcap", cfg.CollectorSource)
+		}
+	})
+
+	t.Run("infers flow from flow path", func(t *testing.T) {
+		t.Setenv("SENTINEL_FIXTURE_SCENARIO", "")
+		t.Setenv("SENTINEL_PCAP_PATH", "")
+		t.Setenv("SENTINEL_FLOW_PATH", "logs/flows.json")
+		t.Setenv("SENTINEL_FLOW_FORMAT", "json")
+		cfg := LoadFromEnv()
+		if cfg.CollectorSource != "flow" {
+			t.Errorf("got %q, want flow", cfg.CollectorSource)
+		}
+		if cfg.FlowFormat != "json" {
+			t.Errorf("got FlowFormat %q, want json", cfg.FlowFormat)
+		}
+	})
+
+	t.Run("explicit source overrides inference", func(t *testing.T) {
+		t.Setenv("SENTINEL_COLLECTOR_SOURCE", "none")
+		t.Setenv("SENTINEL_FIXTURE_SCENARIO", "volume-spike")
+		cfg := LoadFromEnv()
+		if cfg.CollectorSource != "none" {
+			t.Errorf("got %q, want none", cfg.CollectorSource)
+		}
+	})
+}
+
+func TestConfig_Validate(t *testing.T) {
+	tests := []struct {
+		name        string
+		cfg         Config
+		wantErr     bool
+		errContains string
+	}{
+		{
+			name:    "empty config is valid",
+			cfg:     Config{},
+			wantErr: false,
+		},
+		{
+			name: "valid fixture config",
+			cfg: Config{
+				CollectorSource: "fixture",
+				FixtureScenario: "volume-spike",
+			},
+			wantErr: false,
+		},
+		{
+			name: "valid pcap config",
+			cfg: Config{
+				CollectorSource: "pcap",
+				PCAPPath:        "traffic.pcap",
+			},
+			wantErr: false,
+		},
+		{
+			name: "valid flow config auto format",
+			cfg: Config{
+				CollectorSource: "flow",
+				FlowPath:        "traffic.json",
+				FlowFormat:      "auto",
+			},
+			wantErr: false,
+		},
+		{
+			name: "valid flow config specific format",
+			cfg: Config{
+				CollectorSource: "flow",
+				FlowPath:        "traffic.netflow",
+				FlowFormat:      "netflow5",
+			},
+			wantErr: false,
+		},
+		{
+			name: "unsupported collector source",
+			cfg: Config{
+				CollectorSource: "live-nic",
+			},
+			wantErr:     true,
+			errContains: "unsupported collector source",
+		},
+		{
+			name: "fixture missing scenario",
+			cfg: Config{
+				CollectorSource: "fixture",
+				FixtureScenario: "",
+			},
+			wantErr:     true,
+			errContains: "fixture collector source requires SENTINEL_FIXTURE_SCENARIO",
+		},
+		{
+			name: "fixture with unknown scenario",
+			cfg: Config{
+				CollectorSource: "fixture",
+				FixtureScenario: "unknown-attack",
+			},
+			wantErr:     true,
+			errContains: "unknown fixture scenario",
+		},
+		{
+			name: "pcap missing path",
+			cfg: Config{
+				CollectorSource: "pcap",
+				PCAPPath:        "",
+			},
+			wantErr:     true,
+			errContains: "pcap collector source requires SENTINEL_PCAP_PATH",
+		},
+		{
+			name: "flow missing path",
+			cfg: Config{
+				CollectorSource: "flow",
+				FlowPath:        "",
+			},
+			wantErr:     true,
+			errContains: "flow collector source requires SENTINEL_FLOW_PATH",
+		},
+		{
+			name: "flow invalid format",
+			cfg: Config{
+				CollectorSource: "flow",
+				FlowPath:        "traffic.log",
+				FlowFormat:      "yaml",
+			},
+			wantErr:     true,
+			errContains: "unsupported flow format",
+		},
+		{
+			name: "invalid combination: fixture with pcap path",
+			cfg: Config{
+				CollectorSource: "fixture",
+				FixtureScenario: "volume-spike",
+				PCAPPath:        "traffic.pcap",
+			},
+			wantErr:     true,
+			errContains: "SENTINEL_PCAP_PATH cannot be set when collector source is fixture",
+		},
+		{
+			name: "invalid combination: pcap with fixture scenario",
+			cfg: Config{
+				CollectorSource: "pcap",
+				PCAPPath:        "traffic.pcap",
+				FixtureScenario: "volume-spike",
+			},
+			wantErr:     true,
+			errContains: "SENTINEL_FIXTURE_SCENARIO cannot be set when collector source is pcap",
+		},
+		{
+			name: "invalid combination: pcap with flow path",
+			cfg: Config{
+				CollectorSource: "pcap",
+				PCAPPath:        "traffic.pcap",
+				FlowPath:        "flow.json",
+			},
+			wantErr:     true,
+			errContains: "SENTINEL_FLOW_PATH cannot be set when collector source is pcap",
+		},
+		{
+			name: "invalid combination: flow with pcap path",
+			cfg: Config{
+				CollectorSource: "flow",
+				FlowPath:        "flow.json",
+				PCAPPath:        "traffic.pcap",
+			},
+			wantErr:     true,
+			errContains: "SENTINEL_PCAP_PATH cannot be set when collector source is flow",
+		},
+		{
+			name: "conflicting sources without explicit collector source",
+			cfg: Config{
+				FixtureScenario: "volume-spike",
+				PCAPPath:        "traffic.pcap",
+			},
+			wantErr:     true,
+			errContains: "conflicting collector configurations",
+		},
+		{
+			name: "source none with configured path",
+			cfg: Config{
+				CollectorSource: "none",
+				PCAPPath:        "traffic.pcap",
+			},
+			wantErr:     true,
+			errContains: "collector source is none",
+		},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			err := tc.cfg.Validate()
+			if tc.wantErr {
+				if err == nil {
+					t.Fatalf("expected error, got nil")
+				}
+				if !strings.Contains(err.Error(), tc.errContains) {
+					t.Fatalf("expected error containing %q, got: %v", tc.errContains, err)
+				}
+			} else {
+				if err != nil {
+					t.Fatalf("unexpected error: %v", err)
+				}
+			}
+		})
 	}
 }

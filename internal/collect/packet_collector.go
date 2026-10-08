@@ -86,6 +86,9 @@ func (c *PacketCollector) Collect(ctx context.Context) ([]core.Observation, erro
 	if reader == nil {
 		return nil, ErrNoObservations
 	}
+	if closer, ok := reader.(io.Closer); ok {
+		defer closer.Close()
+	}
 
 	rawObservations, err := c.parsePCAP(ctx, reader)
 	if err != nil {

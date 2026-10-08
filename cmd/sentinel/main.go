@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"os/signal"
 	"syscall"
@@ -20,12 +21,21 @@ func main() {
 	}
 }
 
-func run() (err error) {
+func run() error {
 	signalCtx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 	ctx, cancel := context.WithCancel(signalCtx)
 	defer cancel()
+
 	cfg := config.LoadFromEnv()
+	return runWithConfig(ctx, cancel, cfg, os.Stdout)
+}
+
+func runWithConfig(ctx context.Context, cancel context.CancelFunc, cfg config.Config, output io.Writer) (err error) {
+	if err := cfg.Validate(); err != nil {
+		return fmt.Errorf("invalid configuration: %w", err)
+	}
+
 	server, err := httpapi.New(cfg.Port, cfg.Timeout, cfg.CORSOrigins)
 	if err != nil {
 		return err
@@ -45,17 +55,17 @@ func run() (err error) {
 	server.RegisterEvaluation()
 	server.RegisterOverview(sentinel.ObservationStore(), sentinel.BaselineStore(), sentinel.ChangeStore())
 	server.RegisterRuntime(cfg)
-	if err := sentinel.Run(ctx, os.Stdout); err != nil {
+	if err := sentinel.Run(ctx, output); err != nil {
 		return err
 	}
 	var scheduled <-chan error
 	if cfg.AnalysisInterval > 0 {
-		scheduled, err = sentinel.StartScheduledAnalysis(ctx, cfg.AnalysisInterval, os.Stdout)
+		scheduled, err = sentinel.StartScheduledAnalysis(ctx, cfg.AnalysisInterval, output)
 		if err != nil {
 			return err
 		}
 	}
-	fmt.Fprintf(os.Stdout, "starting HTTP server on port %d\n", cfg.Port)
+	fmt.Fprintf(output, "starting HTTP server on port %d\n", cfg.Port)
 	if scheduled == nil {
 		return server.ListenAndServe(ctx)
 	}

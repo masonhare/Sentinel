@@ -99,6 +99,9 @@ func (c *FlowLogCollector) Collect(ctx context.Context) ([]core.Observation, err
 	if reader == nil {
 		return nil, ErrNoObservations
 	}
+	if closer, ok := reader.(io.Closer); ok {
+		defer closer.Close()
+	}
 
 	// Buffer initial bytes for format detection if set to Auto
 	bufReader := bufio.NewReader(reader)

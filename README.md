@@ -121,6 +121,27 @@ To run a controlled fixture scenario through the application:
 cmd.exe /c "set SENTINEL_FIXTURE_SCENARIO=volume-spike&& go run ./cmd/sentinel"
 ```
 
+### Configurable Collection Sources
+
+In addition to fixture replays, `cmd/sentinel` can run scheduled analysis against packet captures (classic PCAP) or router flow logs (JSON, CSV, NetFlow v5) without code changes:
+
+```powershell
+# Run with a classic PCAP capture file
+$env:SENTINEL_COLLECTOR_SOURCE = "pcap"
+$env:SENTINEL_PCAP_PATH = "capture.pcap"
+$env:SENTINEL_ANALYSIS_INTERVAL = "5m"
+go run ./cmd/sentinel
+
+# Run with router flow logs (auto-detects JSON, CSV, or NetFlow v5)
+$env:SENTINEL_COLLECTOR_SOURCE = "flow"
+$env:SENTINEL_FLOW_PATH = "flows.json"
+$env:SENTINEL_FLOW_FORMAT = "json" # auto, json, csv, or netflow5
+$env:SENTINEL_ANALYSIS_INTERVAL = "5m"
+go run ./cmd/sentinel
+```
+
+When `SENTINEL_COLLECTOR_SOURCE` is not explicitly set, Sentinel infers the source automatically if only one input (`SENTINEL_FIXTURE_SCENARIO`, `SENTINEL_PCAP_PATH`, or `SENTINEL_FLOW_PATH`) is configured. Conflicting sources, invalid flow formats, or missing files fail startup immediately with actionable error messages. File descriptors are automatically closed after each collection cycle.
+
 ## PCAP Import and Local Collection Validation
 
 Sentinel supports importing classic `.pcap` capture files directly into its observation store using `cmd/import-pcap`.
@@ -245,7 +266,11 @@ go test ./...
 | `SENTINEL_ANALYSIS_INTERVAL` | `0` (disabled) | Optional recurring analysis cadence. When set, Sentinel runs collection, storage, and detection on this interval while serving HTTP. |
 | `SENTINEL_CORS_ORIGINS` | `http://localhost:5173,http://127.0.0.1:5173` | Comma-separated browser origins allowed by CORS. |
 | `SENTINEL_DATABASE_PATH` | `""` (in-memory) | Optional SQLite database path. |
+| `SENTINEL_COLLECTOR_SOURCE` | `none` (or inferred) | Collection source to run: `none`, `fixture`, `pcap`, or `flow`. Automatically inferred if only one input is specified without conflicts. |
 | `SENTINEL_FIXTURE_SCENARIO` | `""` | Optional fixture scenario to replay on startup (`normal`, `new-device`, `volume-spike`, `new-destination`, `unusual-timing`). |
+| `SENTINEL_PCAP_PATH` | `""` | Classic PCAP capture file path when `SENTINEL_COLLECTOR_SOURCE=pcap`. |
+| `SENTINEL_FLOW_PATH` | `""` | Router flow log file path when `SENTINEL_COLLECTOR_SOURCE=flow`. |
+| `SENTINEL_FLOW_FORMAT` | `auto` | Flow log parsing format when using flow collector: `auto`, `json`, `csv`, or `netflow5`. |
 
 When a database path is configured, both SQLite stores must initialize successfully.
 If either fails, startup reports the database initialization error and exits without
