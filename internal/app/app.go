@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"os"
 	"strings"
 	"time"
 
@@ -88,6 +89,10 @@ func WithHealthChecker(h health.Checker) Option {
 // successfully; initialization errors never fall back to memory. Call Close
 // when finished to release database connections opened by New.
 func New(cfg config.Config, opts ...Option) (*App, error) {
+	if err := cfg.Validate(); err != nil {
+		return nil, fmt.Errorf("validate configuration: %w", err)
+	}
+
 	obsStore := store.NewObservationMemoryStore()
 	baseStore := store.NewBaselineMemoryStore()
 	chStore := store.NewChangeStore()
@@ -119,9 +124,9 @@ func New(cfg config.Config, opts ...Option) (*App, error) {
 		a.detector, _ = detect.New(sBase, detect.DefaultConfig())
 	}
 
-	// If a fixture scenario is requested via configuration, wire it
-	if strings.TrimSpace(cfg.FixtureScenario) != "" {
-		wireFixtureScenario(a, cfg.FixtureScenario)
+	// Wire configured collector source
+	if err := wireCollector(a, cfg); err != nil {
+		return nil, errors.Join(fmt.Errorf("wire collector: %w", err), a.Close())
 	}
 
 	for _, opt := range opts {
@@ -150,7 +155,89 @@ func (a *App) Close() error {
 	return result
 }
 
-func wireFixtureScenario(a *App, scenarioName string) {
+func wireCollector(a *App, cfg config.Config) error {
+	source := strings.ToLower(strings.TrimSpace(cfg.CollectorSource))
+	if source == "" {
+		if strings.TrimSpace(cfg.FixtureScenario) != "" {
+			source = config.SourceFixture
+		} else if strings.TrimSpace(cfg.PCAPPath) != "" {
+			source = config.SourcePCAP
+		} else if strings.TrimSpace(cfg.FlowPath) != "" {
+			source = config.SourceFlow
+		}
+	}
+
+	switch source {
+	case "", config.SourceNone:
+		return nil
+
+	case config.SourceFixture:
+		return wireFixtureScenario(a, cfg.FixtureScenario)
+
+	case config.SourcePCAP:
+		pcapPath := strings.TrimSpace(cfg.PCAPPath)
+		if pcapPath == "" {
+			return errors.New("pcap collector source requires SENTINEL_PCAP_PATH")
+		}
+		info, err := os.Stat(pcapPath)
+		if err != nil {
+			return fmt.Errorf("open pcap file %q: %w", pcapPath, err)
+		}
+		if info.IsDir() {
+			return fmt.Errorf("pcap path %q is a directory, expected a file", pcapPath)
+		}
+		a.collector = collect.NewPacketCollector(func(ctx context.Context) (io.Reader, error) {
+			return os.Open(pcapPath)
+		})
+		return nil
+
+	case config.SourceFlow:
+		flowPath := strings.TrimSpace(cfg.FlowPath)
+		if flowPath == "" {
+			return errors.New("flow collector source requires SENTINEL_FLOW_PATH")
+		}
+		info, err := os.Stat(flowPath)
+		if err != nil {
+			return fmt.Errorf("open flow log file %q: %w", flowPath, err)
+		}
+		if info.IsDir() {
+			return fmt.Errorf("flow log path %q is a directory, expected a file", flowPath)
+		}
+		format, err := parseFlowFormat(cfg.FlowFormat)
+		if err != nil {
+			return err
+		}
+		a.collector = collect.NewFlowLogCollector(func(ctx context.Context) (io.Reader, error) {
+			return os.Open(flowPath)
+		}, collect.WithFlowFormat(format))
+		return nil
+
+	default:
+		return fmt.Errorf("unsupported collector source %q", cfg.CollectorSource)
+	}
+}
+
+func parseFlowFormat(formatStr string) (collect.FlowLogFormat, error) {
+	switch strings.ToLower(strings.TrimSpace(formatStr)) {
+	case "", "auto":
+		return collect.FormatAuto, nil
+	case "json":
+		return collect.FormatJSON, nil
+	case "csv":
+		return collect.FormatCSV, nil
+	case "netflow5", "netflow-v5", "netflow_v5", "netflow":
+		return collect.FormatNetFlowV5, nil
+	default:
+		return "", fmt.Errorf("unsupported flow log format %q", formatStr)
+	}
+}
+
+func wireFixtureScenario(a *App, scenarioName string) error {
+	scenarioName = strings.TrimSpace(scenarioName)
+	if scenarioName == "" {
+		return errors.New("fixture collector source requires SENTINEL_FIXTURE_SCENARIO")
+	}
+
 	normal := collect.NormalEvaluationScenario()
 	baseTime := time.Date(2026, 9, 21, 9, 0, 0, 0, time.UTC)
 	// Seed normal baseline snapshots
@@ -165,7 +252,7 @@ func wireFixtureScenario(a *App, scenarioName string) {
 
 	if scenarioName == "normal" || scenarioName == "normal-network" {
 		a.collector = collect.NewFixtureCollector(normal.Observations)
-		return
+		return nil
 	}
 
 	for _, scenario := range collect.ChangedEvaluationScenarios() {
@@ -176,9 +263,11 @@ func wireFixtureScenario(a *App, scenarioName string) {
 				obs[i].ObservedAt = obs[i].ObservedAt.Add(24 * time.Hour)
 			}
 			a.collector = collect.NewFixtureCollector(obs)
-			return
+			return nil
 		}
 	}
+
+	return fmt.Errorf("unknown fixture scenario %q", scenarioName)
 }
 
 // Health returns readiness from the application's configured checker.

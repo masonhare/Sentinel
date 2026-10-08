@@ -21,9 +21,13 @@ func (s *Server) RegisterRuntime(cfg config.Config) {
 		if cfg.DatabasePath != "" {
 			storage = "sqlite"
 		}
-		collector := "none"
-		if cfg.FixtureScenario != "" {
-			collector = "fixture"
+		collector := cfg.CollectorSource
+		if collector == "" {
+			if cfg.FixtureScenario != "" {
+				collector = "fixture"
+			} else {
+				collector = "none"
+			}
 		}
 		writeJSON(w, 200, map[string]any{
 			"service": cfg.ServiceName, "environment": cfg.Environment, "port": cfg.Port,
