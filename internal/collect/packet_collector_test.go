@@ -206,8 +206,8 @@ func TestPacketCollectorCollectsAndAggregates(t *testing.T) {
 		t.Fatalf("Collect failed: %v", err)
 	}
 
-	if len(observations) != 2 {
-		t.Fatalf("expected 2 aggregated observations, got %d", len(observations))
+	if len(observations) != 3 {
+		t.Fatalf("expected 3 timestamp-preserving observations, got %d", len(observations))
 	}
 
 	// 1st: laptop-a -> 1.1.1.1 (dns)
@@ -224,16 +224,13 @@ func TestPacketCollectorCollectsAndAggregates(t *testing.T) {
 	if obs1.DeviceID != "laptop-a" || obs1.Destination != "93.184.216.34" || obs1.Protocol != "https" {
 		t.Errorf("unexpected obs1: %+v", obs1)
 	}
-	if obs1.Connections != 2 {
-		t.Errorf("expected 2 connections for https aggregate, got %d", obs1.Connections)
+	if obs1.Connections != 1 || observations[2].Connections != 1 || obs1.Bytes != int64(len(pkt1)) || observations[2].Bytes != int64(len(pkt2)) {
+		t.Fatalf("lost packet totals: %+v", observations)
 	}
-	expectedBytes := int64(len(pkt1) + len(pkt2))
-	if obs1.Bytes != expectedBytes {
-		t.Errorf("expected %d bytes, got %d", expectedBytes, obs1.Bytes)
+	if !obs1.ObservedAt.Equal(t1) || !observations[2].ObservedAt.Equal(t2) {
+		t.Fatalf("lost packet times: %+v", observations)
 	}
-	if !obs1.ObservedAt.Equal(t2) {
-		t.Errorf("expected latest timestamp %v, got %v", t2, obs1.ObservedAt)
-	}
+
 }
 
 func TestPacketCollectorBigEndianAndNanoSec(t *testing.T) {

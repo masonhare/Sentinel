@@ -659,6 +659,7 @@ export function DeviceDetail({
 }
 
 export function Alerts({
+  findingStorage,
   devices,
   changes,
   search,
@@ -666,6 +667,7 @@ export function Alerts({
   onDevice,
   preview,
 }: {
+  findingStorage?: string;
   devices: ApiDevice[];
   changes: ApiChange[];
   search: string;
@@ -886,7 +888,11 @@ export function Alerts({
           <p>
             {preview
               ? "Preview reviews change sample data only."
-              : "Reviews are saved in the running service’s memory and reset when it restarts."}
+              : findingStorage === "sqlite"
+                ? "Reviews are saved in SQLite and survive service restarts when the same database is used."
+                : findingStorage === "memory"
+                  ? "Reviews are saved in the running service’s memory and reset when it restarts."
+                  : "Storage configuration is unavailable; review persistence could not be confirmed."}
           </p>
           {error && (
             <p role="alert" className="orange">

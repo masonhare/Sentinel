@@ -43,8 +43,7 @@ func NewChangeStore() *ChangeMemoryStore {
 }
 
 // Save validates and upserts a behavioral change by ID, copying its evidence.
-// If a change with the same ID already exists, its record is replaced, maintaining
-// stable key idempotency for duplicate detection cycles.
+// Replayed detections preserve an existing review and its audit timestamps.
 func (s *ChangeMemoryStore) Save(ctx context.Context, change core.BehavioralChange) error {
 	if err := ctx.Err(); err != nil {
 		return err
@@ -56,6 +55,11 @@ func (s *ChangeMemoryStore) Save(ctx context.Context, change core.BehavioralChan
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
+	if existing, ok := s.changes[change.ID]; ok && change.Status == core.StatusDetected && existing.Status != core.StatusDetected {
+		change.Status = existing.Status
+		change.CreatedAt = existing.CreatedAt
+		change.UpdatedAt = existing.UpdatedAt
+	}
 	s.changes[change.ID] = copyChange(change)
 	return nil
 }

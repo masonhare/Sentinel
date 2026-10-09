@@ -31,8 +31,8 @@ func TestFlowLogCollectorJSON(t *testing.T) {
 		t.Fatalf("Collect failed: %v", err)
 	}
 
-	if len(obs) != 2 {
-		t.Fatalf("expected 2 aggregated observations, got %d", len(obs))
+	if len(obs) != 3 {
+		t.Fatalf("expected 3 timestamp-preserving observations, got %d", len(obs))
 	}
 
 	// 1st: camera-front
@@ -43,17 +43,13 @@ func TestFlowLogCollectorJSON(t *testing.T) {
 		t.Errorf("unexpected obs[0] metrics: %+v", obs[0])
 	}
 
-	// 2nd: laptop-a (aggregated from 2 records)
-	if obs[1].DeviceID != "laptop-a" || obs[1].Destination != "updates.example.net" || obs[1].Protocol != "https" {
-		t.Errorf("unexpected obs[1]: %+v", obs[1])
+	if obs[1].DeviceID != "laptop-a" || obs[2].DeviceID != "laptop-a" || obs[1].Bytes != 1000 || obs[2].Bytes != 2500 || obs[1].Connections != 2 || obs[2].Connections != 3 {
+		t.Fatalf("lost flow metrics: %+v", obs)
 	}
-	if obs[1].Bytes != 3500 || obs[1].Connections != 5 {
-		t.Errorf("expected 3500 bytes and 5 connections, got %d bytes and %d conns", obs[1].Bytes, obs[1].Connections)
+	if !obs[1].ObservedAt.Equal(time.Date(2026, 9, 21, 9, 15, 0, 0, time.UTC)) || !obs[2].ObservedAt.Equal(time.Date(2026, 9, 21, 9, 20, 0, 0, time.UTC)) {
+		t.Fatalf("lost timestamps: %+v", obs)
 	}
-	expectedTime := time.Date(2026, 9, 21, 9, 20, 0, 0, time.UTC)
-	if !obs[1].ObservedAt.Equal(expectedTime) {
-		t.Errorf("expected latest time %v, got %v", expectedTime, obs[1].ObservedAt)
-	}
+
 }
 
 func TestFlowLogCollectorCSV(t *testing.T) {
@@ -71,14 +67,14 @@ printer-office,updates.example.net,https,8000,1,2026-09-21T10:05:00Z
 		t.Fatalf("CSV Collect failed: %v", err)
 	}
 
-	if len(obs) != 1 {
-		t.Fatalf("expected 1 aggregated observation, got %d", len(obs))
+	if len(obs) != 2 {
+		t.Fatalf("expected 2 timestamp-preserving observations, got %d", len(obs))
 	}
 
 	if obs[0].DeviceID != "printer-office" || obs[0].Destination != "updates.example.net" {
 		t.Errorf("unexpected device/dst: %+v", obs[0])
 	}
-	if obs[0].Bytes != 20000 || obs[0].Connections != 3 {
+	if obs[0].Bytes != 12000 || obs[1].Bytes != 8000 || obs[0].Connections != 2 || obs[1].Connections != 1 {
 		t.Errorf("expected 20000 bytes and 3 connections, got %+v", obs[0])
 	}
 }
@@ -207,5 +203,19 @@ func TestFlowLogCollectorErrors(t *testing.T) {
 	_, err = cNil.Collect(context.Background())
 	if err == nil {
 		t.Errorf("expected error for nil provider")
+	}
+}
+
+func TestFlowRejectsMissingOrInvalidCaptureTime(t *testing.T) {
+	for _, data := range []string{
+		`{"deviceId":"a","destination":"example.net","timestamp":"bad"}`,
+		`{"deviceId":"a","destination":"example.net"}`,
+		"device_id,destination,timestamp\na,example.net,bad\n",
+		"device_id,destination\na,example.net\n",
+	} {
+		_, err := NewFlowLogCollectorFromReader(strings.NewReader(data)).Collect(context.Background())
+		if err == nil || !strings.Contains(err.Error(), "timestamp") {
+			t.Fatalf("expected timestamp error, got %v", err)
+		}
 	}
 }

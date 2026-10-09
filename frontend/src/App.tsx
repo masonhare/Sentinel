@@ -347,6 +347,7 @@ export default function App() {
           )}
           {page === "Alerts" && (
             <Alerts
+              findingStorage={runtime?.findingStorage}
               devices={shownDevices}
               changes={shownChanges}
               search={search}

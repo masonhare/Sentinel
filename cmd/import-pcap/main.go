@@ -145,7 +145,11 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 		defer closer.Close()
 	}
 
-	if err := obsStore.SaveObservations(ctx, observations); err != nil {
+	save := obsStore.SaveObservations
+	if imports, ok := obsStore.(core.ImportObservationStore); ok {
+		save = imports.SaveImportedObservations
+	}
+	if err := save(ctx, observations); err != nil {
 		return fmt.Errorf("save observations: %w", err)
 	}
 

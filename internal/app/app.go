@@ -364,7 +364,7 @@ func (a *App) DetectChanges(ctx context.Context, observations []core.Observation
 
 // RunCycle collects fixture observations, updates observation storage, and reports
 // detected changes through core types. If window start or end is zero, the window
-// is inferred from the first observation's hour.
+// is inferred per device from its baseline duration (one hour without a baseline).
 func (a *App) RunCycle(ctx context.Context, start, end, now time.Time) ([]core.BehavioralChange, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
@@ -377,8 +377,7 @@ func (a *App) RunCycle(ctx context.Context, start, end, now time.Time) ([]core.B
 		return nil, nil
 	}
 	if start.IsZero() || end.IsZero() {
-		start = observations[0].ObservedAt.Truncate(time.Hour)
-		end = start.Add(time.Hour)
+		return a.detectWindows(ctx, observations, now)
 	}
 	if now.IsZero() {
 		now = end
@@ -510,11 +509,7 @@ func (a *App) Run(ctx context.Context, output io.Writer) error {
 		return nil
 	}
 
-	windowStart := observations[0].ObservedAt.Truncate(time.Hour)
-	windowEnd := windowStart.Add(time.Hour)
-	now := windowEnd
-
-	changes, err := a.DetectChanges(ctx, observations, windowStart, windowEnd, now)
+	changes, err := a.detectWindows(ctx, observations, time.Time{})
 	if err != nil {
 		return fmt.Errorf("detection failed: %w", err)
 	}

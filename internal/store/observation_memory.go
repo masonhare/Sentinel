@@ -15,6 +15,7 @@ import (
 type ObservationMemoryStore struct {
 	mu           sync.RWMutex
 	observations []core.Observation
+	imports      map[string]bool
 }
 
 var _ core.ObservationStore = (*ObservationMemoryStore)(nil)

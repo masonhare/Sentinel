@@ -389,3 +389,28 @@ func TestRunInvalidMapperOptions(t *testing.T) {
 		})
 	}
 }
+
+func TestRepeatedPCAPImportAfterReopen(t *testing.T) {
+	ctx := context.Background()
+	pkt := makeSampleTCPPacket(net.ParseIP("192.168.1.50"), net.ParseIP("93.184.216.34"), 54321, 443, 100)
+	path := writeSyntheticPCAPFile(t, binary.LittleEndian, false, 1, [][]byte{pkt}, nil)
+	dbPath := filepath.Join(t.TempDir(), "import.db")
+	for i := 0; i < 2; i++ {
+		var out, stderr bytes.Buffer
+		if err := run(ctx, []string{"-file", path, "-db", dbPath}, &out, &stderr); err != nil {
+			t.Fatal(err)
+		}
+	}
+	db, err := store.OpenSQLiteObservationStore(ctx, dbPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	devices, err := db.ListDevices(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(devices) != 1 || devices[0].TotalConnections != 1 || devices[0].TotalBytes != int64(len(pkt)) {
+		t.Fatalf("reimport inflated traffic: %+v", devices)
+	}
+}

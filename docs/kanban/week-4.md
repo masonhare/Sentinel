@@ -51,6 +51,11 @@ None
 
 | ID | Priority | Task | Outcome |
 | --- | --- | --- | --- |
+| W4-09 | High | Prevent unchanged capture replay from inflating traffic | Atomically recognize previously imported batches in memory and SQLite, including CLI imports and restarts. |
+| W4-10 | High | Analyze captures across measurement windows | Partition automatic detection into appropriate device measurement windows. |
+| W4-11 | High | Preserve capture observation timestamps | Do not collapse traffic at different times into the final timestamp. |
+| W4-12 | Medium | Report durable finding storage accurately | Runtime API and review UI describe configured SQLite versus memory storage correctly. |
+| W4-13 | High | Preserve finding reviews during detection replay | Duplicate detections atomically preserve reviewing/explained/dismissed status and original creation/review timestamps in memory and SQLite. New findings remain detected; evidence and descriptive fields can refresh. Regression tests cover fixture replay after SQLite restart, repeated memory cycles, concurrent saves/reviews, and explicit review transitions. Backend tests and build pass locally. |
 | W4-01 | Highest | Add local PCAP import command | A developer can import a classic `.pcap` capture into Sentinel storage using `collect.NewPacketCollectorFromReader`, supporting SQLite persistence (`-db` / `SENTINEL_DATABASE_PATH`) or in-memory preview with durability warning, custom subnet CIDRs and IP/MAC device mappings, actionable error reporting for corrupt/PCAPNG formats, and graceful empty capture handling. |
 | W4-02 | High | Wire configurable collection sources | `cmd/sentinel` can run scheduled analysis from configured fixture, PCAP, or flow-log sources without code changes, while preserving metadata-only collection behavior. |
 | W4-03 | High | Persist behavioral findings and review status | Behavioral changes and triage review statuses are durably stored in SQLite when `SENTINEL_DATABASE_PATH` is configured, while preserving in-memory store functionality, strict context cancellation, idempotent duplicate detection by stable key, and identical HTTP API behavior. |
@@ -221,7 +226,106 @@ Files expected:
 - `README.md`
 - `docs/kanban/week-4.md`
 
-## Acceptance Criteria
+### W4-13 task details
+
+Description: Prevent startup fixture replay and repeated analysis from resetting an existing operator review to detected. SQLite persistence alone previously preserved reviews only until the next detection save overwrote them.
+
+Acceptance criteria (completed):
+
+- A duplicate detected finding preserves an existing reviewing, explained, or dismissed status and its CreatedAt/UpdatedAt timestamps.
+- Preservation happens atomically inside each store, including concurrent detection saves and review updates.
+- The existing stable ID continues to identify one record; descriptive fields and evidence can still refresh.
+- New finding IDs start as detected, and explicit UpdateStatus review transitions remain available.
+- Regression tests reproduce the original failure and verify a real application startup replay after SQLite reopen, repeated memory-store cycles, all review statuses, and concurrent saves/reviews.
+- Backend tests and build pass: `go test ./internal/... ./cmd/...` and `go build ./cmd/...`.
+
+Files added/updated:
+
+- `internal/core/change_store.go`
+- `internal/store/change_memory.go`
+- `internal/store/sqlite_change.go`
+- `internal/store/review_replay_test.go` (new)
+- `internal/app/review_replay_test.go` (new)
+- `docs/kanban/week-4.md`
+
+Previously overwritten reviews cannot be recovered by this fix; review those findings again after restarting with the updated code.
+
+### W4-09 task details
+
+Description: Prevent repeated imports of an unchanged, timestamped capture from inflating observation totals.
+
+Acceptance criteria (completed):
+
+- PCAP/flow ingestion and the PCAP CLI use an optional replay-safe store interface; ordinary SaveObservations retains its append contract.
+- Identical normalized batches are stored once, independent of ordering and timestamp timezone; repeated records within a batch retain their multiplicity.
+- SQLite records the batch fingerprint and observations in one transaction, surviving restart; memory stores track fingerprints for their lifetime.
+- Invalid batches do not write data or reserve fingerprints. Detection can replay stored input without adding observation rows.
+- Tests cover memory/SQLite replay, SQLite reopen, invalid input, changed batches, application cycles, and repeated CLI imports.
+
+Files: `internal/core/observation_store.go`, `internal/store/import.go`, `internal/store/import_test.go`, `internal/store/observation_memory.go`, `internal/store/sqlite_observation.go`, `internal/ingest/service.go`, `cmd/import-pcap/main.go`, `cmd/import-pcap/main_test.go`, `internal/app/capture_windows_test.go`.
+
+Scope: use immutable, non-overlapping capture files. A modified/appended or overlapping capture is a distinct batch and is not deduplicated record-by-record. Existing rows imported before this change have no fingerprint and are not retroactively deduplicated. Custom observation stores without the optional import interface retain append behavior.
+
+### W4-10 task details
+
+Description: Analyze multi-window captures without rejecting all observations outside the first hour.
+
+Acceptance criteria (completed):
+
+- Startup and automatic scheduled cycles group observations per device and UTC-aligned, half-open measurement interval.
+- Use each saved baseline's measurement duration; use one hour for devices without a baseline.
+- Process windows in deterministic time/device order, retaining stable finding IDs and review-preservation behavior.
+- Explicit RunCycle windows keep strict validation. Baseline read/validation errors propagate.
+- Regression tests cover a two-hour capture, repeated cycles, and a half-hour baseline with observations exactly on the next-window boundary.
+
+Files: `internal/app/app.go`, `internal/app/windows.go`, `internal/app/capture_windows_test.go`.
+
+### W4-11 task details
+
+Description: Preserve observation timing when a capture contains repeated conversations at different times.
+
+Acceptance criteria (completed):
+
+- PCAP and flow aggregation combine only matching device/destination/protocol records at the same timestamp.
+- Different timestamps remain separate observations with their own byte/connection totals; output order includes timestamp.
+- JSON/CSV flow records require valid capture timestamps instead of silently substituting the current time on every replay.
+- Tests verify PCAP/JSON/CSV timing and totals, invalid/missing flow times, and the same conversation across multiple analysis windows.
+
+Files: `internal/collect/packet_collector.go`, `internal/collect/packet_collector_test.go`, `internal/collect/flow_collector.go`, `internal/collect/flow_collector_test.go`, `internal/app/capture_windows_test.go`.
+
+Existing aggregated rows cannot recover discarded timestamps; use original captures and a fresh test database to verify historical timing. More precise timestamps can increase stored row counts.
+
+### W4-12 task details
+
+Description: Correct runtime storage reporting and frontend durability messages after SQLite finding persistence was introduced.
+
+Acceptance criteria (completed):
+
+- The runtime API reports configured SQLite finding storage when a database is configured and memory otherwise.
+- Review dialogs show persistence/restart wording based on runtime configuration, with an explicit unknown state if configuration is unavailable.
+- Settings explain SQLite durability and supported file collection without claiming live interface capture.
+- Runtime tests cover both storage modes; frontend lint and build pass.
+
+Files: `internal/httpapi/runtime.go`, `internal/httpapi/runtime_test.go`, `frontend/src/App.tsx`, `frontend/src/pages.tsx`, `frontend/src/ServiceSettings.tsx`.
+
+### Local verification for W4-09 through W4-13
+
+Run from the repository root:
+
+```powershell
+go test -count=1 ./internal/... ./cmd/...
+go build ./cmd/...
+npm --prefix frontend run lint
+npm --prefix frontend run build
+```
+
+The regression tests use temporary databases and generated captures, leaving `sentinel.db` untouched. For just the new replay/window regressions:
+
+```powershell
+go test -count=1 -v ./internal/app ./internal/store ./cmd/import-pcap -run 'Test(FixtureReplayPreservesReview|DetectionSavePreservesConcurrentReview|CaptureImportReplay|CaptureSpanningHoursAndReplay|AutomaticWindowsRespectDeviceBaselineDuration|RepeatedPCAPImportAfterReopen)'
+```
+
+## Week 4 Acceptance Criteria
 
 - A local capture can be imported and inspected through existing observation and device APIs.
 - Scheduled analysis can run from a configured non-fixture source.
