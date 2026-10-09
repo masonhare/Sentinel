@@ -27,20 +27,20 @@ func (m *mockDeviceReader) ListDevices(ctx context.Context) ([]core.DeviceTraffi
 }
 
 type mockChangeReader struct {
-	listFn func() []core.BehavioralChange
-	getFn  func(string) (core.BehavioralChange, error)
+	listFn func(ctx context.Context) ([]core.BehavioralChange, error)
+	getFn  func(ctx context.Context, id string) (core.BehavioralChange, error)
 }
 
-func (m *mockChangeReader) List() []core.BehavioralChange {
+func (m *mockChangeReader) List(ctx context.Context) ([]core.BehavioralChange, error) {
 	if m.listFn != nil {
-		return m.listFn()
+		return m.listFn(ctx)
 	}
-	return nil
+	return nil, nil
 }
 
-func (m *mockChangeReader) Get(id string) (core.BehavioralChange, error) {
+func (m *mockChangeReader) Get(ctx context.Context, id string) (core.BehavioralChange, error) {
 	if m.getFn != nil {
-		return m.getFn(id)
+		return m.getFn(ctx, id)
 	}
 	return core.BehavioralChange{}, store.ErrChangeNotFound
 }
@@ -52,8 +52,8 @@ func TestDevicesHandler_Empty(t *testing.T) {
 		},
 	}
 	chReader := &mockChangeReader{
-		listFn: func() []core.BehavioralChange {
-			return nil
+		listFn: func(ctx context.Context) ([]core.BehavioralChange, error) {
+			return nil, nil
 		},
 	}
 
@@ -136,8 +136,8 @@ func TestDevicesHandler_Populated(t *testing.T) {
 	ch5.Status = core.StatusDetected
 
 	chReader := &mockChangeReader{
-		listFn: func() []core.BehavioralChange {
-			return []core.BehavioralChange{ch1, ch2, ch3, ch4, ch5}
+		listFn: func(ctx context.Context) ([]core.BehavioralChange, error) {
+			return []core.BehavioralChange{ch1, ch2, ch3, ch4, ch5}, nil
 		},
 	}
 
@@ -323,7 +323,7 @@ func TestDevicesHandler_StoreErrors(t *testing.T) {
 func TestDevicesHandler_WithRealStores(t *testing.T) {
 	t.Run("memory", func(t *testing.T) {
 		obsStore := store.NewObservationMemoryStore()
-		chStore := store.NewChangeStore()
+		chStore := store.NewChangeMemoryStore()
 
 		start := time.Date(2026, 9, 21, 10, 0, 0, 0, time.UTC)
 		obs := []core.Observation{
@@ -340,7 +340,7 @@ func TestDevicesHandler_WithRealStores(t *testing.T) {
 			t.Fatal(err)
 		}
 		change, _ := core.NewBehavioralChange("c1", "printer-1", "unusual print", core.RiskLow, obs, start)
-		if err := chStore.Save(change); err != nil {
+		if err := chStore.Save(context.Background(), change); err != nil {
 			t.Fatal(err)
 		}
 
@@ -371,7 +371,11 @@ func TestDevicesHandler_WithRealStores(t *testing.T) {
 			t.Fatal(err)
 		}
 		defer obsStore.Close()
-		chStore := store.NewChangeStore()
+		chStore, err := store.OpenSQLiteChangeStore(context.Background(), dbPath)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer chStore.Close()
 
 		start := time.Date(2026, 9, 21, 10, 0, 0, 0, time.UTC)
 		obs := []core.Observation{

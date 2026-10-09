@@ -34,7 +34,6 @@ final API behavior from the backend tasks.
 
 | ID | Priority | Task | Outcome |
 | --- | --- | --- | --- |
-| W4-03 | High | Persist behavioral findings and review status | Detected changes and triage updates survive process restarts when SQLite is configured, replacing the current memory-only finding store for persistent deployments. |
 | W4-04 | High | Add baseline training from stored observations | Operators can build or refresh baseline snapshots from a selected historical observation window instead of relying only on bundled evaluation fixtures. |
 | W4-05 | Medium | Document local network collection workflow | The repo explains how to capture traffic safely on a local network, convert/export supported formats, import observations, train baselines, and validate dashboard output. |
 | W4-06 | Medium | Improve frontend operational states | The dashboard distinguishes unconfigured collection, empty captures, stale data, import-only mode, scheduler errors, and persistent storage status. |
@@ -54,6 +53,7 @@ None
 | --- | --- | --- | --- |
 | W4-01 | Highest | Add local PCAP import command | A developer can import a classic `.pcap` capture into Sentinel storage using `collect.NewPacketCollectorFromReader`, supporting SQLite persistence (`-db` / `SENTINEL_DATABASE_PATH`) or in-memory preview with durability warning, custom subnet CIDRs and IP/MAC device mappings, actionable error reporting for corrupt/PCAPNG formats, and graceful empty capture handling. |
 | W4-02 | High | Wire configurable collection sources | `cmd/sentinel` can run scheduled analysis from configured fixture, PCAP, or flow-log sources without code changes, while preserving metadata-only collection behavior. |
+| W4-03 | High | Persist behavioral findings and review status | Behavioral changes and triage review statuses are durably stored in SQLite when `SENTINEL_DATABASE_PATH` is configured, while preserving in-memory store functionality, strict context cancellation, idempotent duplicate detection by stable key, and identical HTTP API behavior. |
 
 ### W4-01 task details
 
@@ -121,15 +121,23 @@ Acceptance criteria:
 - Tests cover save/get/list/filter/update behavior, persistence across reopen, evidence ownership, invalid statuses, and concurrent updates.
 - Existing memory-store behavior remains available for tests and no-database local runs.
 
-Files expected:
+Files added/updated:
 
 - `internal/core/change_store.go`
 - `internal/store/change_memory.go`
+- `internal/store/change_memory_test.go`
 - `internal/store/sqlite_change.go`
-- `internal/httpapi/changes.go`
-- `internal/httpapi/triage.go`
+- `internal/store/sqlite_change_test.go`
 - `internal/app/app.go`
-- `cmd/sentinel/main.go`
+- `internal/app/database_test.go`
+- `internal/httpapi/changes.go`
+- `internal/httpapi/changes_test.go`
+- `internal/httpapi/triage.go`
+- `internal/httpapi/triage_test.go`
+- `internal/httpapi/devices.go`
+- `internal/httpapi/devices_test.go`
+- `internal/httpapi/overview.go`
+- `internal/httpapi/overview_test.go`
 - `docs/kanban/week-4.md`
 
 ### W4-04 task details

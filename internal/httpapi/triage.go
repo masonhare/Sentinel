@@ -10,15 +10,12 @@ import (
 	"time"
 
 	"project-sentinel/internal/core"
-	"project-sentinel/internal/store"
 )
 
-type ChangeReviewer interface {
-	UpdateStatus(context.Context, string, core.ChangeStatus, time.Time) (core.BehavioralChange, error)
-}
+type ChangeReviewer = core.ChangeReviewer
 
 // RegisterTriage adds status updates alongside RegisterChanges' read routes.
-func (s *Server) RegisterTriage(reviewer ChangeReviewer) {
+func (s *Server) RegisterTriage(reviewer core.ChangeReviewer) {
 	s.Router.HandleFunc("PATCH /api/changes/{id}", func(w http.ResponseWriter, r *http.Request) {
 		mediaType, _, err := mime.ParseMediaType(r.Header.Get("Content-Type"))
 		if err != nil || mediaType != "application/json" {
@@ -45,15 +42,15 @@ func (s *Server) RegisterTriage(reviewer ChangeReviewer) {
 			return
 		}
 		if payload.Status != core.StatusReviewing && payload.Status != core.StatusExplained && payload.Status != core.StatusDismissed {
-			writeJSON(w, 400, map[string]string{"error": store.ErrInvalidReviewStatus.Error()})
+			writeJSON(w, 400, map[string]string{"error": core.ErrInvalidReviewStatus.Error()})
 			return
 		}
 		change, err := reviewer.UpdateStatus(r.Context(), r.PathValue("id"), payload.Status, time.Now().UTC())
 		switch {
-		case errors.Is(err, store.ErrChangeNotFound):
+		case errors.Is(err, core.ErrChangeNotFound), errors.Is(err, core.ErrInvalidChangeID):
 			writeJSON(w, 404, map[string]string{"error": "behavioral change not found"})
-		case errors.Is(err, store.ErrInvalidReviewStatus):
-			writeJSON(w, 400, map[string]string{"error": store.ErrInvalidReviewStatus.Error()})
+		case errors.Is(err, core.ErrInvalidReviewStatus):
+			writeJSON(w, 400, map[string]string{"error": core.ErrInvalidReviewStatus.Error()})
 		case errors.Is(err, context.Canceled), errors.Is(err, context.DeadlineExceeded):
 			writeJSON(w, 503, map[string]string{"error": "request canceled"})
 		case err != nil:

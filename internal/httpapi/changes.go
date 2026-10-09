@@ -1,6 +1,7 @@
 package httpapi
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"net/http"
@@ -8,13 +9,9 @@ import (
 	"time"
 
 	"project-sentinel/internal/core"
-	"project-sentinel/internal/store"
 )
 
-type ChangeReader interface {
-	List() []core.BehavioralChange
-	Get(string) (core.BehavioralChange, error)
-}
+type ChangeReader = core.ChangeReader
 
 type observationResponse struct {
 	DeviceID    string    `json:"deviceId"`
@@ -62,7 +59,7 @@ func readMethod(w http.ResponseWriter, r *http.Request) bool {
 
 // RegisterChanges registers read-only finding routes. Filters are exact,
 // case-sensitive and combined with AND. Store ordering is preserved.
-func (s *Server) RegisterChanges(reader ChangeReader) {
+func (s *Server) RegisterChanges(reader core.ChangeReader) {
 	s.Router.HandleFunc("/api/changes", func(w http.ResponseWriter, r *http.Request) {
 		if !readMethod(w, r) {
 			return
@@ -83,8 +80,17 @@ func (s *Server) RegisterChanges(reader ChangeReader) {
 			writeJSON(w, 503, map[string]string{"error": "request canceled"})
 			return
 		}
+		changes, err := reader.List(r.Context())
+		if err != nil {
+			if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) || r.Context().Err() != nil {
+				writeJSON(w, 503, map[string]string{"error": "request canceled"})
+				return
+			}
+			writeJSON(w, 500, map[string]string{"error": "unable to retrieve behavioral changes"})
+			return
+		}
 		result := make([]changeResponse, 0)
-		for _, c := range reader.List() {
+		for _, c := range changes {
 			if device != "" && c.DeviceID != device || risk != "" && c.Risk != risk || status != "" && c.Status != status {
 				continue
 			}
@@ -100,15 +106,19 @@ func (s *Server) RegisterChanges(reader ChangeReader) {
 			writeJSON(w, 503, map[string]string{"error": "request canceled"})
 			return
 		}
-		c, err := reader.Get(r.PathValue("id"))
-		if errors.Is(err, store.ErrChangeNotFound) {
+		c, err := reader.Get(r.Context(), r.PathValue("id"))
+		switch {
+		case errors.Is(err, core.ErrChangeNotFound), errors.Is(err, core.ErrInvalidChangeID):
 			writeJSON(w, 404, map[string]string{"error": "behavioral change not found"})
 			return
-		}
-		if err != nil {
+		case errors.Is(err, context.Canceled), errors.Is(err, context.DeadlineExceeded):
+			writeJSON(w, 503, map[string]string{"error": "request canceled"})
+			return
+		case err != nil:
 			writeJSON(w, 500, map[string]string{"error": "unable to retrieve behavioral change"})
 			return
+		default:
+			writeJSON(w, 200, changeJSON(c))
 		}
-		writeJSON(w, 200, changeJSON(c))
 	})
 }

@@ -33,7 +33,7 @@ type App struct {
 	collector        collect.Collector
 	observationStore core.ObservationStore
 	baselineStore    core.BaselineStore
-	changeStore      *store.ChangeStore
+	changeStore      core.ChangeStore
 	detector         *detect.Detector
 	ingestService    *ingest.Service
 	ownedStores      []io.Closer
@@ -64,7 +64,7 @@ func WithBaselineStore(s core.BaselineStore) Option {
 }
 
 // WithChangeStore sets the behavioral change store.
-func WithChangeStore(s *store.ChangeStore) Option {
+func WithChangeStore(s core.ChangeStore) Option {
 	return func(a *App) {
 		a.changeStore = s
 	}
@@ -95,7 +95,7 @@ func New(cfg config.Config, opts ...Option) (*App, error) {
 
 	obsStore := store.NewObservationMemoryStore()
 	baseStore := store.NewBaselineMemoryStore()
-	chStore := store.NewChangeStore()
+	chStore := store.NewChangeMemoryStore()
 	detector, _ := detect.New(baseStore, detect.DefaultConfig())
 
 	a := &App{
@@ -119,8 +119,14 @@ func New(cfg config.Config, opts ...Option) (*App, error) {
 			return nil, errors.Join(fmt.Errorf("initialize configured baseline database %q: %w", cfg.DatabasePath, err), a.Close())
 		}
 		a.ownedStores = append(a.ownedStores, sBase)
+		sChange, err := store.OpenSQLiteChangeStore(context.Background(), cfg.DatabasePath)
+		if err != nil {
+			return nil, errors.Join(fmt.Errorf("initialize configured change database %q: %w", cfg.DatabasePath, err), a.Close())
+		}
+		a.ownedStores = append(a.ownedStores, sChange)
 		a.observationStore = sObs
 		a.baselineStore = sBase
+		a.changeStore = sChange
 		a.detector, _ = detect.New(sBase, detect.DefaultConfig())
 	}
 
@@ -291,7 +297,7 @@ func (a *App) BaselineStore() core.BaselineStore {
 }
 
 // ChangeStore returns the behavioral change store.
-func (a *App) ChangeStore() *store.ChangeStore {
+func (a *App) ChangeStore() core.ChangeStore {
 	return a.changeStore
 }
 
@@ -310,7 +316,8 @@ func (a *App) Changes() []core.BehavioralChange {
 	if a.changeStore == nil {
 		return nil
 	}
-	return a.changeStore.List()
+	changes, _ := a.changeStore.List(context.Background())
+	return changes
 }
 
 // Ingest runs one collection pass through the ingestion service, persists observations,
@@ -347,7 +354,7 @@ func (a *App) DetectChanges(ctx context.Context, observations []core.Observation
 	}
 	if a.changeStore != nil {
 		for _, change := range changes {
-			if err := a.changeStore.Save(change); err != nil {
+			if err := a.changeStore.Save(ctx, change); err != nil {
 				return nil, fmt.Errorf("store behavioral change: %w", err)
 			}
 		}

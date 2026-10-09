@@ -53,7 +53,16 @@ func DevicesHandler(deviceReader core.DeviceReader, changeReader ChangeReader) h
 
 		openChanges := make(map[string]int)
 		if changeReader != nil {
-			for _, change := range changeReader.List() {
+			changes, err := changeReader.List(r.Context())
+			if err != nil {
+				if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) || r.Context().Err() != nil {
+					writeJSON(w, http.StatusServiceUnavailable, map[string]string{"error": "request canceled"})
+					return
+				}
+				writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "unable to retrieve devices"})
+				return
+			}
+			for _, change := range changes {
 				if change.Status == core.StatusDetected || change.Status == core.StatusReviewing {
 					openChanges[change.DeviceID]++
 				}

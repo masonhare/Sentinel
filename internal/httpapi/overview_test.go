@@ -52,7 +52,7 @@ func TestOverviewAggregatesMemoryAndSQLite(t *testing.T) {
 				if i == 1 {
 					change.Status = core.StatusExplained
 				}
-				if err := a.ChangeStore().Save(change); err != nil {
+				if err := a.ChangeStore().Save(ctx, change); err != nil {
 					t.Fatal(err)
 				}
 			}
@@ -149,6 +149,7 @@ func TestOverviewValidationEmptyAndFailures(t *testing.T) {
 			}
 		})
 	}
+
 	obs := store.NewObservationMemoryStore()
 	obs.SaveObservations(context.Background(), []core.Observation{{DeviceID: "a", Destination: "peer", Protocol: "dns", ObservedAt: time.Now().UTC()}})
 	s, _ := New(8080, time.Second, nil)
