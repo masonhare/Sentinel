@@ -104,12 +104,19 @@ func (s *Server) RegisterOverview(observations core.ObservationStore, baselines 
 				return
 			}
 		}
-		for _, change := range changes.List() {
-			if change.Status == core.StatusDetected || change.Status == core.StatusReviewing {
-				report.OpenChanges++
+		if changes != nil {
+			changesList, err := changes.List(r.Context())
+			if err != nil {
+				fail(err)
+				return
 			}
-			if !change.CreatedAt.Before(start) && change.CreatedAt.Before(end) {
-				report.ChangesInWindow++
+			for _, change := range changesList {
+				if change.Status == core.StatusDetected || change.Status == core.StatusReviewing {
+					report.OpenChanges++
+				}
+				if !change.CreatedAt.Before(start) && change.CreatedAt.Before(end) {
+					report.ChangesInWindow++
+				}
 			}
 		}
 		if err := r.Context().Err(); err != nil {

@@ -11,6 +11,7 @@ import (
 
 	"project-sentinel/internal/app"
 	"project-sentinel/internal/collect"
+	"project-sentinel/internal/core"
 	"project-sentinel/internal/store"
 )
 
@@ -21,6 +22,9 @@ func TestDatabaseDefaultsToMemory(t *testing.T) {
 	}
 	if _, ok := a.BaselineStore().(*store.BaselineMemoryStore); !ok {
 		t.Fatal("expected memory baselines")
+	}
+	if _, ok := a.ChangeStore().(*store.ChangeMemoryStore); !ok {
+		t.Fatal("expected memory changes")
 	}
 }
 
@@ -34,6 +38,9 @@ func TestConfiguredDatabasePersistsAndCloses(t *testing.T) {
 	if _, ok := a.BaselineStore().(*store.SQLiteBaselineStore); !ok {
 		t.Fatal("expected SQLite baselines")
 	}
+	if _, ok := a.ChangeStore().(*store.SQLiteChangeStore); !ok {
+		t.Fatal("expected SQLite changes")
+	}
 	ctx := context.Background()
 	if _, err := a.SeedNormalBaselines(ctx); err != nil {
 		t.Fatal(err)
@@ -42,23 +49,50 @@ func TestConfiguredDatabasePersistsAndCloses(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+
+	start := observations[0].ObservedAt.Truncate(time.Hour)
+	end := start.Add(time.Hour)
+
+	// Save a change and update review status
+	ch, err := core.NewBehavioralChange("chg-app-1", "laptop-a", "traffic spike", core.RiskHigh, observations[:1], start)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := a.ChangeStore().Save(ctx, ch); err != nil {
+		t.Fatal(err)
+	}
+	reviewTime := start.Add(30 * time.Minute)
+	if _, err := a.ChangeStore().UpdateStatus(ctx, "chg-app-1", core.StatusReviewing, reviewTime); err != nil {
+		t.Fatal(err)
+	}
+
 	if err := a.Close(); err != nil {
 		t.Fatal(err)
 	}
-	start := observations[0].ObservedAt.Truncate(time.Hour)
-	if _, err := a.ObservationStore().ListObservations(ctx, "laptop-a", start, start.Add(time.Hour)); err == nil {
+	if _, err := a.ObservationStore().ListObservations(ctx, "laptop-a", start, end); err == nil {
 		t.Fatal("observation database remained open")
 	}
 	if _, err := a.BaselineStore().GetCurrent(ctx, "laptop-a"); err == nil {
 		t.Fatal("baseline database remained open")
 	}
+	if _, err := a.ChangeStore().Get(ctx, "chg-app-1"); err == nil {
+		t.Fatal("change database remained open")
+	}
+
 	reopened := newTestApp(t, cfg)
-	got, err := reopened.ObservationStore().ListObservations(ctx, "laptop-a", start, start.Add(time.Hour))
+	got, err := reopened.ObservationStore().ListObservations(ctx, "laptop-a", start, end)
 	if err != nil || len(got) != 2 {
 		t.Fatalf("observations after reopen: %v, %v", got, err)
 	}
 	if _, err := reopened.BaselineStore().GetCurrent(ctx, "laptop-a"); err != nil {
 		t.Fatal(err)
+	}
+	reopenedChanges := reopened.Changes()
+	if len(reopenedChanges) != 1 {
+		t.Fatalf("expected 1 change after reopen, got %d", len(reopenedChanges))
+	}
+	if reopenedChanges[0].ID != "chg-app-1" || reopenedChanges[0].Status != core.StatusReviewing {
+		t.Fatalf("unexpected change after reopen: %+v", reopenedChanges[0])
 	}
 }
 
