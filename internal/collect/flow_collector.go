@@ -267,7 +267,7 @@ func (c *FlowLogCollector) convertJSONRecord(rec jsonFlowRecord) (core.Observati
 	}
 
 	if obsTime.IsZero() {
-		obsTime = time.Now().UTC()
+		return core.Observation{}, errors.New("flow record requires a valid RFC3339 timestamp; capture time cannot be inferred")
 	}
 
 	return core.Observation{
@@ -379,7 +379,7 @@ func (c *FlowLogCollector) convertCSVRow(headerMap map[string]int, row []string)
 		}
 	}
 	if obsTime.IsZero() {
-		obsTime = time.Now().UTC()
+		return core.Observation{}, errors.New("flow record requires a valid RFC3339 timestamp; capture time cannot be inferred")
 	}
 
 	return core.Observation{
@@ -478,7 +478,9 @@ func (c *FlowLogCollector) attributeEndpoints(srcIP, dstIP string) (deviceID, de
 }
 
 func (c *FlowLogCollector) aggregate(raw []core.Observation) []core.Observation {
+	// Aggregate only records at the same instant; retain historical timing.
 	type aggKey struct {
+		observedAt  time.Time
 		deviceID    string
 		destination string
 		protocol    string
@@ -492,6 +494,7 @@ func (c *FlowLogCollector) aggregate(raw []core.Observation) []core.Observation 
 	aggregates := make(map[aggKey]*aggVal)
 	for _, obs := range raw {
 		key := aggKey{
+			observedAt:  obs.ObservedAt.UTC(),
 			deviceID:    obs.DeviceID,
 			destination: obs.Destination,
 			protocol:    obs.Protocol,
@@ -527,7 +530,10 @@ func (c *FlowLogCollector) aggregate(raw []core.Observation) []core.Observation 
 		if out[i].Destination != out[j].Destination {
 			return out[i].Destination < out[j].Destination
 		}
-		return out[i].Protocol < out[j].Protocol
+		if out[i].Protocol != out[j].Protocol {
+			return out[i].Protocol < out[j].Protocol
+		}
+		return out[i].ObservedAt.Before(out[j].ObservedAt)
 	})
 
 	return out

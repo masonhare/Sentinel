@@ -49,8 +49,9 @@ type ChangeStore interface {
 	ChangeReviewer
 
 	// Save validates change with BehavioralChange.Validate, then saves or updates the record.
-	// If a change with the same ID already exists, its record is replaced, maintaining
-	// stable key idempotency for duplicate detection cycles.
+	// Duplicate detected records refresh evidence and descriptive fields but atomically
+	// preserve an existing review status, CreatedAt, and UpdatedAt. Review transitions
+	// should use UpdateStatus. Other saves replace the record by ID.
 	// After success, changes to input slices must not change the stored data.
 	Save(ctx context.Context, change BehavioralChange) error
 }

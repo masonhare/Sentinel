@@ -2,6 +2,7 @@ package httpapi
 
 import (
 	"net/http"
+	"strings"
 
 	"project-sentinel/internal/config"
 )
@@ -18,13 +19,17 @@ func (s *Server) RegisterRuntime(cfg config.Config) {
 			return
 		}
 		storage := "memory"
-		if cfg.DatabasePath != "" {
+		if strings.TrimSpace(cfg.DatabasePath) != "" {
 			storage = "sqlite"
 		}
 		collector := cfg.CollectorSource
 		if collector == "" {
 			if cfg.FixtureScenario != "" {
 				collector = "fixture"
+			} else if cfg.PCAPPath != "" {
+				collector = "pcap"
+			} else if cfg.FlowPath != "" {
+				collector = "flow"
 			} else {
 				collector = "none"
 			}
@@ -33,7 +38,7 @@ func (s *Server) RegisterRuntime(cfg config.Config) {
 			"service": cfg.ServiceName, "environment": cfg.Environment, "port": cfg.Port,
 			"requestTimeout": cfg.Timeout.String(), "analysisInterval": cfg.AnalysisInterval.String(),
 			"scheduledAnalysis": cfg.AnalysisInterval > 0, "observationStorage": storage,
-			"baselineStorage": storage, "findingStorage": "memory", "collector": collector,
+			"baselineStorage": storage, "findingStorage": storage, "collector": collector,
 			"fixtureScenario": cfg.FixtureScenario, "corsOrigins": append([]string{}, cfg.CORSOrigins...),
 		})
 	})

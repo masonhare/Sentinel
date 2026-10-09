@@ -73,8 +73,7 @@ func (s *SQLiteChangeStore) Close() error {
 }
 
 // Save validates and upserts a behavioral change by ID.
-// If a change with the same ID already exists, its record is replaced, maintaining
-// stable key idempotency for duplicate detection cycles.
+// Replayed detections preserve an existing review and its audit timestamps.
 func (s *SQLiteChangeStore) Save(ctx context.Context, change core.BehavioralChange) error {
 	if err := ctx.Err(); err != nil {
 		return err
@@ -98,9 +97,12 @@ func (s *SQLiteChangeStore) Save(ctx context.Context, change core.BehavioralChan
 			device_id = excluded.device_id,
 			summary = excluded.summary,
 			risk = excluded.risk,
-			status = excluded.status,
-			created_at_unix_nano = excluded.created_at_unix_nano,
-			updated_at_unix_nano = excluded.updated_at_unix_nano,
+			status = CASE WHEN excluded.status = 'detected' AND behavioral_changes.status != 'detected'
+				THEN behavioral_changes.status ELSE excluded.status END,
+			created_at_unix_nano = CASE WHEN excluded.status = 'detected' AND behavioral_changes.status != 'detected'
+				THEN behavioral_changes.created_at_unix_nano ELSE excluded.created_at_unix_nano END,
+			updated_at_unix_nano = CASE WHEN excluded.status = 'detected' AND behavioral_changes.status != 'detected'
+				THEN behavioral_changes.updated_at_unix_nano ELSE excluded.updated_at_unix_nano END,
 			evidence_json = excluded.evidence_json
 	`, change.ID, change.DeviceID, change.Summary, string(change.Risk), string(change.Status),
 		change.CreatedAt.UTC().UnixNano(), change.UpdatedAt.UTC().UnixNano(), string(evidenceJSON))

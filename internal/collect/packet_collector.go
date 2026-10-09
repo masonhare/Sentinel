@@ -148,7 +148,9 @@ func (c *PacketCollector) parsePCAP(ctx context.Context, r io.Reader) ([]core.Ob
 
 	header.linkType = header.byteOrder.Uint32(headerBuf[20:24])
 
+	// Aggregate only records at the same instant; retain historical timing.
 	type aggKey struct {
+		observedAt  time.Time
 		deviceID    string
 		destination string
 		protocol    string
@@ -209,6 +211,7 @@ func (c *PacketCollector) parsePCAP(ctx context.Context, r io.Reader) ([]core.Ob
 		}
 
 		key := aggKey{
+			observedAt:  pktTime.UTC(),
 			deviceID:    deviceID,
 			destination: destination,
 			protocol:    protocol,
@@ -248,7 +251,10 @@ func (c *PacketCollector) parsePCAP(ctx context.Context, r io.Reader) ([]core.Ob
 		if results[i].Destination != results[j].Destination {
 			return results[i].Destination < results[j].Destination
 		}
-		return results[i].Protocol < results[j].Protocol
+		if results[i].Protocol != results[j].Protocol {
+			return results[i].Protocol < results[j].Protocol
+		}
+		return results[i].ObservedAt.Before(results[j].ObservedAt)
 	})
 
 	return results, nil

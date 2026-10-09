@@ -44,3 +44,10 @@ func ValidateObservationWindow(start, end time.Time) error {
 	}
 	return nil
 }
+
+// ImportObservationStore adds replay-safe immutable capture imports. Identical
+// normalized batches are stored once, retaining duplicate records within a batch.
+// Distinct or overlapping captures remain separate imports.
+type ImportObservationStore interface {
+	SaveImportedObservations(context.Context, []Observation) error
+}

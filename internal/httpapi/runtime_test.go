@@ -25,7 +25,7 @@ func TestRuntimeReportsEffectiveConfigWithoutDatabasePath(t *testing.T) {
 			if err := json.Unmarshal(w.Body.Bytes(), &report); err != nil {
 				t.Fatal(err)
 			}
-			if w.Code != 200 || report["observationStorage"] != mode || report["findingStorage"] != "memory" || report["requestTimeout"] != "5s" || report["analysisInterval"] != "30s" || report["scheduledAnalysis"] != true || report["collector"] != "fixture" || strings.Contains(w.Body.String(), "private") {
+			if w.Code != 200 || report["observationStorage"] != mode || report["findingStorage"] != mode || report["requestTimeout"] != "5s" || report["analysisInterval"] != "30s" || report["scheduledAnalysis"] != true || report["collector"] != "fixture" || strings.Contains(w.Body.String(), "private") {
 				t.Fatalf("response %d %s", w.Code, w.Body.String())
 			}
 			w = httptest.NewRecorder()

@@ -39,7 +39,14 @@ func (s *Service) Ingest(ctx context.Context) ([]core.Observation, error) {
 	if err := collect.ValidateObservations(observations); err != nil {
 		return nil, err
 	}
-	if err := s.store.SaveObservations(ctx, observations); err != nil {
+	save := s.store.SaveObservations
+	switch s.collector.(type) {
+	case *collect.PacketCollector, *collect.FlowLogCollector:
+		if imports, ok := s.store.(core.ImportObservationStore); ok {
+			save = imports.SaveImportedObservations
+		}
+	}
+	if err := save(ctx, observations); err != nil {
 		return nil, err
 	}
 	return append([]core.Observation(nil), observations...), nil

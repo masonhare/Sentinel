@@ -76,8 +76,8 @@ export default function ServiceSettings({
             <dd>{runtime?.findingStorage || "—"}</dd>
           </dl>
           <p>
-            SQLite observations and baselines survive restart. In-memory
-            findings and reviews do not.
+            SQLite data, including findings and reviews, survives restart when
+            the same database is used. Data stored in memory does not.
           </p>
         </Panel>
         <Panel title="Changing configuration">
@@ -92,8 +92,8 @@ export default function ServiceSettings({
             }
           </pre>
           <small>
-            PCAP and flow-log parsing adapters exist as Go packages, but the
-            command does not yet wire them to an interface or router input.
+            The service supports configured PCAP and flow-log files. Reading
+            a file does not start live capture from a network interface.
             Notifications, AI, accounts, and configurable retention have no
             implemented backend services.
           </small>

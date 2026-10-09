@@ -48,6 +48,9 @@ func OpenSQLiteObservationStore(ctx context.Context, path string) (*SQLiteObserv
 		_, err = db.ExecContext(ctx, `CREATE INDEX IF NOT EXISTS observations_device_time_idx
 			ON observations(device_id, observed_at_unix_nano)`)
 	}
+	if err == nil {
+		_, err = db.ExecContext(ctx, `CREATE TABLE IF NOT EXISTS imported_batches (fingerprint TEXT PRIMARY KEY)`)
+	}
 	if err != nil {
 		_ = db.Close()
 		return nil, fmt.Errorf("initialize observation database: %w", err)
@@ -65,6 +68,15 @@ func (s *SQLiteObservationStore) Close() error {
 
 // SaveObservations validates and writes a batch in a single transaction.
 func (s *SQLiteObservationStore) SaveObservations(ctx context.Context, observations []core.Observation) error {
+	return s.saveBatch(ctx, observations, "")
+}
+
+// SaveImportedObservations atomically skips an identical previously imported batch.
+func (s *SQLiteObservationStore) SaveImportedObservations(ctx context.Context, observations []core.Observation) error {
+	return s.saveBatch(ctx, observations, importFingerprint(observations))
+}
+
+func (s *SQLiteObservationStore) saveBatch(ctx context.Context, observations []core.Observation, fingerprint string) error {
 	if err := ctx.Err(); err != nil {
 		return err
 	}
@@ -82,6 +94,19 @@ func (s *SQLiteObservationStore) SaveObservations(ctx context.Context, observati
 	}
 	defer func() { _ = tx.Rollback() }()
 
+	if fingerprint != "" {
+		result, err := tx.ExecContext(ctx, `INSERT OR IGNORE INTO imported_batches (fingerprint) VALUES (?)`, fingerprint)
+		if err != nil {
+			return err
+		}
+		added, err := result.RowsAffected()
+		if err != nil {
+			return err
+		}
+		if added == 0 {
+			return nil
+		}
+	}
 	stmt, err := tx.PrepareContext(ctx, `INSERT INTO observations (
 		device_id, destination, protocol, bytes, connections, observed_at_unix_nano
 	) VALUES (?, ?, ?, ?, ?, ?)`)
