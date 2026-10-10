@@ -34,10 +34,7 @@ final API behavior from the backend tasks.
 
 | ID | Priority | Task | Outcome |
 | --- | --- | --- | --- |
-| W4-04 | High | Add baseline training from stored observations | Operators can build or refresh baseline snapshots from a selected historical observation window instead of relying only on bundled evaluation fixtures. |
-| W4-05 | Medium | Document local network collection workflow | The repo explains how to capture traffic safely on a local network, convert/export supported formats, import observations, train baselines, and validate dashboard output. |
 | W4-06 | Medium | Improve frontend operational states | The dashboard distinguishes unconfigured collection, empty captures, stale data, import-only mode, scheduler errors, and persistent storage status. |
-| W4-07 | Low | Harden release checks and smoke tests | Local and CI checks cover backend, frontend, import workflows, persistence reopen behavior, and a minimal API smoke path. |
 
 ## Ready
 
@@ -51,6 +48,10 @@ None
 
 | ID | Priority | Task | Outcome |
 | --- | --- | --- | --- |
+| W4-14 | High | Patch vulnerable source-map-js dependency | Updated source-map-js from 1.2.1 to patched 1.2.2 in the frontend lockfile. Clean npm install, audit (zero reported vulnerabilities), lint, and build pass locally. |
+| W4-07 | Low | Harden release checks and smoke tests | Added scoped backend CI and Node 24 frontend lint/build job, fail-fast local release script, and SQLite restart API smoke test. Full checks cover imports, training, durable reviews, and fixture evaluation. Local checks pass; GitHub execution awaits push. |
+| W4-05 | Medium | Document local network collection workflow | Documented Windows interface discovery and timed captures, classic PCAP conversion, SQLite import, baseline training, later-capture analysis, flow formats, API/UI verification, visibility limits, and troubleshooting. Commands checked against implementation and official Wireshark documentation. |
+| W4-04 | High | Add baseline training from stored observations | Implemented train-baseline CLI and reusable memory/SQLite trainer with explicit training windows, per-device/all-device selection, atomic snapshot replacement, JSON trained/skipped/error reports, cancellation, and regression tests. |
 | W4-09 | High | Prevent unchanged capture replay from inflating traffic | Atomically recognize previously imported batches in memory and SQLite, including CLI imports and restarts. |
 | W4-10 | High | Analyze captures across measurement windows | Partition automatic detection into appropriate device measurement windows. |
 | W4-11 | High | Preserve capture observation timestamps | Do not collapse traffic at different times into the final timestamp. |
@@ -147,6 +148,8 @@ Files added/updated:
 
 ### W4-04 task details
 
+Status: Done (implemented and verified locally).
+
 Description: Build baseline snapshots from stored observations over an operator-selected training window.
 
 Acceptance criteria:
@@ -159,15 +162,22 @@ Acceptance criteria:
 - Tests cover normal training, empty windows, partial invalid data, per-device selection, SQLite persistence, and cancellation.
 - Documentation explains that training data should represent normal behavior.
 
-Files expected:
+Files added/updated:
 
-- `internal/app` training method or new internal package
-- `cmd/train-baseline/main.go` or HTTP handler
-- `internal/httpapi` tests if exposed over API
+- `internal/baseline/training.go`
+- `internal/baseline/training_test.go`
+- `cmd/train-baseline/main.go`
+- `cmd/train-baseline/main_test.go`
 - `README.md`
 - `docs/kanban/week-4.md`
 
+Implementation notes: CLI uses an existing SQLite database; the reusable trainer supports memory stores in the same process. Default measurement interval is one hour, with explicit start/end aligned to complete UTC intervals. Invalid data preserves that device's previous baseline while valid devices can train. Cancellation may leave already-completed per-device saves. Empty intervals are not assumed idle. JSON reports include the requested source window; fixture startup can reseed sample-device baselines, so use file/no-collector mode with trained data. No HTTP mutation or new UI is introduced.
+
+Validation: `go test -count=1 ./internal/... ./cmd/...` and `go build ./cmd/...`.
+
 ### W4-05 task details
+
+Status: Done (documentation and command checks completed locally).
 
 Description: Document the end-to-end local network validation workflow and its operational limits.
 
@@ -180,11 +190,13 @@ Acceptance criteria:
 - Troubleshooting covers empty captures, PCAPNG/classic PCAP mismatch, permissions, missing Npcap/Wireshark tooling, stale baselines, and scheduler intervals.
 - Commands are copyable PowerShell examples.
 
-Files expected:
+Files added/updated:
 
 - `docs/local-network-collection.md`
 - `README.md`
 - `docs/kanban/week-4.md`
+
+Verification: PowerShell examples parse successfully; CLI help matches the documented flags; relative documentation links resolve. Capture options checked against official Wireshark dumpcap/editcap documentation. No live capture was started, and no existing database was changed. Live capture requires the operator's installed driver, selected interface, and permitted network.
 
 ### W4-06 task details
 
@@ -208,6 +220,8 @@ Files expected:
 
 ### W4-07 task details
 
+Status: Done locally; updated GitHub Actions execution requires a push.
+
 Description: Tighten local and CI health checks around the Week 4 operational workflows.
 
 Acceptance criteria:
@@ -219,12 +233,17 @@ Acceptance criteria:
 - Evaluation metrics remain available and passing after Week 4 storage changes.
 - Documentation lists the exact commands expected before merging.
 
-Files expected:
+Files added/updated:
 
 - `.github/workflows/go.yml`
-- Possibly new frontend workflow or combined workflow
+- `scripts/check-release.ps1`
+- `internal/httpapi/release_smoke_test.go`
 - `README.md`
 - `docs/kanban/week-4.md`
+
+Validation: `powershell -NoProfile -File .\scripts\check-release.ps1` runs Go build/full tests, npm ci, lint, and build. `TestReleaseSmokeSQLiteRestart` verifies fixture ingestion and API review updates, then closes/reopens SQLite with no collector to prove observation, baseline, and finding persistence; it also checks API health, device totals, storage reporting, and isolated evaluation scoring. Existing CLI tests cover PCAP import/replay and baseline training. No live capture or existing database is used. GitHub-hosted workflow success is not claimed until the changes are pushed and both jobs run.
+
+Local validation note: the source-map-js advisory found during W4-07 was subsequently resolved in W4-14. The existing large-bundle build warning remains non-fatal. Build/test success is not a general security certification.
 
 ### W4-13 task details
 
@@ -307,6 +326,35 @@ Acceptance criteria (completed):
 - Runtime tests cover both storage modes; frontend lint and build pass.
 
 Files: `internal/httpapi/runtime.go`, `internal/httpapi/runtime_test.go`, `frontend/src/App.tsx`, `frontend/src/pages.tsx`, `frontend/src/ServiceSettings.tsx`.
+
+### W4-14 task details
+
+Status: Done (verified locally).
+
+Description: Patch the transitive frontend source-map-js dependency affected by [GHSA-68fv-2mgg-jv7q](https://github.com/advisories/GHSA-68fv-2mgg-jv7q), which permits denial of service when processing malicious indexed source maps.
+
+Acceptance criteria (completed):
+
+- Upgrade the locked source-map-js version from 1.2.1 to patched 1.2.2 through the existing Vite -> PostCSS dependency chain.
+- Keep direct dependencies and unrelated locked package versions unchanged; no forced upgrade or override is needed.
+- A clean `npm ci` installs the patched version, confirmed by `npm ls source-map-js`.
+- `npm audit` reports zero known vulnerabilities at verification time.
+- Frontend lint and production build pass. The pre-existing bundle-size warning is unrelated to this advisory.
+
+Files updated:
+
+- `frontend/package-lock.json`
+- `docs/kanban/week-4.md`
+
+Verification from repository root:
+
+```powershell
+npm --prefix frontend ci
+npm --prefix frontend ls source-map-js
+npm --prefix frontend audit
+npm --prefix frontend run lint
+npm --prefix frontend run build
+```
 
 ### Local verification for W4-09 through W4-13
 
