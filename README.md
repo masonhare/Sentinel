@@ -229,31 +229,61 @@ baselines, or findings. Scoring mismatches remain visible in an HTTP 200 report;
 execution failures return 500, and cancellation returns 503. These metrics measure
 controlled fixtures, not live network accuracy or event-to-alert delay.
 
-## Automated Checks
+## Automated Checks (W4-07)
 
-API integration tests run a real HTTP test server with fixture-generated findings,
-using both memory and SQLite observation/baseline storage. They check health,
-finding queries, baseline inspection, review updates, JSON contracts, and deadline
-cancellation. Finding/review storage remains in memory in both configurations.
+From the repository root on Windows, run all release checks with:
 
 ```powershell
-go test ./internal/httpapi -run TestAPIIntegration -v
+powershell -NoProfile -File .\scripts\check-release.ps1
 ```
 
-Observation/device endpoint coverage will be added when those APIs are implemented.
+The script stops at the first failed command and restores the original working
+folder. It builds the Go commands, runs backend tests with caching disabled,
+installs frontend dependencies from the lockfile (`npm ci`), then runs frontend
+lint and production build. Stop the frontend development server first if Windows
+locks its dependencies. Tests use temporary databases and local HTTP test servers;
+they do not capture network traffic or change `sentinel.db`.
 
-The GitHub Actions workflow in `.github/workflows/go.yml` runs `go build ./...`
-and `go test ./...` on pushes and pull requests. It uses the Go version declared
-in `go.mod` and read-only repository permissions. A build or test failure fails
-the check. View results in the repository's Actions tab or the pull request checks.
-
-The workflow runs on GitHub after it is committed and pushed; creating the file
-locally does not start a GitHub run. To run the same checks locally:
+Equivalent commands, also usable individually before merging:
 
 ```powershell
-go build ./...
-go test ./...
+go build ./cmd/...
+go test -count=1 -timeout 5m ./internal/... ./cmd/...
+npm --prefix frontend ci
+npm --prefix frontend run lint
+npm --prefix frontend run build
 ```
+
+Go package patterns deliberately target `internal` and `cmd` so they never traverse
+`frontend/node_modules`. The full suite includes PCAP CLI import/replay, baseline
+training, SQLite observation/baseline/finding reopen tests, review preservation,
+HTTP API contracts, and controlled fixture evaluation scoring.
+
+Run just the release API smoke test:
+
+```powershell
+go test -count=1 -v ./internal/httpapi -run '^TestReleaseSmokeSQLiteRestart$'
+```
+
+It ingests the volume-spike fixture into a temporary SQLite database, verifies
+observations and the baseline through HTTP, saves an explained review through the
+API, closes the application and server, and starts a fresh application with no
+collector. It then checks readiness, unchanged observations/baseline/review,
+device totals, SQLite runtime reporting, and evaluation scoring. Evaluation must
+not alter the stored review. Ephemeral HTTP ports avoid needing your normal
+8080 service. This is API integration coverage, not browser visual testing.
+
+[Release checks](.github/workflows/go.yml) run on pushes and pull requests with
+read-only repository permissions. The backend job uses the Go version in `go.mod`;
+the frontend job uses Node 24 and `frontend/package-lock.json`. Both jobs have a
+10-minute limit. Any failed build, test, install, or lint command fails its job.
+The frontend job checks lint/build; this repository does not yet have a separate
+frontend browser-test suite.
+
+Local success does not confirm a GitHub Actions run. After pushing, check both
+**Backend build and test** and **Frontend lint and build** in the pull request or
+Actions tab. Whether a failed check blocks merging depends on repository branch
+protection settings; this task does not change those settings or deploy the app.
 
 ## Configuration
 
@@ -272,8 +302,8 @@ go test ./...
 | `SENTINEL_FLOW_PATH` | `""` | Router flow log file path when `SENTINEL_COLLECTOR_SOURCE=flow`. |
 | `SENTINEL_FLOW_FORMAT` | `auto` | Flow log parsing format when using flow collector: `auto`, `json`, `csv`, or `netflow5`. |
 
-When a database path is configured, both SQLite stores must initialize successfully.
-If either fails, startup reports the database initialization error and exits without
+When a database path is configured, all three SQLite stores (observations, baselines,
+and findings) must initialize successfully. If any fails, startup reports the database initialization error and exits without
 falling back to memory. The parent directory must already exist. Without a database
 path, the application uses in-memory stores.
 
@@ -294,4 +324,71 @@ and full fixture evaluation reports. `GET /api/overview` supplies actual 24-hour
 traffic aggregates and baseline coverage; `GET /api/runtime` supplies read-only
 effective collection, scheduling, HTTP and storage configuration. Configuration
 changes still use environment variables and a service restart. Findings and
-review updates remain in memory. No browser control starts physical live capture.
+review updates persist when SQLite is configured; memory-mode data does not survive
+restart. No browser control starts physical live capture.
+
+
+## Local network collection workflow (W4-05)
+
+Follow the [Windows capture-to-dashboard guide](docs/local-network-collection.md)
+for interface discovery, a short Wireshark/Npcap capture, PCAPNG conversion,
+SQLite import, normal-baseline training, later-capture analysis, and API/UI checks.
+It also covers supported flow logs, network visibility limits, and troubleshooting.
+Sentinel currently reads completed files; enabling scheduled analysis does not
+start physical network capture. Keep raw captures and test databases outside Git.
+
+## Train baselines from stored observations (W4-04)
+
+Use a historical period that you have checked represents **normal behavior**.
+Training replaces the current baseline for each successfully trained device; it
+must not use a known attack or `volume-spike` fixture as normal training data.
+It does not change observations, findings, or review statuses.
+
+The command reads an existing SQLite database. Supply your actual UTC capture
+period (the dates below are examples), with an inclusive start and exclusive end:
+
+```powershell
+go run ./cmd/train-baseline -db .\sentinel.db -start "2026-10-01T09:00:00Z" -end "2026-10-01T12:00:00Z"
+```
+
+To train or refresh only one device:
+
+```powershell
+go run ./cmd/train-baseline -db .\sentinel.db -device "laptop-a" -start "2026-10-01T09:00:00Z" -end "2026-10-01T12:00:00Z"
+```
+
+`-db` defaults to `SENTINEL_DATABASE_PATH`. Both timestamps are required RFC3339
+values with a timezone. `-measurement-window` defaults to `1h`; start and end must
+align to complete UTC intervals of that duration. For example, `-measurement-window
+30m` permits half-hour boundaries. This matches automatic detection's interval
+alignment and avoids treating partial intervals as full normal samples.
+
+Within each device, the trainer sums traffic per observed interval, then learns
+minimum/maximum volume and connection counts, destinations, and UTC activity
+hours using the existing baseline builder. Missing intervals are unknown, not
+zero-traffic samples. The snapshot's learned period covers its first through last
+observed interval; the JSON report separately records the entire requested period.
+A single observed interval can train a baseline but provides little evidence of
+normal variation.
+
+The JSON report contains `trained`, `skipped`, `errors`, `start`, `end`, and
+`measurementWindow`. Devices with no observations in the selected period are
+skipped. Invalid data rejects that device completely, preserving its prior
+baseline; valid devices can still train. Errors produce a nonzero exit status.
+Saves are atomic per device, not across all devices. Cancellation stops further
+work without undoing baselines already saved.
+
+The reusable `baseline.Train` function also supports in-memory stores inside the
+same Go process. This separate CLI cannot read another process's memory and
+therefore requires SQLite. Stop scheduled collection while selecting a stable
+training dataset. Start the service with the same database to view the resulting
+baseline through the existing device-baseline UI or `GET /api/baselines/{deviceID}`.
+Use file collection or no collector: fixture mode deliberately seeds example
+baselines on startup and can overwrite training for the example device IDs.
+This task adds a command, not a new browser training button.
+
+Run the training tests (temporary databases only):
+
+```powershell
+go test -count=1 -v ./internal/baseline ./cmd/train-baseline
+```
