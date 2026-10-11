@@ -46,8 +46,8 @@ None
 
 ## Done
 
-| ID | Priority | Task | Outcome |
-| --- | --- | --- | --- |
+| ID    | Priority | Task | Outcome |
+|-------| --- | --- | --- |
 | W4-14 | High | Patch vulnerable source-map-js dependency | Updated source-map-js from 1.2.1 to patched 1.2.2 in the frontend lockfile. Clean npm install, audit (zero reported vulnerabilities), lint, and build pass locally. |
 | W4-07 | Low | Harden release checks and smoke tests | Added scoped backend CI and Node 24 frontend lint/build job, fail-fast local release script, and SQLite restart API smoke test. Full checks cover imports, training, durable reviews, and fixture evaluation. Local checks pass; GitHub execution awaits push. |
 | W4-05 | Medium | Document local network collection workflow | Documented Windows interface discovery and timed captures, classic PCAP conversion, SQLite import, baseline training, later-capture analysis, flow formats, API/UI verification, visibility limits, and troubleshooting. Commands checked against implementation and official Wireshark documentation. |
@@ -60,6 +60,7 @@ None
 | W4-01 | Highest | Add local PCAP import command | A developer can import a classic `.pcap` capture into Sentinel storage using `collect.NewPacketCollectorFromReader`, supporting SQLite persistence (`-db` / `SENTINEL_DATABASE_PATH`) or in-memory preview with durability warning, custom subnet CIDRs and IP/MAC device mappings, actionable error reporting for corrupt/PCAPNG formats, and graceful empty capture handling. |
 | W4-02 | High | Wire configurable collection sources | `cmd/sentinel` can run scheduled analysis from configured fixture, PCAP, or flow-log sources without code changes, while preserving metadata-only collection behavior. |
 | W4-03 | High | Persist behavioral findings and review status | Behavioral changes and triage review statuses are durably stored in SQLite when `SENTINEL_DATABASE_PATH` is configured, while preserving in-memory store functionality, strict context cancellation, idempotent duplicate detection by stable key, and identical HTTP API behavior. |
+| W4-08 | High | Draft Week 5 Implementation Plan | `docs/kanban/week-5.md` defines the next operational push: multi-day baseline evaluation and comparative experiment (raw vs. behavioral), analyst investigation notes and review annotations, operational alert/webhook dispatching, optional AI/LLM natural language explanations, continuous streaming collection, behavioral audit reporting, and dashboard triage explainability. |
 
 ### W4-01 task details
 
@@ -244,6 +245,25 @@ Files added/updated:
 Validation: `powershell -NoProfile -File .\scripts\check-release.ps1` runs Go build/full tests, npm ci, lint, and build. `TestReleaseSmokeSQLiteRestart` verifies fixture ingestion and API review updates, then closes/reopens SQLite with no collector to prove observation, baseline, and finding persistence; it also checks API health, device totals, storage reporting, and isolated evaluation scoring. Existing CLI tests cover PCAP import/replay and baseline training. No live capture or existing database is used. GitHub-hosted workflow success is not claimed until the changes are pushed and both jobs run.
 
 Local validation note: the source-map-js advisory found during W4-07 was subsequently resolved in W4-14. The existing large-bundle build warning remains non-fatal. Build/test success is not a general security certification.
+
+### W4-08 task details
+
+Status: Done (plan drafted and documented).
+
+Description: Draft the Week 5 implementation plan to advance Project Sentinel from local capture validation and durable storage toward operational alert dispatching, multi-day baseline evaluation experiments, analyst review notes, optional AI-assisted explanation of detected deviations, continuous collection, and audit reporting.
+
+Acceptance criteria:
+
+- Week 5 has a dedicated Kanban document at `docs/kanban/week-5.md`.
+- The plan defines a clear Week 5 objective and prioritization rationale rooted in `Sentinel.pdf` requirements and completed Week 4 deliverables.
+- Tasks cover the core next milestones: multi-day baseline evaluation and comparative experiment (raw vs. behavioral), analyst investigation notes and triage annotations, operational alert dispatcher (webhooks/logging), optional AI/LLM natural language explanation engine, continuous streaming collection pipeline, behavioral audit report generation, and frontend explainability UI.
+- Each task includes a concrete outcome, acceptance criteria, and expected files.
+- Dependencies, sequencing constraints, and validation commands are explicitly documented.
+
+Files added/updated:
+
+- `docs/kanban/week-4.md`
+- `docs/kanban/week-5.md` (new)
 
 ### W4-13 task details
 
