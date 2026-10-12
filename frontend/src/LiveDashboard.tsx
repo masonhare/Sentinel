@@ -110,6 +110,21 @@ export default function LiveDashboard({
   const recent = changes.filter((c) =>
     `${c.deviceId} ${c.summary}`.toLowerCase().includes(search.toLowerCase()),
   );
+  const noActivity =
+    report !== undefined &&
+    report.totalBytes === 0 &&
+    report.totalConnections === 0;
+
+  let emptyReason: string;
+  if (runtime?.collector === "none") {
+    emptyReason =
+      "No data source is configured. Start Sentinel with a fixture, PCAP file, or flow log.";
+  } else if (devices.length > 0 && anchor === "now") {
+    emptyReason =
+      "No activity in the last 24 hours. Stored data is older than this window.";
+  } else {
+    emptyReason = "Collection is configured, but nothing has been recorded yet.";
+  }
   return (
     <>
       <div className="toolbar">
@@ -195,7 +210,7 @@ export default function LiveDashboard({
         </section>
         <div className="stack">
           <Panel title="Network Activity (24h)">
-            {report ? (
+            {report && !noActivity ? (
               <>
                 <Chart
                   data={report.activity.map((b) => ({
@@ -221,7 +236,9 @@ export default function LiveDashboard({
               <Empty>
                 {result.error
                   ? "Activity unavailable."
-                  : "Loading recorded activity…"}
+                  : noActivity
+                    ? emptyReason
+                    : "Loading recorded activity…"}
               </Empty>
             )}
           </Panel>
