@@ -5,15 +5,17 @@ import type {
   ApiOverview,
   EvaluationReport,
   HealthResponse,
+  RuntimeConfig,
 } from "./api/types";
 import { getOverview } from "./api/client";
 import { AnimatedMetric, Badge, Chart, DeviceStatusWheel, Empty, Panel } from "./ui";
-import { bytes, date } from "./format";
+import { collectorLabel,bytes, date } from "./format";
 
 export default function LiveDashboard({
   devices,
   changes,
   health,
+  runtime,
   evaluation,
   refresh,
   search,
@@ -24,6 +26,7 @@ export default function LiveDashboard({
   devices: ApiDevice[];
   changes: ApiChange[];
   health?: HealthResponse;
+  runtime?: RuntimeConfig;
   evaluation?: EvaluationReport;
   refresh: number;
   search: string;
@@ -126,6 +129,11 @@ export default function LiveDashboard({
             </option>
           </select>
         </label>
+          {runtime && (
+            <Badge tone={runtime.collector === "fixture" ? "yellow" : "teal"}>
+              Data source: {collectorLabel(runtime.collector)}
+            </Badge>
+          )}
         <button onClick={onSettings}>Service details</button>
       </div>
       {result.error && (

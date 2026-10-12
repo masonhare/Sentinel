@@ -320,6 +320,7 @@ export default function App() {
               devices={devices}
               changes={changes}
               health={health}
+              runtime={runtime}
               evaluation={evaluation}
               refresh={refresh}
               search={search}
