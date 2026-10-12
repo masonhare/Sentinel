@@ -253,25 +253,33 @@ export default function LiveDashboard({
             )}
           </Panel>
           <Panel title="Device Status">
-            <div className="donut-wrap">
-              <div><strong className="mono">{devices.length}</strong><small>TOTAL</small></div>
-              <DeviceStatusWheel online={online} anomalous={flagged} offline={offline} />
-            </div>
-            <div className="legend-row">
-              <span className="dot green" />
-              Online
-              <strong className="push">{online}</strong>
-            </div>
-            <div className="legend-row">
-              <span className="dot orange" />
-              Anomalous<strong className="push">{flagged}</strong>
-            </div>
-            <div className="legend-row"><span className="dot muted" />Offline / unknown<strong className="push">{offline}</strong></div>
-            <small>
-              Anomalous means an open detected/reviewing finding. Other devices
-              use the backend status, which is currently a placeholder—not a
-              reachability test. Each device appears in one segment.
-            </small>
+            {apiError ? (
+              <Empty>Device status unavailable. The backend could not be reached.</Empty>
+            ) : !devices.length ? (
+              <Empty>No devices have been recorded yet.</Empty>
+            ) : (
+              <>
+                <div className="donut-wrap">
+                  <div><strong className="mono">{devices.length}</strong><small>TOTAL</small></div>
+                  <DeviceStatusWheel online={online} anomalous={flagged} offline={offline} />
+                </div>
+                <div className="legend-row">
+                  <span className="dot green" />
+                  Online
+                  <strong className="push">{online}</strong>
+                </div>
+                <div className="legend-row">
+                  <span className="dot orange" />
+                  Anomalous<strong className="push">{flagged}</strong>
+                </div>
+                <div className="legend-row"><span className="dot muted" />Offline / unknown<strong className="push">{offline}</strong></div>
+                <small>
+                  Anomalous means an open detected/reviewing finding. Other devices
+                  use the backend status, which is currently a placeholder—not a
+                  reachability test. Each device appears in one segment.
+                </small>
+              </>
+            )}
           </Panel>
           <Panel title="Service Readiness">
             <Badge tone={health?.ready ? "green" : "orange"}>
