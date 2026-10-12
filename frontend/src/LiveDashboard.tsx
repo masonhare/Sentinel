@@ -16,6 +16,7 @@ export default function LiveDashboard({
   changes,
   health,
   runtime,
+  apiError,
   evaluation,
   refresh,
   search,
@@ -27,6 +28,7 @@ export default function LiveDashboard({
   changes: ApiChange[];
   health?: HealthResponse;
   runtime?: RuntimeConfig;
+  apiError: string; 
   evaluation?: EvaluationReport;
   refresh: number;
   search: string;
@@ -205,7 +207,15 @@ export default function LiveDashboard({
                 <p>Status: {c.status}</p>
               </button>
             ))}
-            {!recent.length && <Empty>No findings match your search.</Empty>}
+            {!recent.length && (
+              <Empty>
+                {apiError
+                  ? "Findings unavailable. The backend could not be reached."
+                  : search
+                    ? "No findings match your search."
+                    : "No findings have been detected yet."}
+              </Empty>
+            )}
           </div>
         </section>
         <div className="stack">
