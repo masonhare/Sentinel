@@ -1,6 +1,6 @@
 import type { HealthResponse, RuntimeConfig } from "./api/types";
 import { Badge, Empty, Panel } from "./ui";
-import { date } from "./format";
+import { collectorLabel, date, storageLabel } from "./format";
 
 export default function ServiceSettings({
   runtime,
@@ -49,13 +49,15 @@ export default function ServiceSettings({
           {runtime ? (
             <dl className="runtime-fields">
               <dt>Configured collector</dt>
-              <dd>{runtime.collector}</dd>
+              <dd>{collectorLabel(runtime.collector)}</dd>
               <dt>Fixture scenario</dt>
               <dd>{runtime.fixtureScenario || "None"}</dd>
               <dt>Scheduled analysis</dt>
-              <dd>{runtime.scheduledAnalysis ? "Enabled" : "Disabled"}</dd>
-              <dt>Analysis interval</dt>
-              <dd>{runtime.analysisInterval}</dd>
+              <dd>
+                {runtime.scheduledAnalysis
+                  ? `Every ${runtime.analysisInterval}`
+                  : "Off (not scheduled)"}
+              </dd>
             </dl>
           ) : (
             <Empty>Configuration unavailable.</Empty>
@@ -69,11 +71,11 @@ export default function ServiceSettings({
         <Panel title="Storage">
           <dl className="runtime-fields">
             <dt>Observations</dt>
-            <dd>{runtime?.observationStorage || "—"}</dd>
+            <dd>{runtime ? storageLabel(runtime.observationStorage) : "—"}</dd>
             <dt>Baselines</dt>
-            <dd>{runtime?.baselineStorage || "—"}</dd>
+            <dd>{runtime ? storageLabel(runtime.baselineStorage) : "—"}</dd>
             <dt>Findings & reviews</dt>
-            <dd>{runtime?.findingStorage || "—"}</dd>
+            <dd>{runtime ? storageLabel(runtime.findingStorage) : "—"}</dd>
           </dl>
           <p>
             SQLite data, including findings and reviews, survives restart when
