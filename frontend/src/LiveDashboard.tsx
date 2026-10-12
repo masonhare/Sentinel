@@ -5,15 +5,18 @@ import type {
   ApiOverview,
   EvaluationReport,
   HealthResponse,
+  RuntimeConfig,
 } from "./api/types";
 import { getOverview } from "./api/client";
 import { AnimatedMetric, Badge, Chart, DeviceStatusWheel, Empty, Panel } from "./ui";
-import { bytes, date } from "./format";
+import { collectorLabel,bytes, date } from "./format";
 
 export default function LiveDashboard({
   devices,
   changes,
   health,
+  runtime,
+  apiError,
   evaluation,
   refresh,
   search,
@@ -24,6 +27,8 @@ export default function LiveDashboard({
   devices: ApiDevice[];
   changes: ApiChange[];
   health?: HealthResponse;
+  runtime?: RuntimeConfig;
+  apiError: string; 
   evaluation?: EvaluationReport;
   refresh: number;
   search: string;
@@ -107,6 +112,21 @@ export default function LiveDashboard({
   const recent = changes.filter((c) =>
     `${c.deviceId} ${c.summary}`.toLowerCase().includes(search.toLowerCase()),
   );
+  const noActivity =
+    report !== undefined &&
+    report.totalBytes === 0 &&
+    report.totalConnections === 0;
+
+  let emptyReason: string;
+  if (runtime?.collector === "none") {
+    emptyReason =
+      "No data source is configured. Start Sentinel with a fixture, PCAP file, or flow log.";
+  } else if (devices.length > 0 && anchor === "now") {
+    emptyReason =
+      "No activity in the last 24 hours. Stored data is older than this window.";
+  } else {
+    emptyReason = "Collection is configured, but nothing has been recorded yet.";
+  }
   return (
     <>
       <div className="toolbar">
@@ -126,6 +146,11 @@ export default function LiveDashboard({
             </option>
           </select>
         </label>
+          {runtime && (
+            <Badge tone={runtime.collector === "fixture" ? "yellow" : "teal"}>
+              Data source: {collectorLabel(runtime.collector)}
+            </Badge>
+          )}
         <button onClick={onSettings}>Service details</button>
       </div>
       {result.error && (
@@ -182,12 +207,20 @@ export default function LiveDashboard({
                 <p>Status: {c.status}</p>
               </button>
             ))}
-            {!recent.length && <Empty>No findings match your search.</Empty>}
+            {!recent.length && (
+              <Empty>
+                {apiError
+                  ? "Findings unavailable. The backend could not be reached."
+                  : search
+                    ? "No findings match your search."
+                    : "No findings have been detected yet."}
+              </Empty>
+            )}
           </div>
         </section>
         <div className="stack">
           <Panel title="Network Activity (24h)">
-            {report ? (
+            {report && !noActivity ? (
               <>
                 <Chart
                   data={report.activity.map((b) => ({
@@ -213,30 +246,40 @@ export default function LiveDashboard({
               <Empty>
                 {result.error
                   ? "Activity unavailable."
-                  : "Loading recorded activity…"}
+                  : noActivity
+                    ? emptyReason
+                    : "Loading recorded activity…"}
               </Empty>
             )}
           </Panel>
           <Panel title="Device Status">
-            <div className="donut-wrap">
-              <div><strong className="mono">{devices.length}</strong><small>TOTAL</small></div>
-              <DeviceStatusWheel online={online} anomalous={flagged} offline={offline} />
-            </div>
-            <div className="legend-row">
-              <span className="dot green" />
-              Online
-              <strong className="push">{online}</strong>
-            </div>
-            <div className="legend-row">
-              <span className="dot orange" />
-              Anomalous<strong className="push">{flagged}</strong>
-            </div>
-            <div className="legend-row"><span className="dot muted" />Offline / unknown<strong className="push">{offline}</strong></div>
-            <small>
-              Anomalous means an open detected/reviewing finding. Other devices
-              use the backend status, which is currently a placeholder—not a
-              reachability test. Each device appears in one segment.
-            </small>
+            {apiError ? (
+              <Empty>Device status unavailable. The backend could not be reached.</Empty>
+            ) : !devices.length ? (
+              <Empty>No devices have been recorded yet.</Empty>
+            ) : (
+              <>
+                <div className="donut-wrap">
+                  <div><strong className="mono">{devices.length}</strong><small>TOTAL</small></div>
+                  <DeviceStatusWheel online={online} anomalous={flagged} offline={offline} />
+                </div>
+                <div className="legend-row">
+                  <span className="dot green" />
+                  Online
+                  <strong className="push">{online}</strong>
+                </div>
+                <div className="legend-row">
+                  <span className="dot orange" />
+                  Anomalous<strong className="push">{flagged}</strong>
+                </div>
+                <div className="legend-row"><span className="dot muted" />Offline / unknown<strong className="push">{offline}</strong></div>
+                <small>
+                  Anomalous means an open detected/reviewing finding. Other devices
+                  use the backend status, which is currently a placeholder—not a
+                  reachability test. Each device appears in one segment.
+                </small>
+              </>
+            )}
           </Panel>
           <Panel title="Service Readiness">
             <Badge tone={health?.ready ? "green" : "orange"}>

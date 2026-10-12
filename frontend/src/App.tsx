@@ -320,6 +320,8 @@ export default function App() {
               devices={devices}
               changes={changes}
               health={health}
+              runtime={runtime}
+              apiError={error}
               evaluation={evaluation}
               refresh={refresh}
               search={search}

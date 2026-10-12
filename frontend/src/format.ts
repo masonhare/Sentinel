@@ -1,3 +1,22 @@
+const collectorLabels: Record<string, string> = {
+  fixture: "Demo data (fixture)",
+  pcap: "PCAP file import",
+  flow: "Flow log import",
+  none: "Not configured",
+};
+
+export const collectorLabel = (value: string) =>
+  collectorLabels[value] ?? value;
+
+
+const storageLabels: Record<string, string> = {
+  memory: "In memory (lost on restart)",
+  sqlite: "SQLite (saved to disk)",
+};
+
+export const storageLabel = (value: string) =>
+  storageLabels[value] ?? value;
+
 export const bytes = (value: number) =>
   value >= 1e9
     ? `${(value / 1e9).toFixed(1)} GB`
@@ -20,3 +39,4 @@ export const ipAddress = (value: string) =>
   /^\d{1,3}(\.\d{1,3}){3}$/.test(value) || value.includes(":")
     ? value
     : "Not recorded";
+
