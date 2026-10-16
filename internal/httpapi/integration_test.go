@@ -91,7 +91,7 @@ func TestAPIIntegrationWorkflow(t *testing.T) {
 			if len(findings) != 1 {
 				t.Fatalf("expected fixture finding, got %d", len(findings))
 			}
-			original := contractObject(t, findings[0], "id", "deviceId", "summary", "evidence", "risk", "status", "createdAt", "updatedAt")
+			original := contractObject(t, findings[0], "id", "deviceId", "summary", "evidence", "risk", "status", "createdAt", "updatedAt", "notes", "reviewedBy", "notesUpdatedAt")
 			var id string
 			if err := json.Unmarshal(original["id"], &id); err != nil {
 				t.Fatal(err)
@@ -161,7 +161,7 @@ func TestAPIIntegrationWorkflow(t *testing.T) {
 			}
 			contractObject(t, baseline["normalConnections"], "min", "max")
 			for _, status := range []string{"reviewing", "explained", "reviewing", "dismissed"} {
-				updated := contractObject(t, request("PATCH", "/api/changes/"+id, `{"status":"`+status+`"}`, 200), "id", "deviceId", "summary", "evidence", "risk", "status", "createdAt", "updatedAt")
+				updated := contractObject(t, request("PATCH", "/api/changes/"+id, `{"status":"`+status+`"}`, 200), "id", "deviceId", "summary", "evidence", "risk", "status", "createdAt", "updatedAt", "notes", "reviewedBy", "notesUpdatedAt")
 				if string(updated["status"]) != `"`+status+`"` {
 					t.Fatal("wrong review state")
 				}
@@ -173,7 +173,7 @@ func TestAPIIntegrationWorkflow(t *testing.T) {
 						t.Fatalf("review modified %s", key)
 					}
 				}
-				got := contractObject(t, request("GET", "/api/changes/"+id, "", 200), "id", "deviceId", "summary", "evidence", "risk", "status", "createdAt", "updatedAt")
+				got := contractObject(t, request("GET", "/api/changes/"+id, "", 200), "id", "deviceId", "summary", "evidence", "risk", "status", "createdAt", "updatedAt", "notes", "reviewedBy", "notesUpdatedAt")
 				if !bytes.Equal(got["status"], updated["status"]) || !bytes.Equal(got["updatedAt"], updated["updatedAt"]) {
 					t.Fatal("read after write differs")
 				}
@@ -212,7 +212,7 @@ func TestAPIIntegrationWorkflow(t *testing.T) {
 				contractObject(t, request(tc.method, tc.path, tc.body, tc.status), "error")
 			}
 			// Failed update must preserve the last successful review.
-			got := contractObject(t, request("GET", "/api/changes/"+id, "", 200), "id", "deviceId", "summary", "evidence", "risk", "status", "createdAt", "updatedAt")
+			got := contractObject(t, request("GET", "/api/changes/"+id, "", 200), "id", "deviceId", "summary", "evidence", "risk", "status", "createdAt", "updatedAt", "notes", "reviewedBy", "notesUpdatedAt")
 			if !bytes.Equal(got["updatedAt"], original["updatedAt"]) {
 				t.Fatal("rejected update changed timestamp")
 			}

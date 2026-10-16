@@ -94,12 +94,12 @@ func TestChangesListFiltersAndDetail(t *testing.T) {
 			if err := json.Unmarshal(w.Body.Bytes(), &fields); err != nil {
 				t.Fatal(err)
 			}
-			for _, key := range []string{"id", "deviceId", "summary", "evidence", "risk", "status", "createdAt", "updatedAt"} {
+			for _, key := range []string{"id", "deviceId", "summary", "evidence", "risk", "status", "createdAt", "updatedAt", "notes", "reviewedBy", "notesUpdatedAt"} {
 				if fields[key] == nil {
 					t.Fatalf("missing %s", key)
 				}
 			}
-			if len(fields) != 8 {
+			if len(fields) != 11 {
 				t.Fatalf("unexpected fields: %v", fields)
 			}
 			var detail changeResponse

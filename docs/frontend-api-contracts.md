@@ -59,32 +59,61 @@ filters, repeated values, and invalid risk/status values return HTTP 400.
 Example: `/api/changes?deviceId=laptop-a&risk=medium&status=detected`.
 Unsupported methods return 405; unexpected lookup failures return 500 without
 exposing internal error details. Responses use JSON and `Cache-Control: no-store`.
-Finding storage is currently in memory.
+Findings and review annotations use SQLite when a database path is configured; otherwise they use memory.
 
-### Review status update (implemented W3-04)
+### Review status and investigation notes (W3-04 / W5-02)
 
 `PATCH /api/changes/{changeId}` with `Content-Type: application/json`:
 
 ```json
-{"status":"reviewing"}
+{"status":"explained","notes":"Confirmed scheduled backup with the device owner.","reviewedBy":"Mason"}
 ```
 
-Allowed targets: `reviewing`, `explained`, `dismissed`. An existing finding can
-move to any of these targets, including reopening an explained/dismissed finding
-as reviewing. `detected` is the initial detector state and cannot be set through
-this endpoint. No stricter transition graph was specified by the Week 3 task.
+Each field is optional, but at least one must be supplied. A notes-only or
+reviewer-only update preserves status. A status-only update preserves annotations.
+Omitted fields remain unchanged; `notes: ""` or `reviewedBy: ""` explicitly clears
+that field. Nulls, non-string values, unknown fields, and empty objects are rejected.
+Notes support up to 4000 Unicode characters; reviewer identifiers support 200.
+Text is preserved as submitted (including whitespace). Reviewer identity is
+operator-supplied attribution, not authenticated identity.
 
-HTTP 200 returns the complete updated change in the same format as GET. Only
-status and updatedAt change. The server sets updatedAt in UTC and keeps it
-increasing; identical-status retries leave the timestamp unchanged. CreatedAt,
-evidence, summary, risk, and identifiers are preserved. Updates are atomic and
-visible to subsequent list/detail requests. They are stored in memory and do not
-survive restarting the process, even when observation/baseline SQLite is enabled.
+Allowed status targets are `reviewing`, `explained`, and `dismissed`.
+`detected` remains creation-only. No stricter transition graph is imposed.
+The same PATCH route handles annotations; no separate notes subresource is needed.
 
-HTTP errors: 400 for malformed/extra JSON, unknown fields or invalid/missing
-status; 404 for a missing finding; 413 for bodies exceeding 4096 bytes; 415 for
-unsupported content type; 503 for cancellation; 500 for unexpected update errors.
-Requests accept exactly one JSON value and only the status field.
+HTTP 200 returns the complete updated finding. GET list/detail and PATCH responses
+include `notes` and `reviewedBy` (empty strings when unset), and `notesUpdatedAt`
+(a UTC timestamp, or null before any annotation change). The server assigns audit
+times. A changed note or reviewer advances both notesUpdatedAt and updatedAt;
+a status-only change advances updatedAt only. Identical-value retries are no-ops.
+
+Updates merge atomically, including concurrent notes and status requests. Edits to
+the same field use the last serialized write. Evidence, summary, risk, identifiers,
+and createdAt are preserved. Detection replays preserve annotations and existing
+review decisions. Built-in SQLite stores automatically add annotation columns to
+older databases and persist reviews across restarts. Memory stores do not persist.
+
+HTTP errors: 400 for invalid JSON/fields/status/annotation lengths; 404 for a missing
+finding; 413 for bodies exceeding 32768 bytes; 415 for unsupported content type;
+503 for cancellation; 500 for unexpected storage errors. Legacy injected reviewers
+that implement status updates only return 501 for annotation requests.
+
+To try the backend against an existing finding in PowerShell:
+
+```powershell
+$response = Invoke-WebRequest -UseBasicParsing 'http://localhost:8080/api/changes'
+$findings = ConvertFrom-Json -InputObject $response.Content
+$finding = $findings | Select-Object -First 1
+if ([string]::IsNullOrWhiteSpace($finding.id)) { throw "No finding was selected." }
+$changeId = [Uri]::EscapeDataString($finding.id)
+$body = @{ notes = "Confirmed expected traffic"; reviewedBy = "Mason"; status = "explained" } | ConvertTo-Json
+Invoke-RestMethod -Method Patch -Uri "http://localhost:8080/api/changes/$changeId" -ContentType 'application/json' -Body $body
+Invoke-RestMethod "http://localhost:8080/api/changes/$changeId"
+```
+
+Use a running service with at least one finding. Restart it with the same SQLite
+path and GET again to verify persistence. The browser notes editor is W5-07,
+not part of this backend task.
 
 ### Required Data
 
