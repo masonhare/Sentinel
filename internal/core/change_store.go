@@ -47,11 +47,47 @@ type ChangeReviewer interface {
 type ChangeStore interface {
 	ChangeReader
 	ChangeReviewer
+	ChangeAnnotator
 
 	// Save validates change with BehavioralChange.Validate, then saves or updates the record.
 	// Duplicate detected records refresh evidence and descriptive fields but atomically
-	// preserve an existing review status, CreatedAt, and UpdatedAt. Review transitions
-	// should use UpdateStatus. Other saves replace the record by ID.
+	// preserve annotations, and preserve audit times for reviewed or annotated findings.
+	// Review changes should use UpdateReview (or UpdateStatus). Existing annotations
+	// are never replaced by Save; clear them explicitly through UpdateReview.
 	// After success, changes to input slices must not change the stored data.
 	Save(ctx context.Context, change BehavioralChange) error
+}
+
+// ReviewUpdate preserves omitted fields; pointers to empty strings clear annotations.
+type ReviewUpdate struct {
+	Status     *ChangeStatus
+	Notes      *string
+	ReviewedBy *string
+}
+
+var ErrInvalidReviewUpdate = errors.New("invalid review update")
+
+func (u ReviewUpdate) Validate() error {
+	if u.Status == nil && u.Notes == nil && u.ReviewedBy == nil {
+		return ErrInvalidReviewUpdate
+	}
+	if u.Status != nil && *u.Status != StatusReviewing && *u.Status != StatusExplained && *u.Status != StatusDismissed {
+		return ErrInvalidReviewStatus
+	}
+	notes, reviewer := "", ""
+	if u.Notes != nil {
+		notes = *u.Notes
+	}
+	if u.ReviewedBy != nil {
+		reviewer = *u.ReviewedBy
+	}
+	if err := ValidateAnnotations(notes, reviewer); err != nil {
+		return errors.Join(ErrInvalidReviewUpdate, err)
+	}
+	return nil
+}
+
+// ChangeAnnotator atomically updates supplied review fields while preserving evidence.
+type ChangeAnnotator interface {
+	UpdateReview(context.Context, string, ReviewUpdate, time.Time) (BehavioralChange, error)
 }

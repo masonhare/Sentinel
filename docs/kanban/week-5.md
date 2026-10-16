@@ -49,7 +49,6 @@ notes UI) build upon core backend primitives (such as change store schema update
 
 | ID | Priority | Task | Outcome |
 | --- | --- | --- | --- |
-| W5-02 | High | Add analyst investigation notes and review annotations | Operators can attach, update, and persist investigation notes and resolution rationale to behavioral findings in SQLite and memory stores, accessible via HTTP API (`PATCH /api/changes/{id}` and notes subresources). |
 | W5-03 | High | Implement operational alerting and webhook notification dispatcher | Scheduled analysis cycles dispatch event-driven notifications (configurable HTTP webhooks, structured alert logging) when high-risk or critical deviations are detected, with rate-limiting and deduplication to prevent alert fatigue. |
 | W5-04 | Medium | Add optional AI natural language explanation service | An optional, pluggable LLM explanation component translates structured finding evidence into clear, user-friendly natural-language explanations (as specified in `Sentinel.pdf`), decoupled from core detection with local template fallbacks when no API key is provided. |
 | W5-05 | Medium | Implement continuous streaming collection pipeline | Collection adapters support continuous streaming input (such as FIFO named pipes, tailing captures, or live NetFlow UDP listener daemon) allowing continuous ingestion without manual capture stops. |
@@ -70,6 +69,7 @@ None
 | ID | Priority | Task | Outcome |
 | --- | --- | --- | --- |
 | W5-01 | Highest | Implement multi-day evaluation suite and comparative experiment | Delivered automated multi-day simulation suite, baseline drift tolerance, scaling benchmark across 1/7/14/30-day horizons, and comparative experiment contrasting raw monitoring against behavioral analysis with CLI (`cmd/evaluate-benchmark`) and JSON artifacts. |
+| W5-02 | High | Add analyst investigation notes and review annotations | Implemented atomic partial status/notes/reviewer updates, camelCase API fields, backward-compatible SQLite annotation migration and persistence, replay preservation, and memory/SQLite/API regression coverage. |
 
 ---
 
@@ -102,7 +102,7 @@ Description: Support analyst investigation notes and audit annotations on behavi
 Acceptance criteria:
 
 - `core.BehavioralChange` domain model includes optional analyst notes, operator identifier, and notes update timestamp (`Notes`, `ReviewedBy`, `NotesUpdatedAt`).
-- SQLite change store schema is updated with backward-compatible migrations or columns to persist notes durably across process restarts.\
+- SQLite change store schema is updated with backward-compatible migrations or columns to persist notes durably across process restarts.
 - `PATCH /api/changes/{id}` supports updating notes independently or alongside status transitions (`status`, `notes`, `reviewedBy`).
 - `GET /api/changes/{id}` and `GET /api/changes` return notes fields in camelCase JSON.
 - Concurrency-safe updates: note updates preserve existing status and evidence; concurrent status and note edits merge or update atomically without data corruption.
@@ -121,6 +121,17 @@ Files expected:
 - `internal/httpapi/triage_test.go`
 - `docs/frontend-api-contracts.md`
 - `docs/kanban/week-5.md`
+
+Implementation notes: `PATCH /api/changes/{id}` accepts optional `status`, `notes`,
+ and `reviewedBy`; at least one is required. GET list/detail return `notes`,
+ `reviewedBy`, and nullable UTC `notesUpdatedAt`. Empty strings clear annotations;
+ nulls are rejected. Limits: 4000 Unicode characters for notes, 200 for reviewer;
+ request limit 32768 bytes. Updates preserve omitted fields and evidence, and
+ detection replay preserves notes even while status is still detected. SQLite
+ updates use one atomic UPDATE RETURNING statement across independent connections.
+ Existing databases gain annotation columns automatically. Reviewer identity is
+ self-reported. The website editor remains W5-07. Tests cover legacy migration,
+ SQLite reopen, concurrent edits, validation, idempotency, replay, and API fields.
 
 ### W5-03 task details
 

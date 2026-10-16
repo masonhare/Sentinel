@@ -55,10 +55,13 @@ func (s *ChangeMemoryStore) Save(ctx context.Context, change core.BehavioralChan
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
-	if existing, ok := s.changes[change.ID]; ok && change.Status == core.StatusDetected && existing.Status != core.StatusDetected {
-		change.Status = existing.Status
-		change.CreatedAt = existing.CreatedAt
-		change.UpdatedAt = existing.UpdatedAt
+	if existing, ok := s.changes[change.ID]; ok {
+		change.Notes, change.ReviewedBy, change.NotesUpdatedAt = existing.Notes, existing.ReviewedBy, existing.NotesUpdatedAt
+		if change.Status == core.StatusDetected && (existing.Status != core.StatusDetected || !existing.NotesUpdatedAt.IsZero()) {
+			change.Status = existing.Status
+			change.CreatedAt = existing.CreatedAt
+			change.UpdatedAt = existing.UpdatedAt
+		}
 	}
 	s.changes[change.ID] = copyChange(change)
 	return nil
@@ -112,22 +115,15 @@ func (s *ChangeMemoryStore) List(ctx context.Context) ([]core.BehavioralChange, 
 // Any review status can move to another review status; detected is creation-only.
 // Repeating the same status is an idempotent no-op. now is explicit for repeatable tests.
 func (s *ChangeMemoryStore) UpdateStatus(ctx context.Context, id string, status core.ChangeStatus, now time.Time) (core.BehavioralChange, error) {
-	if err := ctx.Err(); err != nil {
+	return s.UpdateReview(ctx, id, core.ReviewUpdate{Status: &status}, now)
+}
+
+func (s *ChangeMemoryStore) UpdateReview(ctx context.Context, id string, update core.ReviewUpdate, now time.Time) (core.BehavioralChange, error) {
+	if err := validateReview(ctx, id, update, now); err != nil {
 		return core.BehavioralChange{}, err
 	}
-	if status != core.StatusReviewing && status != core.StatusExplained && status != core.StatusDismissed {
-		return core.BehavioralChange{}, core.ErrInvalidReviewStatus
-	}
-	if now.IsZero() {
-		return core.BehavioralChange{}, errors.New("review update time is required")
-	}
-	if strings.TrimSpace(id) == "" {
-		return core.BehavioralChange{}, core.ErrInvalidChangeID
-	}
-
 	s.mu.Lock()
 	defer s.mu.Unlock()
-
 	if err := ctx.Err(); err != nil {
 		return core.BehavioralChange{}, err
 	}
@@ -135,18 +131,46 @@ func (s *ChangeMemoryStore) UpdateStatus(ctx context.Context, id string, status 
 	if !ok {
 		return core.BehavioralChange{}, fmt.Errorf("%w: %q", core.ErrChangeNotFound, id)
 	}
-	if c.Status == status {
+	notesChanged := update.Notes != nil && *update.Notes != c.Notes || update.ReviewedBy != nil && *update.ReviewedBy != c.ReviewedBy
+	statusChanged := update.Status != nil && *update.Status != c.Status
+	if !notesChanged && !statusChanged {
 		return copyChange(c), nil
 	}
-	c.Status = status
-	c.UpdatedAt = now.UTC()
-	// Keep audit time increasing even if a clock moves backward or requests
-	// obtain timestamps before acquiring the store lock in a different order.
-	if !c.UpdatedAt.After(s.changes[id].UpdatedAt) {
-		c.UpdatedAt = s.changes[id].UpdatedAt.Add(time.Nanosecond).UTC()
+	stamp := now.UTC()
+	if !stamp.After(c.UpdatedAt) {
+		stamp = c.UpdatedAt.Add(time.Nanosecond).UTC()
 	}
+	if update.Status != nil {
+		c.Status = *update.Status
+	}
+	if update.Notes != nil {
+		c.Notes = *update.Notes
+	}
+	if update.ReviewedBy != nil {
+		c.ReviewedBy = *update.ReviewedBy
+	}
+	if notesChanged {
+		c.NotesUpdatedAt = stamp
+	}
+	c.UpdatedAt = stamp
 	s.changes[id] = c
 	return copyChange(c), nil
+}
+
+func validateReview(ctx context.Context, id string, update core.ReviewUpdate, now time.Time) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	if err := update.Validate(); err != nil {
+		return err
+	}
+	if now.IsZero() {
+		return errors.New("review update time is required")
+	}
+	if strings.TrimSpace(id) == "" {
+		return core.ErrInvalidChangeID
+	}
+	return nil
 }
 
 // copyChange isolates the mutable evidence slice from the caller or store.

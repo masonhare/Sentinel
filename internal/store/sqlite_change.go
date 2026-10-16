@@ -50,6 +50,9 @@ func OpenSQLiteChangeStore(ctx context.Context, path string) (*SQLiteChangeStore
 		)`)
 	}
 	if err == nil {
+		err = migrateChangeAnnotations(ctx, db)
+	}
+	if err == nil {
 		_, err = db.ExecContext(ctx, `CREATE INDEX IF NOT EXISTS behavioral_changes_created_idx
 			ON behavioral_changes(created_at_unix_nano, id)`)
 	}
@@ -91,21 +94,21 @@ func (s *SQLiteChangeStore) Save(ctx context.Context, change core.BehavioralChan
 
 	_, err = s.db.ExecContext(ctx, `
 		INSERT INTO behavioral_changes (
-			id, device_id, summary, risk, status, created_at_unix_nano, updated_at_unix_nano, evidence_json
-		) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+			id, device_id, summary, risk, status, created_at_unix_nano, updated_at_unix_nano, evidence_json, notes, reviewed_by, notes_updated_at_unix_nano
+		) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 		ON CONFLICT(id) DO UPDATE SET
 			device_id = excluded.device_id,
 			summary = excluded.summary,
 			risk = excluded.risk,
-			status = CASE WHEN excluded.status = 'detected' AND behavioral_changes.status != 'detected'
+			status = CASE WHEN excluded.status = 'detected' AND (behavioral_changes.status != 'detected' OR behavioral_changes.notes_updated_at_unix_nano != 0)
 				THEN behavioral_changes.status ELSE excluded.status END,
-			created_at_unix_nano = CASE WHEN excluded.status = 'detected' AND behavioral_changes.status != 'detected'
+			created_at_unix_nano = CASE WHEN excluded.status = 'detected' AND (behavioral_changes.status != 'detected' OR behavioral_changes.notes_updated_at_unix_nano != 0)
 				THEN behavioral_changes.created_at_unix_nano ELSE excluded.created_at_unix_nano END,
-			updated_at_unix_nano = CASE WHEN excluded.status = 'detected' AND behavioral_changes.status != 'detected'
+			updated_at_unix_nano = CASE WHEN excluded.status = 'detected' AND (behavioral_changes.status != 'detected' OR behavioral_changes.notes_updated_at_unix_nano != 0)
 				THEN behavioral_changes.updated_at_unix_nano ELSE excluded.updated_at_unix_nano END,
 			evidence_json = excluded.evidence_json
 	`, change.ID, change.DeviceID, change.Summary, string(change.Risk), string(change.Status),
-		change.CreatedAt.UTC().UnixNano(), change.UpdatedAt.UTC().UnixNano(), string(evidenceJSON))
+		change.CreatedAt.UTC().UnixNano(), change.UpdatedAt.UTC().UnixNano(), string(evidenceJSON), change.Notes, change.ReviewedBy, annotationNano(change.NotesUpdatedAt))
 	if err != nil {
 		return fmt.Errorf("save behavioral change: %w", err)
 	}
@@ -131,16 +134,20 @@ func (s *SQLiteChangeStore) Get(ctx context.Context, id string) (core.Behavioral
 		createdAtNano int64
 		updatedAtNano int64
 		evidenceStr   string
+		notesNano     int64
 	)
 	err := s.db.QueryRowContext(ctx, `
-		SELECT id, device_id, summary, risk, status, created_at_unix_nano, updated_at_unix_nano, evidence_json
+		SELECT id, device_id, summary, risk, status, created_at_unix_nano, updated_at_unix_nano, evidence_json, notes, reviewed_by, notes_updated_at_unix_nano
 		FROM behavioral_changes WHERE id = ?
-	`, id).Scan(&c.ID, &c.DeviceID, &c.Summary, &riskStr, &statusStr, &createdAtNano, &updatedAtNano, &evidenceStr)
+	`, id).Scan(&c.ID, &c.DeviceID, &c.Summary, &riskStr, &statusStr, &createdAtNano, &updatedAtNano, &evidenceStr, &c.Notes, &c.ReviewedBy, &notesNano)
 	if errors.Is(err, sql.ErrNoRows) {
 		return core.BehavioralChange{}, fmt.Errorf("%w: %q", core.ErrChangeNotFound, id)
 	}
 	if err != nil {
 		return core.BehavioralChange{}, fmt.Errorf("read behavioral change: %w", err)
+	}
+	if notesNano != 0 {
+		c.NotesUpdatedAt = time.Unix(0, notesNano).UTC()
 	}
 	c.Risk = core.RiskLevel(riskStr)
 	c.Status = core.ChangeStatus(statusStr)
@@ -170,7 +177,7 @@ func (s *SQLiteChangeStore) List(ctx context.Context) ([]core.BehavioralChange, 
 	defer s.mu.Unlock()
 
 	rows, err := s.db.QueryContext(ctx, `
-		SELECT id, device_id, summary, risk, status, created_at_unix_nano, updated_at_unix_nano, evidence_json
+		SELECT id, device_id, summary, risk, status, created_at_unix_nano, updated_at_unix_nano, evidence_json, notes, reviewed_by, notes_updated_at_unix_nano
 		FROM behavioral_changes
 		ORDER BY created_at_unix_nano ASC, id ASC
 	`)
@@ -188,9 +195,13 @@ func (s *SQLiteChangeStore) List(ctx context.Context) ([]core.BehavioralChange, 
 			createdAtNano int64
 			updatedAtNano int64
 			evidenceStr   string
+			notesNano     int64
 		)
-		if err := rows.Scan(&c.ID, &c.DeviceID, &c.Summary, &riskStr, &statusStr, &createdAtNano, &updatedAtNano, &evidenceStr); err != nil {
+		if err := rows.Scan(&c.ID, &c.DeviceID, &c.Summary, &riskStr, &statusStr, &createdAtNano, &updatedAtNano, &evidenceStr, &c.Notes, &c.ReviewedBy, &notesNano); err != nil {
 			return nil, fmt.Errorf("scan behavioral change: %w", err)
+		}
+		if notesNano != 0 {
+			c.NotesUpdatedAt = time.Unix(0, notesNano).UTC()
 		}
 		c.Risk = core.RiskLevel(riskStr)
 		c.Status = core.ChangeStatus(statusStr)
@@ -216,71 +227,108 @@ func (s *SQLiteChangeStore) List(ctx context.Context) ([]core.BehavioralChange, 
 // UpdateStatus atomically updates only status and audit time, preserving evidence.
 // Any review status can move to another review status; detected is creation-only.
 // Repeating the same status is an idempotent no-op. now is explicit for repeatable tests.
+
 func (s *SQLiteChangeStore) UpdateStatus(ctx context.Context, id string, status core.ChangeStatus, now time.Time) (core.BehavioralChange, error) {
-	if err := ctx.Err(); err != nil {
+	return s.UpdateReview(ctx, id, core.ReviewUpdate{Status: &status}, now)
+}
+
+// One UPDATE RETURNING statement merges fields and returns its own atomic result,
+// including when another SQLite connection edits the same finding.
+func (s *SQLiteChangeStore) UpdateReview(ctx context.Context, id string, update core.ReviewUpdate, now time.Time) (core.BehavioralChange, error) {
+	if err := validateReview(ctx, id, update, now); err != nil {
 		return core.BehavioralChange{}, err
 	}
-	if status != core.StatusReviewing && status != core.StatusExplained && status != core.StatusDismissed {
-		return core.BehavioralChange{}, core.ErrInvalidReviewStatus
+	var status, notes, reviewer any
+	if update.Status != nil {
+		status = string(*update.Status)
 	}
-	if now.IsZero() {
-		return core.BehavioralChange{}, errors.New("review update time is required")
+	if update.Notes != nil {
+		notes = *update.Notes
 	}
-	if strings.TrimSpace(id) == "" {
-		return core.BehavioralChange{}, core.ErrInvalidChangeID
+	if update.ReviewedBy != nil {
+		reviewer = *update.ReviewedBy
 	}
-
 	s.mu.Lock()
 	defer s.mu.Unlock()
-
-	var (
-		c             core.BehavioralChange
-		riskStr       string
-		statusStr     string
-		createdAtNano int64
-		updatedAtNano int64
-		evidenceStr   string
-	)
-	err := s.db.QueryRowContext(ctx, `
-		SELECT id, device_id, summary, risk, status, created_at_unix_nano, updated_at_unix_nano, evidence_json
-		FROM behavioral_changes WHERE id = ?
-	`, id).Scan(&c.ID, &c.DeviceID, &c.Summary, &riskStr, &statusStr, &createdAtNano, &updatedAtNano, &evidenceStr)
+	row := s.db.QueryRowContext(ctx, `
+ UPDATE behavioral_changes SET
+ status = COALESCE(?1, status), notes = COALESCE(?2, notes), reviewed_by = COALESCE(?3, reviewed_by),
+ notes_updated_at_unix_nano = CASE WHEN
+ (?2 IS NOT NULL AND ?2 != notes) OR (?3 IS NOT NULL AND ?3 != reviewed_by)
+ THEN MAX(?4, updated_at_unix_nano + 1) ELSE notes_updated_at_unix_nano END,
+ updated_at_unix_nano = CASE WHEN
+ (?1 IS NOT NULL AND ?1 != status) OR (?2 IS NOT NULL AND ?2 != notes) OR (?3 IS NOT NULL AND ?3 != reviewed_by)
+ THEN MAX(?4, updated_at_unix_nano + 1) ELSE updated_at_unix_nano END
+ WHERE id = ?5
+ RETURNING id, device_id, summary, risk, status, created_at_unix_nano, updated_at_unix_nano, evidence_json, notes, reviewed_by, notes_updated_at_unix_nano
+ `, status, notes, reviewer, now.UTC().UnixNano(), id)
+	var c core.BehavioralChange
+	var created, updated, annotated int64
+	var evidence string
+	err := row.Scan(&c.ID, &c.DeviceID, &c.Summary, &c.Risk, &c.Status, &created, &updated, &evidence, &c.Notes, &c.ReviewedBy, &annotated)
 	if errors.Is(err, sql.ErrNoRows) {
-		return core.BehavioralChange{}, fmt.Errorf("%w: %q", core.ErrChangeNotFound, id)
+		return c, core.ErrChangeNotFound
 	}
 	if err != nil {
-		return core.BehavioralChange{}, fmt.Errorf("read change for update: %w", err)
+		return c, fmt.Errorf("update review: %w", err)
 	}
-	c.Risk = core.RiskLevel(riskStr)
-	c.Status = core.ChangeStatus(statusStr)
-	c.CreatedAt = time.Unix(0, createdAtNano).UTC()
-	c.UpdatedAt = time.Unix(0, updatedAtNano).UTC()
-	if err := json.Unmarshal([]byte(evidenceStr), &c.Evidence); err != nil {
-		return core.BehavioralChange{}, fmt.Errorf("decode stored evidence: %w", err)
+	c.CreatedAt, c.UpdatedAt = time.Unix(0, created).UTC(), time.Unix(0, updated).UTC()
+	if annotated != 0 {
+		c.NotesUpdatedAt = time.Unix(0, annotated).UTC()
+	}
+	if err := json.Unmarshal([]byte(evidence), &c.Evidence); err != nil {
+		return c, err
 	}
 	for i := range c.Evidence {
 		c.Evidence[i].ObservedAt = c.Evidence[i].ObservedAt.UTC()
 	}
+	return c, c.Validate()
+}
 
-	if c.Status == status {
-		return c, nil
+func annotationNano(stamp time.Time) int64 {
+	if stamp.IsZero() {
+		return 0
 	}
+	return stamp.UTC().UnixNano()
+}
 
-	newUpdatedAt := now.UTC()
-	if !newUpdatedAt.After(c.UpdatedAt) {
-		newUpdatedAt = c.UpdatedAt.Add(time.Nanosecond).UTC()
-	}
-
-	_, err = s.db.ExecContext(ctx, `
-		UPDATE behavioral_changes
-		SET status = ?, updated_at_unix_nano = ?
-		WHERE id = ?
-	`, string(status), newUpdatedAt.UnixNano(), id)
+// Existing databases gain nullable-free annotation columns without rewriting rows.
+func migrateChangeAnnotations(ctx context.Context, db *sql.DB) error {
+	tx, err := db.BeginTx(ctx, nil)
 	if err != nil {
-		return core.BehavioralChange{}, fmt.Errorf("update change status: %w", err)
+		return err
 	}
-
-	c.Status = status
-	c.UpdatedAt = newUpdatedAt
-	return c, nil
+	defer tx.Rollback()
+	rows, err := tx.QueryContext(ctx, "PRAGMA table_info(behavioral_changes)")
+	if err != nil {
+		return err
+	}
+	columns := map[string]bool{}
+	for rows.Next() {
+		var cid, notnull, pk int
+		var name, kind string
+		var fallback any
+		if err := rows.Scan(&cid, &name, &kind, &notnull, &fallback, &pk); err != nil {
+			rows.Close()
+			return err
+		}
+		columns[name] = true
+	}
+	err = rows.Err()
+	rows.Close()
+	if err != nil {
+		return err
+	}
+	for _, col := range []struct{ name, definition string }{
+		{"notes", "TEXT NOT NULL DEFAULT ''"},
+		{"reviewed_by", "TEXT NOT NULL DEFAULT ''"},
+		{"notes_updated_at_unix_nano", "INTEGER NOT NULL DEFAULT 0"},
+	} {
+		if !columns[col.name] {
+			if _, err := tx.ExecContext(ctx, "ALTER TABLE behavioral_changes ADD COLUMN "+col.name+" "+col.definition); err != nil {
+				return err
+			}
+		}
+	}
+	return tx.Commit()
 }

@@ -41,7 +41,7 @@ func TestTriageRoundTripAndRejectedRequests(t *testing.T) {
 				{"extra JSON", "change", `{"status":"dismissed"} {}`, "application/json", 400},
 				{"wrong type", "change", `{"status":2}`, "application/json", 400},
 				{"media type", "change", `{"status":"dismissed"}`, "text/plain", 415},
-				{"oversized", "change", `{"status":"` + strings.Repeat("x", 5000) + `"}`, "application/json", 413},
+				{"oversized", "change", `{"status":"` + strings.Repeat("x", 40000) + `"}`, "application/json", 413},
 			} {
 				t.Run(tc.name, func(t *testing.T) {
 					before, _ := storage.Get(context.Background(), "change")

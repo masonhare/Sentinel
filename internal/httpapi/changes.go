@@ -23,14 +23,17 @@ type observationResponse struct {
 }
 
 type changeResponse struct {
-	ID        string                `json:"id"`
-	DeviceID  string                `json:"deviceId"`
-	Summary   string                `json:"summary"`
-	Evidence  []observationResponse `json:"evidence"`
-	Risk      core.RiskLevel        `json:"risk"`
-	Status    core.ChangeStatus     `json:"status"`
-	CreatedAt time.Time             `json:"createdAt"`
-	UpdatedAt time.Time             `json:"updatedAt"`
+	Notes          string                `json:"notes"`
+	ReviewedBy     string                `json:"reviewedBy"`
+	NotesUpdatedAt *time.Time            `json:"notesUpdatedAt"`
+	ID             string                `json:"id"`
+	DeviceID       string                `json:"deviceId"`
+	Summary        string                `json:"summary"`
+	Evidence       []observationResponse `json:"evidence"`
+	Risk           core.RiskLevel        `json:"risk"`
+	Status         core.ChangeStatus     `json:"status"`
+	CreatedAt      time.Time             `json:"createdAt"`
+	UpdatedAt      time.Time             `json:"updatedAt"`
 }
 
 func changeJSON(c core.BehavioralChange) changeResponse {
@@ -38,7 +41,12 @@ func changeJSON(c core.BehavioralChange) changeResponse {
 	for _, o := range c.Evidence {
 		evidence = append(evidence, observationResponse{o.DeviceID, o.Destination, o.Protocol, o.Bytes, o.Connections, o.ObservedAt.UTC()})
 	}
-	return changeResponse{c.ID, c.DeviceID, c.Summary, evidence, c.Risk, c.Status, c.CreatedAt.UTC(), c.UpdatedAt.UTC()}
+	var annotated *time.Time
+	if !c.NotesUpdatedAt.IsZero() {
+		stamp := c.NotesUpdatedAt.UTC()
+		annotated = &stamp
+	}
+	return changeResponse{Notes: c.Notes, ReviewedBy: c.ReviewedBy, NotesUpdatedAt: annotated, ID: c.ID, DeviceID: c.DeviceID, Summary: c.Summary, Evidence: evidence, Risk: c.Risk, Status: c.Status, CreatedAt: c.CreatedAt.UTC(), UpdatedAt: c.UpdatedAt.UTC()}
 }
 
 func writeJSON(w http.ResponseWriter, status int, value any) {

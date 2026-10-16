@@ -4,6 +4,7 @@ import (
 	"errors"
 	"strings"
 	"time"
+	"unicode/utf8"
 )
 
 type RiskLevel string
@@ -45,14 +46,17 @@ type Observation struct {
 
 // BehavioralChange describes a detected deviation in a device's behavior.
 type BehavioralChange struct {
-	ID        string
-	DeviceID  string
-	Summary   string
-	Evidence  []Observation
-	Risk      RiskLevel
-	Status    ChangeStatus
-	CreatedAt time.Time
-	UpdatedAt time.Time
+	Notes          string
+	ReviewedBy     string
+	NotesUpdatedAt time.Time
+	ID             string
+	DeviceID       string
+	Summary        string
+	Evidence       []Observation
+	Risk           RiskLevel
+	Status         ChangeStatus
+	CreatedAt      time.Time
+	UpdatedAt      time.Time
 }
 
 // NewBehavioralChange normalizes caller input and returns only valid changes.
@@ -76,6 +80,9 @@ func NewBehavioralChange(id string, deviceID string, summary string, risk RiskLe
 
 // Validate enforces the minimum data required to store or process a change.
 func (c BehavioralChange) Validate() error {
+	if err := ValidateAnnotations(c.Notes, c.ReviewedBy); err != nil {
+		return err
+	}
 	switch {
 	case strings.TrimSpace(c.ID) == "":
 		return errors.New("change id is required")
@@ -143,4 +150,21 @@ func (s ChangeStatus) Valid() bool {
 	default:
 		return false
 	}
+}
+
+// Annotation limits count Unicode characters, not bytes.
+const MaxNotesLength = 4000
+const MaxReviewedByLength = 200
+
+func ValidateAnnotations(notes, reviewedBy string) error {
+	if !utf8.ValidString(notes) || !utf8.ValidString(reviewedBy) {
+		return errors.New("annotations must be valid UTF-8")
+	}
+	if utf8.RuneCountInString(notes) > MaxNotesLength {
+		return errors.New("notes must not exceed 4000 characters")
+	}
+	if utf8.RuneCountInString(reviewedBy) > MaxReviewedByLength {
+		return errors.New("reviewedBy must not exceed 200 characters")
+	}
+	return nil
 }
