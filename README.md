@@ -18,7 +18,8 @@ The project focuses on metadata and behavior rather than encrypted payload inspe
 - **Week 1**: Domain models (`core.Observation`, `core.BehavioralChange`), in-memory change store, health checks, environment configuration, and fixture adapter.
 - **Week 2**: Observation ingestion pipeline (`ingest.Service`), feature extraction (`baseline.ExtractFeatures`), baseline modeling and learning (`baseline.Build`), SQLite and in-memory observation and baseline stores (`store.SQLiteObservationStore`, `store.SQLiteBaselineStore`), multi-rule change detector (`detect.Detector`), controlled scenario evaluation with scoring metrics (`evaluate.Run`, `cmd/evaluate`), and end-to-end application wiring (`app.App`).
 - **Week 3**: HTTP REST API for observations, baselines, devices, and changes; review triage endpoints; frontend dashboard integration; and live network collection adapters.
-- **Week 4 (In Progress)**: Local PCAP import, configurable collection sources, durable findings persistence, baseline training from stored observations, operational collection workflows, and release hardening.
+- **Week 4**: Local PCAP import, configurable collection sources, durable findings persistence in SQLite, baseline training from stored observations, replay deduplication, and release smoke checks.
+- **Week 5 (In Progress)**: Multi-day behavioral evaluation and scaling benchmark (`cmd/evaluate-benchmark`), analyst investigation notes and review annotations, operational alerting and webhook notification dispatcher (`internal/alert`), decoupled AI explanation, and continuous streaming collection.
 
 ## Repository Layout
 
@@ -26,15 +27,19 @@ The project focuses on metadata and behavior rather than encrypted payload inspe
 | --- | --- |
 | `cmd/sentinel` | Application entry point. |
 | `cmd/evaluate` | Evaluation report runner for controlled fixtures. |
+| `cmd/evaluate-benchmark` | Multi-day comparative experiment and scaling benchmark runner. |
 | `cmd/import-pcap` | Local PCAP capture import tool into observation storage. |
-| `internal/app` | Application layer wiring ingestion, storage, baselines, and detection. |
-| `internal/baseline` | Feature extraction and baseline builder. |
+| `cmd/train-baseline` | Historical baseline training CLI from durable observation records. |
+| `internal/alert` | Operational alert dispatcher with risk thresholding, deduplication cooldown, and webhooks. |
+| `internal/app` | Application layer wiring ingestion, storage, baselines, detection, and alerting. |
+| `internal/baseline` | Feature extraction, baseline builder, and batch training. |
 | `internal/collect` | Collection interfaces, fixture replays, packet/flow parsers, and canonical evaluation scenarios. |
 | `internal/config` | Environment-backed runtime configuration. |
 | `internal/core` | Domain types and storage interfaces for observations, baselines, and changes. |
 | `internal/detect` | Behavioral change detector across device, volume, destination, and timing rules. |
-| `internal/evaluate` | Fixture scoring, confusion matrix metrics, and report formatting. |
+| `internal/evaluate` | Fixture scoring, confusion matrix metrics, multi-day simulation, and comparative benchmarks. |
 | `internal/health` | Service readiness checks. |
+| `internal/httpapi` | REST API routes, triage handlers, runtime reporting, and HTTP server lifecycle. |
 | `internal/ingest` | Metadata ingestion service persisting collector output. |
 | `internal/store` | SQLite and in-memory implementations of observation, baseline, and change stores. |
 | `frontend/` | React/Vite web dashboard scaffold. |
@@ -86,13 +91,12 @@ Invoke-RestMethod "http://localhost:8080/api/changes/$($changes[0].id)"
 Update a finding's review status using its ID:
 
 ```powershell
-Invoke-RestMethod -Method Patch -Uri "http://localhost:8080/api/changes/$($changes[0].id)" -ContentType 'application/json' -Body '{"status":"reviewing"}'
+Invoke-RestMethod -Method Patch -Uri "http://localhost:8080/api/changes/$($changes[0].id)" -ContentType 'application/json' -Body '{"status":"reviewing","notes":"Investigating anomalous outbound backup connection","reviewedBy":"analyst-1"}'
 ```
 
 Allowed targets are reviewing, explained, and dismissed. The response includes
-the saved status and updatedAt; repeating the same status preserves its timestamp.
-Review changes are kept in memory for this process, including when SQLite is
-configured for observations and baselines.
+the saved status, notes, reviewer, and timestamps; repeating the same status preserves its timestamp.
+Review changes persist when SQLite is configured for findings.
 
 Inspect a device's current normal-behavior baseline (the fixture run seeds it):
 
@@ -105,7 +109,7 @@ the measurement interval, and recurring UTC activity windows. Durations include
 units, such as `1h0m0s`. A device without a saved baseline returns HTTP 404.
 
 The list is an array (`[]` if empty), and detail is an object. Findings remain in
-memory for the current process. After stopping the fixture run, remove its setting
+memory for the current process unless SQLite is configured. After stopping the fixture run, remove its setting
 with `Remove-Item Env:SENTINEL_FIXTURE_SCENARIO` in the startup terminal.
 
 `SENTINEL_TIMEOUT` bounds header/body reads, handler execution, and graceful
@@ -141,6 +145,27 @@ go run ./cmd/sentinel
 ```
 
 When `SENTINEL_COLLECTOR_SOURCE` is not explicitly set, Sentinel infers the source automatically if only one input (`SENTINEL_FIXTURE_SCENARIO`, `SENTINEL_PCAP_PATH`, or `SENTINEL_FLOW_PATH`) is configured. Conflicting sources, invalid flow formats, or missing files fail startup immediately with actionable error messages. File descriptors are automatically closed after each collection cycle.
+
+## Operational Alerting and Webhook Dispatcher (W5-03)
+
+Sentinel includes an event-driven operational alert dispatcher (`internal/alert`) that dispatches high-risk behavioral changes detected during scheduled analysis or execution cycles:
+
+- **Notification Sinks**: Dispatches to stdout as structured JSON lines (`LogSink`) and optionally to external HTTP webhooks (`WebhookSink`) such as Slack, Discord, or generic incident response ingestion endpoints.
+- **Risk Thresholding (`SENTINEL_ALERT_MIN_RISK`)**: Dispatches only findings meeting or exceeding the minimum risk threshold (`low`, `medium`, `high`, `critical`; default is `high`).
+- **Deduplication and Cooldown (`SENTINEL_ALERT_COOLDOWN`)**: Repeated detection of the same finding across successive scheduled cycles is automatically suppressed for the duration of the cooldown window (default: `1h`), preventing alert fatigue.
+- **Severity Escalation and Status Reopening**: Cooldown suppression is immediately bypassed if the finding's risk escalates (e.g. `medium` to `high`) or if a previously reviewed finding (`explained` or `dismissed`) is reopened (`detected` or `reviewing`).
+- **Resilient, Non-Blocking Execution**: Outbound webhook POSTs enforce a strict context timeout (`SENTINEL_ALERT_TIMEOUT`, default: `5s`). Webhook failures or timeouts are logged as warnings and never interrupt or block scheduled detection cycles.
+- **Payload Format**: Standardized JSON containing alert timestamp, device ID, risk severity, rule summary, key evidence items, finding ID, and Slack/Discord-compatible message bodies (`text` and `content`).
+
+Example configuration:
+
+```powershell
+$env:SENTINEL_ALERT_WEBHOOK_URL = "https://discord.com/api/webhooks/123456789012345678/abcdefghijklmnopqrstuvwxyz_1234567890"
+$env:SENTINEL_ALERT_MIN_RISK = "high"
+$env:SENTINEL_ALERT_TIMEOUT = "5s"
+$env:SENTINEL_ALERT_COOLDOWN = "1h"
+go run ./cmd/sentinel
+```
 
 ## PCAP Import and Local Collection Validation
 
@@ -301,6 +326,10 @@ protection settings; this task does not change those settings or deploy the app.
 | `SENTINEL_PCAP_PATH` | `""` | Classic PCAP capture file path when `SENTINEL_COLLECTOR_SOURCE=pcap`. |
 | `SENTINEL_FLOW_PATH` | `""` | Router flow log file path when `SENTINEL_COLLECTOR_SOURCE=flow`. |
 | `SENTINEL_FLOW_FORMAT` | `auto` | Flow log parsing format when using flow collector: `auto`, `json`, `csv`, or `netflow5`. |
+| `SENTINEL_ALERT_WEBHOOK_URL` | `""` | Optional HTTP/HTTPS URL for outbound operational alert webhook dispatch (Slack, Discord, or generic JSON endpoints). |
+| `SENTINEL_ALERT_MIN_RISK` | `high` | Minimum risk severity threshold for dispatching operational alerts (`low`, `medium`, `high`, `critical`). |
+| `SENTINEL_ALERT_TIMEOUT` | `5s` | Context timeout duration for outbound alert webhook POST requests. |
+| `SENTINEL_ALERT_COOLDOWN` | `1h` | Alert deduplication cooldown period suppressing repeat notifications for unchanged findings. |
 
 When a database path is configured, all three SQLite stores (observations, baselines,
 and findings) must initialize successfully. If any fails, startup reports the database initialization error and exits without

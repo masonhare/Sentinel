@@ -41,6 +41,10 @@ func TestLoadFromEnv_Defaults(t *testing.T) {
 	os.Unsetenv("SENTINEL_FLOW_PATH")
 	os.Unsetenv("SENTINEL_FLOW_LOG_PATH")
 	os.Unsetenv("SENTINEL_FLOW_FORMAT")
+	os.Unsetenv("SENTINEL_ALERT_WEBHOOK_URL")
+	os.Unsetenv("SENTINEL_ALERT_MIN_RISK")
+	os.Unsetenv("SENTINEL_ALERT_TIMEOUT")
+	os.Unsetenv("SENTINEL_ALERT_COOLDOWN")
 
 	cfg := LoadFromEnv()
 	if cfg.ServiceName != "sentinel" {
@@ -76,6 +80,18 @@ func TestLoadFromEnv_Defaults(t *testing.T) {
 	if cfg.FlowFormat != "" {
 		t.Errorf("got FlowFormat %q, want empty", cfg.FlowFormat)
 	}
+	if cfg.AlertWebhookURL != "" {
+		t.Errorf("got AlertWebhookURL %q, want empty", cfg.AlertWebhookURL)
+	}
+	if cfg.AlertMinRisk != "high" {
+		t.Errorf("got AlertMinRisk %q, want high", cfg.AlertMinRisk)
+	}
+	if cfg.AlertTimeout != 5*time.Second {
+		t.Errorf("got AlertTimeout %v, want 5s", cfg.AlertTimeout)
+	}
+	if cfg.AlertCooldown != 1*time.Hour {
+		t.Errorf("got AlertCooldown %v, want 1h", cfg.AlertCooldown)
+	}
 }
 
 func TestLoadFromEnv_Custom(t *testing.T) {
@@ -90,6 +106,10 @@ func TestLoadFromEnv_Custom(t *testing.T) {
 	t.Setenv("SENTINEL_PCAP_PATH", "")
 	t.Setenv("SENTINEL_FLOW_PATH", "")
 	t.Setenv("SENTINEL_FLOW_FORMAT", "")
+	t.Setenv("SENTINEL_ALERT_WEBHOOK_URL", "https://hooks.slack.com/services/test")
+	t.Setenv("SENTINEL_ALERT_MIN_RISK", "critical")
+	t.Setenv("SENTINEL_ALERT_TIMEOUT", "15s")
+	t.Setenv("SENTINEL_ALERT_COOLDOWN", "2h")
 
 	cfg := LoadFromEnv()
 	if cfg.ServiceName != "custom-sentinel" {
@@ -115,6 +135,18 @@ func TestLoadFromEnv_Custom(t *testing.T) {
 	}
 	if cfg.CollectorSource != "fixture" {
 		t.Errorf("got CollectorSource %q, want fixture", cfg.CollectorSource)
+	}
+	if cfg.AlertWebhookURL != "https://hooks.slack.com/services/test" {
+		t.Errorf("got AlertWebhookURL %q, want https://hooks.slack.com/services/test", cfg.AlertWebhookURL)
+	}
+	if cfg.AlertMinRisk != "critical" {
+		t.Errorf("got AlertMinRisk %q, want critical", cfg.AlertMinRisk)
+	}
+	if cfg.AlertTimeout != 15*time.Second {
+		t.Errorf("got AlertTimeout %v, want 15s", cfg.AlertTimeout)
+	}
+	if cfg.AlertCooldown != 2*time.Hour {
+		t.Errorf("got AlertCooldown %v, want 2h", cfg.AlertCooldown)
 	}
 }
 
@@ -212,6 +244,30 @@ func TestConfig_Validate(t *testing.T) {
 				FlowFormat:      "netflow5",
 			},
 			wantErr: false,
+		},
+		{
+			name: "valid alert config with webhook",
+			cfg: Config{
+				AlertWebhookURL: "https://hooks.slack.com/services/123",
+				AlertMinRisk:    "medium",
+			},
+			wantErr: false,
+		},
+		{
+			name: "invalid alert min risk",
+			cfg: Config{
+				AlertMinRisk: "extreme",
+			},
+			wantErr:     true,
+			errContains: "unsupported alert minimum risk",
+		},
+		{
+			name: "invalid alert webhook url scheme",
+			cfg: Config{
+				AlertWebhookURL: "ftp://alert.example.com",
+			},
+			wantErr:     true,
+			errContains: "alert webhook url \"ftp://alert.example.com\" must use http or https scheme",
 		},
 		{
 			name: "unsupported collector source",
