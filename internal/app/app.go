@@ -9,6 +9,7 @@ import (
 	"strings"
 	"time"
 
+	"project-sentinel/internal/alert"
 	"project-sentinel/internal/baseline"
 	"project-sentinel/internal/collect"
 	"project-sentinel/internal/config"
@@ -36,6 +37,7 @@ type App struct {
 	changeStore      core.ChangeStore
 	detector         *detect.Detector
 	ingestService    *ingest.Service
+	alertDispatcher  *alert.Dispatcher
 	ownedStores      []io.Closer
 }
 
@@ -84,6 +86,22 @@ func WithHealthChecker(h health.Checker) Option {
 	}
 }
 
+// WithAlertDispatcher overrides the operational alert dispatcher.
+func WithAlertDispatcher(d *alert.Dispatcher) Option {
+	return func(a *App) {
+		a.alertDispatcher = d
+	}
+}
+
+// WithAlertSink adds a notification sink to the operational alert dispatcher.
+func WithAlertSink(s alert.Sink) Option {
+	return func(a *App) {
+		if a.alertDispatcher != nil && s != nil {
+			a.alertDispatcher.AddSink(s)
+		}
+	}
+}
+
 // New wires the application with default in-memory stores and configuration,
 // optionally customized with Option functions. A configured database must open
 // successfully; initialization errors never fall back to memory. Call Close
@@ -98,6 +116,35 @@ func New(cfg config.Config, opts ...Option) (*App, error) {
 	chStore := store.NewChangeMemoryStore()
 	detector, _ := detect.New(baseStore, detect.DefaultConfig())
 
+	minRisk := core.RiskHigh
+	if strings.TrimSpace(cfg.AlertMinRisk) != "" {
+		minRisk = core.RiskLevel(strings.ToLower(strings.TrimSpace(cfg.AlertMinRisk)))
+	}
+	timeout := cfg.AlertTimeout
+	if timeout <= 0 {
+		timeout = 5 * time.Second
+	}
+	cooldown := cfg.AlertCooldown
+	if cooldown <= 0 {
+		cooldown = 1 * time.Hour
+	}
+
+	var sinks []alert.Sink
+	if strings.TrimSpace(cfg.AlertWebhookURL) != "" {
+		sinks = append(sinks, alert.NewWebhookSink(
+			cfg.AlertWebhookURL,
+			alert.WithWebhookTimeout(timeout),
+		))
+	}
+	sinks = append(sinks, alert.NewLogSink(os.Stdout))
+
+	dispatcher := alert.NewDispatcher(
+		alert.WithMinRisk(minRisk),
+		alert.WithTimeout(timeout),
+		alert.WithCooldown(cooldown),
+		alert.WithSinks(sinks...),
+	)
+
 	a := &App{
 		config:           cfg,
 		health:           health.NewChecker(cfg),
@@ -105,6 +152,7 @@ func New(cfg config.Config, opts ...Option) (*App, error) {
 		baselineStore:    baseStore,
 		changeStore:      chStore,
 		detector:         detector,
+		alertDispatcher:  dispatcher,
 	}
 
 	// If database path is configured, open SQLite stores
@@ -311,6 +359,19 @@ func (a *App) Detector() *detect.Detector {
 	return a.detector
 }
 
+// AlertDispatcher returns the configured operational alert dispatcher.
+func (a *App) AlertDispatcher() *alert.Dispatcher {
+	return a.alertDispatcher
+}
+
+// DispatchAlerts dispatches operational alerts for the provided behavioral changes.
+func (a *App) DispatchAlerts(ctx context.Context, changes []core.BehavioralChange) ([]alert.Alert, error) {
+	if a.alertDispatcher == nil {
+		return nil, nil
+	}
+	return a.alertDispatcher.Dispatch(ctx, changes)
+}
+
 // Changes returns all currently stored behavioral changes in deterministic order.
 func (a *App) Changes() []core.BehavioralChange {
 	if a.changeStore == nil {
@@ -437,6 +498,23 @@ func (a *App) RunScheduledAnalysis(ctx context.Context, interval time.Duration, 
 		if _, err := fmt.Fprintf(output, "scheduled analysis detected %d behavioral change(s)\n", len(changes)); err != nil {
 			return err
 		}
+
+		if a.alertDispatcher != nil && len(changes) > 0 {
+			dispatched, dispatchErr := a.alertDispatcher.Dispatch(ctx, changes)
+			if dispatchErr != nil {
+				if errors.Is(ctx.Err(), context.Canceled) || errors.Is(ctx.Err(), context.DeadlineExceeded) {
+					return nil
+				}
+				if _, writeErr := fmt.Fprintf(output, "scheduled analysis alert dispatch warning: %v\n", dispatchErr); writeErr != nil {
+					return writeErr
+				}
+			}
+			if len(dispatched) > 0 {
+				if _, writeErr := fmt.Fprintf(output, "scheduled analysis dispatched %d operational alert(s)\n", len(dispatched)); writeErr != nil {
+					return writeErr
+				}
+			}
+		}
 	}
 }
 
@@ -527,5 +605,10 @@ func (a *App) Run(ctx context.Context, output io.Writer) error {
 			return err
 		}
 	}
+
+	if a.alertDispatcher != nil && len(changes) > 0 {
+		_, _ = a.alertDispatcher.Dispatch(ctx, changes)
+	}
+
 	return nil
 }

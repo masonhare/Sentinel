@@ -49,7 +49,6 @@ notes UI) build upon core backend primitives (such as change store schema update
 
 | ID | Priority | Task | Outcome |
 | --- | --- | --- | --- |
-| W5-03 | High | Implement operational alerting and webhook notification dispatcher | Scheduled analysis cycles dispatch event-driven notifications (configurable HTTP webhooks, structured alert logging) when high-risk or critical deviations are detected, with rate-limiting and deduplication to prevent alert fatigue. |
 | W5-04 | Medium | Add optional AI natural language explanation service | An optional, pluggable LLM explanation component translates structured finding evidence into clear, user-friendly natural-language explanations (as specified in `Sentinel.pdf`), decoupled from core detection with local template fallbacks when no API key is provided. |
 | W5-05 | Medium | Implement continuous streaming collection pipeline | Collection adapters support continuous streaming input (such as FIFO named pipes, tailing captures, or live NetFlow UDP listener daemon) allowing continuous ingestion without manual capture stops. |
 | W5-06 | Medium | Build network behavioral audit and summary report generator | A CLI command and API endpoint (`GET /api/reports/summary`) generate executive behavioral audit reports (Markdown/JSON) across configurable historical periods, detailing active inventory, baseline drift, detected deviations, and resolution metrics. |
@@ -70,6 +69,7 @@ None
 | --- | --- | --- | --- |
 | W5-01 | Highest | Implement multi-day evaluation suite and comparative experiment | Delivered automated multi-day simulation suite, baseline drift tolerance, scaling benchmark across 1/7/14/30-day horizons, and comparative experiment contrasting raw monitoring against behavioral analysis with CLI (`cmd/evaluate-benchmark`) and JSON artifacts. |
 | W5-02 | High | Add analyst investigation notes and review annotations | Implemented atomic partial status/notes/reviewer updates, camelCase API fields, backward-compatible SQLite annotation migration and persistence, replay preservation, and memory/SQLite/API regression coverage. |
+| W5-03 | High | Implement operational alerting and webhook notification dispatcher | Implemented thread-safe operational alert dispatcher supporting stdout structured JSON logs and outbound HTTP webhooks, minimum risk filtering (`SENTINEL_ALERT_MIN_RISK`), deduplication cooldown (`SENTINEL_ALERT_COOLDOWN`), escalation bypass, status reopening bypass, and non-blocking timeout resilience (`SENTINEL_ALERT_TIMEOUT`). |
 
 ---
 
@@ -154,9 +154,19 @@ Files expected:
 - `internal/config/config.go`
 - `internal/config/config_test.go`
 - `internal/app/app.go`
-- `internal/app/app_test.go`
+- `internal/app/app_alert_test.go`
 - `README.md`
 - `docs/kanban/week-5.md`
+
+Implementation notes: Delivered `internal/alert` package featuring `Dispatcher`,
+ `LogSink`, and `WebhookSink`. Added runtime configuration fields `AlertWebhookURL`,
+ `AlertMinRisk`, `AlertTimeout`, and `AlertCooldown` with full validation. Payloads
+ feature standard finding fields (`timestamp`, `deviceId`, `risk`, `severity`,
+ `summary`, `changeId`, `status`, `evidence`) and chat compatibility (`text` for Slack,
+ `content` for Discord). Deduplication maintains thread-safe state keyed by finding ID,
+ suppressing duplicate dispatches within cooldown unless severity escalates or status
+ transitions back to detected/reviewing. Scheduled analysis in `internal/app` dispatches
+ alerts without interrupting detection loops if sinks encounter errors.
 
 ### W5-04 task details
 
@@ -242,11 +252,7 @@ Acceptance criteria:
 
 Files expected:
 
-- `frontend/src/ChangeDetailModal.tsx` (or updated `LiveDashboard.tsx` / `pages.tsx`)
-- `frontend/src/EvidenceComparison.tsx`
-- `frontend/src/ExplanationCard.tsx`
-- `frontend/src/ServiceSettings.tsx`
-- `docs/kanban/week-5.md`
+- `frontend/src/ChangeDetailModal.tsx` (or updated `LiveDashboard.tsx` / `pages.tsx`)\n- `frontend/src/EvidenceComparison.tsx`\n- `frontend/src/ExplanationCard.tsx`\n- `frontend/src/ServiceSettings.tsx`\n- `docs/kanban/week-5.md`
 
 ### W5-08 task details
 

@@ -10,10 +10,13 @@ import (
 )
 
 const (
-	defaultServiceName = "sentinel"
-	defaultEnvironment = "development"
-	defaultPort        = 8080
-	defaultTimeout     = 5 * time.Second
+	defaultServiceName   = "sentinel"
+	defaultEnvironment   = "development"
+	defaultPort          = 8080
+	defaultTimeout       = 5 * time.Second
+	DefaultAlertMinRisk  = "high"
+	DefaultAlertTimeout  = 5 * time.Second
+	DefaultAlertCooldown = 1 * time.Hour
 )
 
 const (
@@ -36,6 +39,10 @@ type Config struct {
 	PCAPPath         string
 	FlowPath         string
 	FlowFormat       string
+	AlertWebhookURL  string
+	AlertMinRisk     string
+	AlertTimeout     time.Duration
+	AlertCooldown    time.Duration
 }
 
 // LoadFromEnv builds runtime configuration from SENTINEL_* environment variables.
@@ -77,6 +84,11 @@ func LoadFromEnv() Config {
 		}
 	}
 
+	alertWebhook := envString("SENTINEL_ALERT_WEBHOOK_URL", "")
+	alertMinRisk := strings.ToLower(strings.TrimSpace(envString("SENTINEL_ALERT_MIN_RISK", DefaultAlertMinRisk)))
+	alertTimeout := envDuration("SENTINEL_ALERT_TIMEOUT", DefaultAlertTimeout)
+	alertCooldown := envDuration("SENTINEL_ALERT_COOLDOWN", DefaultAlertCooldown)
+
 	return Config{
 		ServiceName:      envString("SENTINEL_SERVICE_NAME", defaultServiceName),
 		Environment:      envString("SENTINEL_ENV", defaultEnvironment),
@@ -90,6 +102,10 @@ func LoadFromEnv() Config {
 		PCAPPath:         pcapPath,
 		FlowPath:         flowPath,
 		FlowFormat:       flowFormat,
+		AlertWebhookURL:  alertWebhook,
+		AlertMinRisk:     alertMinRisk,
+		AlertTimeout:     alertTimeout,
+		AlertCooldown:    alertCooldown,
 	}
 }
 
@@ -153,7 +169,27 @@ func (c Config) Validate() error {
 	default:
 		return fmt.Errorf("unsupported collector source %q (must be fixture, pcap, flow, or none)", c.CollectorSource)
 	}
+
+	if c.AlertMinRisk != "" && !isValidAlertMinRisk(c.AlertMinRisk) {
+		return fmt.Errorf("unsupported alert minimum risk %q (must be low, medium, high, or critical)", c.AlertMinRisk)
+	}
+	if strings.TrimSpace(c.AlertWebhookURL) != "" {
+		webhookURL := strings.TrimSpace(c.AlertWebhookURL)
+		if !strings.HasPrefix(webhookURL, "http://") && !strings.HasPrefix(webhookURL, "https://") {
+			return fmt.Errorf("alert webhook url %q must use http or https scheme", c.AlertWebhookURL)
+		}
+	}
+
 	return nil
+}
+
+func isValidAlertMinRisk(risk string) bool {
+	switch strings.ToLower(strings.TrimSpace(risk)) {
+	case "low", "medium", "high", "critical":
+		return true
+	default:
+		return false
+	}
 }
 
 func isValidFlowFormat(fmtStr string) bool {
