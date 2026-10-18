@@ -3,6 +3,7 @@ package config
 import (
 	"errors"
 	"fmt"
+	"net/url"
 	"os"
 	"strconv"
 	"strings"
@@ -39,6 +40,10 @@ type Config struct {
 	PCAPPath         string
 	FlowPath         string
 	FlowFormat       string
+	LLMAPIKey        string
+	LLMEndpoint      string
+	LLMModel         string
+	LLMTimeout       time.Duration
 	AlertWebhookURL  string
 	AlertMinRisk     string
 	AlertTimeout     time.Duration
@@ -102,6 +107,10 @@ func LoadFromEnv() Config {
 		PCAPPath:         pcapPath,
 		FlowPath:         flowPath,
 		FlowFormat:       flowFormat,
+		LLMAPIKey:        strings.TrimSpace(os.Getenv("SENTINEL_LLM_API_KEY")),
+		LLMEndpoint:      strings.TrimSpace(os.Getenv("SENTINEL_LLM_ENDPOINT")),
+		LLMModel:         strings.TrimSpace(os.Getenv("SENTINEL_LLM_MODEL")),
+		LLMTimeout:       envDuration("SENTINEL_LLM_TIMEOUT", 2*time.Second),
 		AlertWebhookURL:  alertWebhook,
 		AlertMinRisk:     alertMinRisk,
 		AlertTimeout:     alertTimeout,
@@ -180,6 +189,18 @@ func (c Config) Validate() error {
 		}
 	}
 
+	if strings.TrimSpace(c.LLMAPIKey) != "" {
+		u, err := url.Parse(c.LLMEndpoint)
+		if err != nil || u.Host == "" || (u.Scheme != "http" && u.Scheme != "https") || u.User != nil || u.RawQuery != "" || u.Fragment != "" {
+			return errors.New("SENTINEL_LLM_ENDPOINT must be a full HTTP(S) URL without credentials, query, or fragment")
+		}
+		if strings.TrimSpace(c.LLMModel) == "" {
+			return errors.New("SENTINEL_LLM_MODEL is required when an LLM API key is configured")
+		}
+		if c.LLMTimeout < 0 {
+			return errors.New("LLM timeout must be positive")
+		}
+	}
 	return nil
 }
 

@@ -13,7 +13,7 @@ import (
 func TestRuntimeReportsEffectiveConfigWithoutDatabasePath(t *testing.T) {
 	for _, mode := range []string{"memory", "sqlite"} {
 		t.Run(mode, func(t *testing.T) {
-			cfg := config.Config{ServiceName: "sentinel", Environment: "test", Port: 8080, Timeout: 5 * time.Second, AnalysisInterval: 30 * time.Second, FixtureScenario: "volume-spike", CORSOrigins: []string{"http://localhost:5173"}}
+			cfg := config.Config{LLMAPIKey: "private-llm-key", LLMEndpoint: "https://private-llm-endpoint.example/completions", ServiceName: "sentinel", Environment: "test", Port: 8080, Timeout: 5 * time.Second, AnalysisInterval: 30 * time.Second, FixtureScenario: "volume-spike", CORSOrigins: []string{"http://localhost:5173"}}
 			if mode == "sqlite" {
 				cfg.DatabasePath = "private/database/path"
 			}

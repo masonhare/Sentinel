@@ -421,3 +421,113 @@ Run the training tests (temporary databases only):
 ```powershell
 go test -count=1 -v ./internal/baseline ./cmd/train-baseline
 ```
+
+
+## Per-finding explanations (W5-04)
+
+`GET /api/changes/{id}/explanation` returns an on-demand explanation of a saved
+finding. Without an API key, it uses deterministic local templates. The Behavioral Analysis page now connects this endpoint through a per-finding
+selector and an explicit Generate explanation button (included in W5-04).
+
+The endpoint reads evidence and the **current** baseline, without changing
+observations, baselines, findings, risk, notes, or review status. It distinguishes
+historical missing-baseline findings from a baseline that exists now. Current
+baselines are not assumed to be the snapshots used at detection time. Finding
+evidence may be partial and is not presented as the complete measurement window.
+
+With the updated backend running, use another Windows PowerShell terminal:
+
+```powershell
+$response = Invoke-WebRequest -UseBasicParsing "http://localhost:8080/api/changes"
+$findings = ConvertFrom-Json -InputObject $response.Content
+$finding = $findings | Select-Object -First 1
+if ([string]::IsNullOrWhiteSpace($finding.id)) { throw "No saved finding was selected." }
+$changeId = [Uri]::EscapeDataString($finding.id)
+Invoke-RestMethod "http://localhost:8080/api/changes/$changeId/explanation" | Format-List
+```
+
+The response includes `changeId`, `text`, `source` (`template` or `ai`),
+`baselineAvailable`, and `fallback`. Provider failures return HTTP 200 with a
+local template, `fallback: true`, and a generic `fallbackReason`
+(a safe provider category; see below). An unset key is normal template
+mode, not a provider failure. Empty evidence uses a local insufficient-evidence
+explanation without calling AI. Missing findings return 404; storage failures
+return 500; canceled requests return 503 (or the existing outer request timeout).
+
+### Optional external provider
+
+No provider URL, model, or API key is bundled. To opt in, set these in the backend
+terminal and restart the service:
+
+| Variable | Default | Meaning |
+| --- | --- | --- |
+| `SENTINEL_LLM_API_KEY` | Empty | Enables external explanation requests when set. |
+| `SENTINEL_LLM_ENDPOINT` | Empty | Full chat-completions HTTP(S) endpoint; required with a key. |
+| `SENTINEL_LLM_MODEL` | Empty | Provider model identifier; required with a key. |
+| `SENTINEL_LLM_TIMEOUT` | `2s` | Provider deadline; capped at half the service request timeout to allow fallback. |
+
+The adapter expects a non-streaming chat-completions API accepting bearer
+authentication, `model`, `messages`, `temperature`, and `max_tokens` (1024), and returning
+one assistant choice with string `message.content` and `finish_reason: "stop"`.
+Use an HTTPS endpoint for remote services. Endpoint URLs cannot contain embedded
+credentials, query strings, or fragments, and redirects are not followed.
+
+Only requesting the explanation endpoint invokes the provider. Collection,
+training, detection, scoring, and notifications have no AI dependency. When
+enabled, the provider receives a bounded sample of network evidence (up to 20
+observations), recorded summary, aggregate evidence details, and limited current
+baseline context. Analyst notes, reviewer identity, and the API key are excluded
+from the prompt. The key is used only as an authorization header and is not
+returned by runtime inspection.
+
+The prompt prohibits inventing facts or treating a deviation as a confirmed
+attack, and treats captured strings as untrusted data. Invalid, blank, oversized,
+truncated, refused, failed, or timed-out responses fall back locally. These checks
+and instructions do not prove AI text factually correct; AI output is labeled
+and must be checked against the evidence. Explanations are not persisted or
+cached, and repeated requests may make additional provider calls. No retries are
+made. Automated provider tests use local mock servers. A live Gemini 3.5 Flash-Lite
+response was also verified manually against a saved PCAP finding.
+
+
+### Explanation provider troubleshooting
+
+When `fallback` is true, `fallbackReason` reports a controlled diagnostic category.
+`providerHttpStatus` is included for HTTP failures. No raw provider response,
+endpoint URL, or key is returned.
+
+| Reason | Meaning |
+| --- | --- |
+| `provider_authentication_failed` | HTTP 401: provider rejected authentication. |
+| `provider_permission_denied` | HTTP 403: key/project lacks permission or access. |
+| `provider_quota_or_rate_limit` | HTTP 429: quota/rate limit; does not by itself establish which limit. |
+| `provider_endpoint_or_model_not_found` | HTTP 404: check the configured endpoint and model. |
+| `provider_invalid_request` | HTTP 400/422: provider rejected the request format or parameters. |
+| `provider_http_error` | Another non-success HTTP response; inspect the status code. |
+| `provider_invalid_response` | Reply did not satisfy the expected bounded completion format. |
+| `provider_output_truncated` | Provider stopped at its output token limit. |
+| `provider_refused` | Provider refused or filtered the completion. |
+| `provider_timeout` | Provider deadline expired. |
+| `provider_unavailable` | Network/transport failure or unclassified provider failure. |
+
+Restart the Go process after code changes before testing these categories.
+
+
+### View explanations on the website (included in W5-04)
+
+Start the updated backend with your SQLite database and, optionally, configured
+LLM settings. Keep API keys only in the backend environment. Start the frontend
+with `npm run dev` from `frontend`, then open Live API > Behavioral Analysis:
+
+1. Select a device with recorded findings.
+2. In Behavioral explanation, select the finding to explain.
+3. Click **Generate explanation**. No AI requests are sent merely by opening the page.
+4. Check the **AI-GENERATED** badge and model name, or **LOCAL TEMPLATE** label.
+   Provider failures show an explicit fallback notice; API failures show an error.
+
+The response explains one selected finding rather than concatenating every
+finding summary. Changing device/finding cancels an outstanding browser request
+and clears the prior result. Generate again makes a new request. Text is rendered
+as plain text, and captured/generated HTML is never executed. Design preview
+remains sample-only. W5-07 still covers notes editing, richer baseline comparison,
+and notification settings; basic explanation display is delivered in W5-04.

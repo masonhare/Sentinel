@@ -1728,3 +1728,12 @@ input:focus-visible, select:focus-visible {
     scroll-behavior: auto !important;
   }
 }
+
+/* Per-finding explanations share the existing Behavioral Analysis panel. */
+.explanation-selector { display: grid; gap: 8px; font-size: 0.9rem; }
+.explanation-selector select { width: 100%; min-width: 0; text-overflow: ellipsis; }
+.explanation-actions { display: flex; margin: 16px 0; }
+.explanation-provenance { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
+.explanation .explanation-text { white-space: pre-wrap; overflow-wrap: anywhere; line-height: 1.65; }
+.explanation .explanation-finding { overflow-wrap: anywhere; }
+.explanation .explanation-disclosure { font-size: 0.8rem; line-height: 1.5; opacity: 0.85; margin-top: 18px; }

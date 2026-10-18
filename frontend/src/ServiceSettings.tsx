@@ -96,8 +96,9 @@ export default function ServiceSettings({
           <small>
             The service supports configured PCAP and flow-log files. Reading
             a file does not start live capture from a network interface.
-            Notifications, AI, accounts, and configurable retention have no
-            implemented backend services.
+            Notifications and optional finding explanations are configured through
+            backend environment variables. Accounts and configurable retention
+            have no implemented backend services.
           </small>
         </Panel>
       </div>

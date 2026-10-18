@@ -357,3 +357,61 @@ The following contracts will be added after the backend defines the necessary mo
 4. Resolved in W3-04: the frontend can update review status using PATCH.
 5. Should the health route be `/api/health` or `/health`?
 6. When will device and baseline models be defined? (Resolved in W3-06 and W3-07: device aggregate models in `core.DeviceTraffic` and baseline snapshots in `core.BaselineSnapshot`).
+
+
+## Per-finding explanation (W5-04)
+
+`GET /api/changes/{id}/explanation` (also HEAD) reads one stored finding and optional
+current baseline, then returns an explanation without updating either store.
+
+```json
+{
+  "changeId": "finding-id",
+  "text": "Recorded finding ... This is a recorded deviation for review, not proof of an attack.",
+  "source": "template",
+  "baselineAvailable": true,
+  "fallback": false
+}
+```
+
+`source` is `template` or `ai`. AI responses also include `model`. If the configured
+provider fails, the response uses a local template with `fallback: true` and
+a controlled `fallbackReason` category. No-key operation
+uses templates with `fallback: false`. AI-generated text requires human review.
+No provider diagnostics or credentials are exposed. Responses are JSON/no-store.
+
+HTTP 404 means the finding is missing; 405 means unsupported method; 500 means
+storage/invalid baseline context failure; 503 means request cancellation. The
+normal outer service timeout still applies. Current baseline context may differ
+from the detection-time baseline; finding creation time is not packet time.
+
+Explanations are on-demand, not added to list/detail responses, and not persisted.
+W5-04 also connects this endpoint to the Behavioral Analysis explanation card.
+A finding selector and explicit Generate button replace the combined finding
+summary. AI/model attribution, local template labels, provider fallback reasons,
+loading, empty, and error states are shown. Device/finding switches cancel pending
+requests and clear prior output. W5-07 retains the other triage UI enhancements. See README for optional provider
+configuration, limits, and data sent externally.
+
+
+### Explanation provider troubleshooting
+
+When `fallback` is true, `fallbackReason` reports a controlled diagnostic category.
+`providerHttpStatus` is included for HTTP failures. No raw provider response,
+endpoint URL, or key is returned.
+
+| Reason | Meaning |
+| --- | --- |
+| `provider_authentication_failed` | HTTP 401: provider rejected authentication. |
+| `provider_permission_denied` | HTTP 403: key/project lacks permission or access. |
+| `provider_quota_or_rate_limit` | HTTP 429: quota/rate limit; does not by itself establish which limit. |
+| `provider_endpoint_or_model_not_found` | HTTP 404: check the configured endpoint and model. |
+| `provider_invalid_request` | HTTP 400/422: provider rejected the request format or parameters. |
+| `provider_http_error` | Another non-success HTTP response; inspect the status code. |
+| `provider_invalid_response` | Reply did not satisfy the expected bounded completion format. |
+| `provider_output_truncated` | Provider stopped at its output token limit. |
+| `provider_refused` | Provider refused or filtered the completion. |
+| `provider_timeout` | Provider deadline expired. |
+| `provider_unavailable` | Network/transport failure or unclassified provider failure. |
+
+Restart the Go process after code changes before testing these categories.
