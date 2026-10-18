@@ -800,3 +800,123 @@ func TestApp_SQLiteClosedWhenCollectorWiringFails(t *testing.T) {
 	}
 	_ = store.Close()
 }
+
+func TestApp_StreamingPCAPWiring(t *testing.T) {
+	pkt := makeTestTCPPacket(net.ParseIP("192.168.1.50"), net.ParseIP("93.184.216.34"), 54321, 443, 200)
+	pcapPath := writeTestPCAPFile(t, [][]byte{pkt}, nil)
+
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+
+	cfg := config.Config{
+		ServiceName:         "sentinel-stream-pcap",
+		Environment:         "test",
+		CollectorSource:     "pcap",
+		PCAPPath:            pcapPath,
+		PCAPStream:          true,
+		StreamFlushInterval: 50 * time.Millisecond,
+	}
+
+	application := newTestApp(t, cfg)
+	var buf bytes.Buffer
+	if err := application.Run(ctx, &buf); err != nil {
+		t.Fatalf("Run failed: %v", err)
+	}
+
+	if !strings.Contains(buf.String(), "streaming collector active") {
+		t.Errorf("expected streaming collector active message, got: %s", buf.String())
+	}
+
+	// Wait for streaming collector to process file and flush
+	time.Sleep(120 * time.Millisecond)
+
+	start := time.Date(2020, 1, 1, 0, 0, 0, 0, time.UTC)
+	end := time.Date(2030, 1, 1, 0, 0, 0, 0, time.UTC)
+	obs, err := application.ObservationStore().ListObservations(context.Background(), "192.168.1.50", start, end)
+	if err != nil {
+		t.Fatalf("ListObservations failed: %v", err)
+	}
+	if len(obs) != 1 {
+		t.Fatalf("expected 1 observation ingested via streaming, got %d", len(obs))
+	}
+}
+
+func TestApp_NetFlowListenerWiring(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+
+	cfg := config.Config{
+		ServiceName:         "sentinel-netflow-test",
+		Environment:         "test",
+		CollectorSource:     "netflow",
+		NetFlowListenAddr:   "127.0.0.1:0",
+		StreamFlushInterval: 50 * time.Millisecond,
+	}
+
+	application := newTestApp(t, cfg)
+	var buf bytes.Buffer
+	if err := application.Run(ctx, &buf); err != nil {
+		t.Fatalf("Run failed: %v", err)
+	}
+
+	if !strings.Contains(buf.String(), "streaming collector active") {
+		t.Errorf("expected streaming collector active message, got: %s", buf.String())
+	}
+
+	listener, ok := application.Collector().(*collect.NetFlowListener)
+	if !ok {
+		t.Fatalf("expected collector to be *collect.NetFlowListener, got %T", application.Collector())
+	}
+	addr := listener.Addr()
+	if addr == nil {
+		t.Fatal("expected listener to be bound with valid address")
+	}
+
+	// Send a NetFlow v5 packet to the listener
+	var packetBuf bytes.Buffer
+	_ = binary.Write(&packetBuf, binary.BigEndian, uint16(5))
+	_ = binary.Write(&packetBuf, binary.BigEndian, uint16(1))
+	_ = binary.Write(&packetBuf, binary.BigEndian, uint32(1000))
+	_ = binary.Write(&packetBuf, binary.BigEndian, uint32(1790000000))
+	_ = binary.Write(&packetBuf, binary.BigEndian, uint32(0))
+	_ = binary.Write(&packetBuf, binary.BigEndian, uint32(1))
+	_ = binary.Write(&packetBuf, binary.BigEndian, byte(0))
+	_ = binary.Write(&packetBuf, binary.BigEndian, byte(0))
+	_ = binary.Write(&packetBuf, binary.BigEndian, uint16(0))
+
+	rec := make([]byte, 48)
+	copy(rec[0:4], net.ParseIP("192.168.1.120").To4())
+	copy(rec[4:8], net.ParseIP("8.8.8.8").To4())
+	binary.BigEndian.PutUint32(rec[16:20], 3)
+	binary.BigEndian.PutUint32(rec[20:24], 300)
+	binary.BigEndian.PutUint16(rec[32:34], 12345)
+	binary.BigEndian.PutUint16(rec[34:36], 53)
+	rec[38] = 17
+	packetBuf.Write(rec)
+
+	conn, err := net.Dial("udp", addr.String())
+	if err != nil {
+		t.Fatalf("dial netflow listener: %v", err)
+	}
+	defer conn.Close()
+
+	if _, err := conn.Write(packetBuf.Bytes()); err != nil {
+		t.Fatalf("send netflow datagram: %v", err)
+	}
+
+	// Wait for ticker flush
+	time.Sleep(120 * time.Millisecond)
+
+	start := time.Date(2020, 1, 1, 0, 0, 0, 0, time.UTC)
+	end := time.Date(2030, 1, 1, 0, 0, 0, 0, time.UTC)
+	obs, err := application.ObservationStore().ListObservations(context.Background(), "192.168.1.120", start, end)
+	if err != nil {
+		t.Fatalf("ListObservations failed: %v", err)
+	}
+	if len(obs) != 1 {
+		t.Fatalf("expected 1 observation ingested via netflow listener, got %d", len(obs))
+	}
+	if obs[0].Destination != "8.8.8.8" || obs[0].Protocol != "dns" {
+		t.Errorf("expected dst=8.8.8.8 proto=dns, got dst=%s proto=%s", obs[0].Destination, obs[0].Protocol)
+	}
+}

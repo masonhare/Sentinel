@@ -3,6 +3,7 @@ package config
 import (
 	"errors"
 	"fmt"
+	"net"
 	"net/url"
 	"os"
 	"strconv"
@@ -11,13 +12,14 @@ import (
 )
 
 const (
-	defaultServiceName   = "sentinel"
-	defaultEnvironment   = "development"
-	defaultPort          = 8080
-	defaultTimeout       = 5 * time.Second
-	DefaultAlertMinRisk  = "high"
-	DefaultAlertTimeout  = 5 * time.Second
-	DefaultAlertCooldown = 1 * time.Hour
+	defaultServiceName    = "sentinel"
+	defaultEnvironment    = "development"
+	defaultPort           = 8080
+	defaultTimeout        = 5 * time.Second
+	DefaultAlertMinRisk   = "high"
+	DefaultAlertTimeout   = 5 * time.Second
+	DefaultAlertCooldown  = 1 * time.Hour
+	DefaultStreamInterval = 10 * time.Second
 )
 
 const (
@@ -25,29 +27,33 @@ const (
 	SourceFixture = "fixture"
 	SourcePCAP    = "pcap"
 	SourceFlow    = "flow"
+	SourceNetFlow = "netflow"
 )
 
 type Config struct {
-	ServiceName      string
-	Environment      string
-	Port             int
-	Timeout          time.Duration
-	AnalysisInterval time.Duration
-	DatabasePath     string
-	FixtureScenario  string
-	CORSOrigins      []string
-	CollectorSource  string
-	PCAPPath         string
-	FlowPath         string
-	FlowFormat       string
-	LLMAPIKey        string
-	LLMEndpoint      string
-	LLMModel         string
-	LLMTimeout       time.Duration
-	AlertWebhookURL  string
-	AlertMinRisk     string
-	AlertTimeout     time.Duration
-	AlertCooldown    time.Duration
+	ServiceName         string
+	Environment         string
+	Port                int
+	Timeout             time.Duration
+	AnalysisInterval    time.Duration
+	DatabasePath        string
+	FixtureScenario     string
+	CORSOrigins         []string
+	CollectorSource     string
+	PCAPPath            string
+	PCAPStream          bool
+	FlowPath            string
+	FlowFormat          string
+	NetFlowListenAddr   string
+	StreamFlushInterval time.Duration
+	LLMAPIKey           string
+	LLMEndpoint         string
+	LLMModel            string
+	LLMTimeout          time.Duration
+	AlertWebhookURL     string
+	AlertMinRisk        string
+	AlertTimeout        time.Duration
+	AlertCooldown       time.Duration
 }
 
 // LoadFromEnv builds runtime configuration from SENTINEL_* environment variables.
@@ -63,6 +69,7 @@ func LoadFromEnv() Config {
 	}
 
 	pcapPath := os.Getenv("SENTINEL_PCAP_PATH")
+	pcapStream := envBool("SENTINEL_PCAP_STREAM", false)
 
 	flowPath := os.Getenv("SENTINEL_FLOW_PATH")
 	if flowPath == "" {
@@ -70,6 +77,12 @@ func LoadFromEnv() Config {
 	}
 
 	flowFormat := strings.ToLower(strings.TrimSpace(os.Getenv("SENTINEL_FLOW_FORMAT")))
+	netflowListen := strings.TrimSpace(os.Getenv("SENTINEL_NETFLOW_LISTEN_ADDR"))
+
+	streamInterval := envDuration("SENTINEL_STREAM_FLUSH_INTERVAL", 0)
+	if streamInterval == 0 {
+		streamInterval = envDuration("SENTINEL_STREAM_INTERVAL", DefaultStreamInterval)
+	}
 
 	source := envString("SENTINEL_COLLECTOR_SOURCE", "")
 	if source == "" {
@@ -80,12 +93,32 @@ func LoadFromEnv() Config {
 		hasFixture := strings.TrimSpace(fixture) != ""
 		hasPCAP := strings.TrimSpace(pcapPath) != ""
 		hasFlow := strings.TrimSpace(flowPath) != ""
-		if hasFixture && !hasPCAP && !hasFlow {
-			source = SourceFixture
-		} else if hasPCAP && !hasFixture && !hasFlow {
-			source = SourcePCAP
-		} else if hasFlow && !hasFixture && !hasPCAP {
-			source = SourceFlow
+		hasNetFlow := strings.TrimSpace(netflowListen) != ""
+
+		count := 0
+		if hasFixture {
+			count++
+		}
+		if hasPCAP {
+			count++
+		}
+		if hasFlow {
+			count++
+		}
+		if hasNetFlow {
+			count++
+		}
+
+		if count == 1 {
+			if hasFixture {
+				source = SourceFixture
+			} else if hasPCAP {
+				source = SourcePCAP
+			} else if hasFlow {
+				source = SourceFlow
+			} else if hasNetFlow {
+				source = SourceNetFlow
+			}
 		}
 	}
 
@@ -95,26 +128,29 @@ func LoadFromEnv() Config {
 	alertCooldown := envDuration("SENTINEL_ALERT_COOLDOWN", DefaultAlertCooldown)
 
 	return Config{
-		ServiceName:      envString("SENTINEL_SERVICE_NAME", defaultServiceName),
-		Environment:      envString("SENTINEL_ENV", defaultEnvironment),
-		Port:             envInt("SENTINEL_PORT", defaultPort),
-		Timeout:          envDuration("SENTINEL_TIMEOUT", defaultTimeout),
-		AnalysisInterval: envDuration("SENTINEL_ANALYSIS_INTERVAL", 0),
-		DatabasePath:     dbPath,
-		FixtureScenario:  fixture,
-		CORSOrigins:      corsOrigins(),
-		CollectorSource:  source,
-		PCAPPath:         pcapPath,
-		FlowPath:         flowPath,
-		FlowFormat:       flowFormat,
-		LLMAPIKey:        strings.TrimSpace(os.Getenv("SENTINEL_LLM_API_KEY")),
-		LLMEndpoint:      strings.TrimSpace(os.Getenv("SENTINEL_LLM_ENDPOINT")),
-		LLMModel:         strings.TrimSpace(os.Getenv("SENTINEL_LLM_MODEL")),
-		LLMTimeout:       envDuration("SENTINEL_LLM_TIMEOUT", 2*time.Second),
-		AlertWebhookURL:  alertWebhook,
-		AlertMinRisk:     alertMinRisk,
-		AlertTimeout:     alertTimeout,
-		AlertCooldown:    alertCooldown,
+		ServiceName:         envString("SENTINEL_SERVICE_NAME", defaultServiceName),
+		Environment:         envString("SENTINEL_ENV", defaultEnvironment),
+		Port:                envInt("SENTINEL_PORT", defaultPort),
+		Timeout:             envDuration("SENTINEL_TIMEOUT", defaultTimeout),
+		AnalysisInterval:    envDuration("SENTINEL_ANALYSIS_INTERVAL", 0),
+		DatabasePath:        dbPath,
+		FixtureScenario:     fixture,
+		CORSOrigins:         corsOrigins(),
+		CollectorSource:     source,
+		PCAPPath:            pcapPath,
+		PCAPStream:          pcapStream,
+		FlowPath:            flowPath,
+		FlowFormat:          flowFormat,
+		NetFlowListenAddr:   netflowListen,
+		StreamFlushInterval: streamInterval,
+		LLMAPIKey:           strings.TrimSpace(os.Getenv("SENTINEL_LLM_API_KEY")),
+		LLMEndpoint:         strings.TrimSpace(os.Getenv("SENTINEL_LLM_ENDPOINT")),
+		LLMModel:            strings.TrimSpace(os.Getenv("SENTINEL_LLM_MODEL")),
+		LLMTimeout:          envDuration("SENTINEL_LLM_TIMEOUT", 2*time.Second),
+		AlertWebhookURL:     alertWebhook,
+		AlertMinRisk:        alertMinRisk,
+		AlertTimeout:        alertTimeout,
+		AlertCooldown:       alertCooldown,
 	}
 }
 
@@ -133,6 +169,9 @@ func (c Config) Validate() error {
 		if strings.TrimSpace(c.FlowPath) != "" {
 			setSources = append(setSources, "flow")
 		}
+		if strings.TrimSpace(c.NetFlowListenAddr) != "" {
+			setSources = append(setSources, "netflow")
+		}
 		if len(setSources) > 1 {
 			return fmt.Errorf("conflicting collector configurations: %s configured without explicit SENTINEL_COLLECTOR_SOURCE", strings.Join(setSources, ", "))
 		}
@@ -149,6 +188,9 @@ func (c Config) Validate() error {
 		if strings.TrimSpace(c.FlowPath) != "" {
 			return errors.New("SENTINEL_FLOW_PATH cannot be set when collector source is fixture")
 		}
+		if strings.TrimSpace(c.NetFlowListenAddr) != "" {
+			return errors.New("SENTINEL_NETFLOW_LISTEN_ADDR cannot be set when collector source is fixture")
+		}
 		if !isValidFixtureScenario(c.FixtureScenario) {
 			return fmt.Errorf("unknown fixture scenario %q", c.FixtureScenario)
 		}
@@ -162,9 +204,17 @@ func (c Config) Validate() error {
 		if strings.TrimSpace(c.FlowPath) != "" {
 			return errors.New("SENTINEL_FLOW_PATH cannot be set when collector source is pcap")
 		}
+		if strings.TrimSpace(c.NetFlowListenAddr) != "" {
+			return errors.New("SENTINEL_NETFLOW_LISTEN_ADDR cannot be set when collector source is pcap")
+		}
 	case SourceFlow:
-		if strings.TrimSpace(c.FlowPath) == "" {
-			return errors.New("flow collector source requires SENTINEL_FLOW_PATH")
+		hasFlowPath := strings.TrimSpace(c.FlowPath) != ""
+		hasNetFlowListen := strings.TrimSpace(c.NetFlowListenAddr) != ""
+		if !hasFlowPath && !hasNetFlowListen {
+			return errors.New("flow collector source requires SENTINEL_FLOW_PATH or SENTINEL_NETFLOW_LISTEN_ADDR")
+		}
+		if hasFlowPath && hasNetFlowListen {
+			return errors.New("conflicting flow collector configuration: cannot set both SENTINEL_FLOW_PATH and SENTINEL_NETFLOW_LISTEN_ADDR")
 		}
 		if strings.TrimSpace(c.FixtureScenario) != "" {
 			return errors.New("SENTINEL_FIXTURE_SCENARIO cannot be set when collector source is flow")
@@ -172,11 +222,38 @@ func (c Config) Validate() error {
 		if strings.TrimSpace(c.PCAPPath) != "" {
 			return errors.New("SENTINEL_PCAP_PATH cannot be set when collector source is flow")
 		}
-		if !isValidFlowFormat(c.FlowFormat) {
+		if hasFlowPath && !isValidFlowFormat(c.FlowFormat) {
 			return fmt.Errorf("unsupported flow format %q (must be auto, json, csv, or netflow5)", c.FlowFormat)
 		}
+	case SourceNetFlow:
+		if strings.TrimSpace(c.NetFlowListenAddr) == "" {
+			return errors.New("netflow collector source requires SENTINEL_NETFLOW_LISTEN_ADDR")
+		}
+		if strings.TrimSpace(c.FixtureScenario) != "" {
+			return errors.New("SENTINEL_FIXTURE_SCENARIO cannot be set when collector source is netflow")
+		}
+		if strings.TrimSpace(c.PCAPPath) != "" {
+			return errors.New("SENTINEL_PCAP_PATH cannot be set when collector source is netflow")
+		}
+		if strings.TrimSpace(c.FlowPath) != "" {
+			return errors.New("SENTINEL_FLOW_PATH cannot be set when collector source is netflow")
+		}
 	default:
-		return fmt.Errorf("unsupported collector source %q (must be fixture, pcap, flow, or none)", c.CollectorSource)
+		return fmt.Errorf("unsupported collector source %q (must be fixture, pcap, flow, netflow, or none)", c.CollectorSource)
+	}
+
+	if strings.TrimSpace(c.NetFlowListenAddr) != "" {
+		addr := strings.TrimSpace(c.NetFlowListenAddr)
+		if _, _, err := net.SplitHostPort(addr); err != nil {
+			// Check if only port like ":2055"
+			if !strings.HasPrefix(addr, ":") {
+				return fmt.Errorf("invalid SENTINEL_NETFLOW_LISTEN_ADDR %q (must be host:port or :port)", c.NetFlowListenAddr)
+			}
+		}
+	}
+
+	if c.StreamFlushInterval < 0 {
+		return errors.New("stream flush interval must be positive")
 	}
 
 	if c.AlertMinRisk != "" && !isValidAlertMinRisk(c.AlertMinRisk) {
@@ -231,49 +308,58 @@ func isValidFixtureScenario(name string) bool {
 	}
 }
 
-func corsOrigins() []string {
-	value := envString("SENTINEL_CORS_ORIGINS", "http://localhost:5173,http://127.0.0.1:5173")
-	var origins []string
-	for _, origin := range strings.Split(value, ",") {
-		if origin = strings.TrimSpace(origin); origin != "" {
-			origins = append(origins, origin)
-		}
-	}
-	return origins
-}
-
-func envString(key string, fallback string) string {
-	value := os.Getenv(key)
-	if value == "" {
+func envString(key, fallback string) string {
+	val := os.Getenv(key)
+	if val == "" {
 		return fallback
 	}
-	return value
+	return val
 }
 
 func envInt(key string, fallback int) int {
-	value := os.Getenv(key)
-	if value == "" {
+	val := os.Getenv(key)
+	if val == "" {
 		return fallback
 	}
-
-	parsed, err := strconv.Atoi(value)
-	// Invalid or non-positive numeric values are treated as missing config.
-	if err != nil || parsed <= 0 {
+	n, err := strconv.Atoi(val)
+	if err != nil {
 		return fallback
 	}
-	return parsed
+	return n
 }
 
 func envDuration(key string, fallback time.Duration) time.Duration {
-	value := os.Getenv(key)
-	if value == "" {
+	val := os.Getenv(key)
+	if val == "" {
 		return fallback
 	}
+	d, err := time.ParseDuration(val)
+	if err != nil {
+		return fallback
+	}
+	return d
+}
 
-	parsed, err := time.ParseDuration(value)
-	// Timeouts must be valid Go durations such as "5s" or "250ms".
-	if err != nil || parsed <= 0 {
+func envBool(key string, fallback bool) bool {
+	val := strings.ToLower(strings.TrimSpace(os.Getenv(key)))
+	if val == "" {
 		return fallback
 	}
-	return parsed
+	return val == "true" || val == "1" || val == "yes"
+}
+
+func corsOrigins() []string {
+	origins := os.Getenv("SENTINEL_CORS_ORIGINS")
+	if origins == "" {
+		return []string{"http://localhost:5173", "http://127.0.0.1:5173"}
+	}
+	parts := strings.Split(origins, ",")
+	var cleaned []string
+	for _, p := range parts {
+		trimmed := strings.TrimSpace(p)
+		if trimmed != "" {
+			cleaned = append(cleaned, trimmed)
+		}
+	}
+	return cleaned
 }

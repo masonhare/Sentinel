@@ -1,10 +1,10 @@
-# Live Network Collection Adapters (W3-10)
+# Live Network Collection Adapters (W3-10 & W5-05)
 
 ## Overview
 
 Project Sentinel monitors controlled small networks by collecting traffic metadata, establishing behavioral baselines, detecting deviations, and presenting evidence for review. In accordance with the project brief (`Sentinel.pdf`), collection focuses strictly on **network metadata and traffic behavior** rather than attempting to decrypt or inspect payload contents.
 
-Task **W3-10** introduces live network collection adapters implementing the core `collect.Collector` interface:
+The collection subsystem provides both static file ingestion (W3-10) and continuous streaming ingestion (W5-05) implementing the core `collect.Collector` interface:
 
 ```go
 type Collector interface {
@@ -13,8 +13,8 @@ type Collector interface {
 ```
 
 Two complementary collection adapters are provided in `internal/collect`:
-1. **`PacketCollector`**: Pure Go packet-level capture reader for live PCAP streams, virtual taps, and capture files without native C library dependencies (`cgo`/`libpcap`).
-2. **`FlowLogCollector`**: Router flow log adapter supporting NetFlow v5 binary datagrams, line-delimited JSON flow events, and CSV flow logs from consumer and prosumer routers (OpenWrt, pfSense, Ubiquiti, MikroTik).
+1. **`PacketCollector` & `StreamingPacketCollector`**: Pure Go packet-level capture reader for live PCAP streams, named pipes / FIFOs, virtual taps, live sockets, and growing capture files without native C library dependencies (`cgo`/`libpcap`).
+2. **`FlowLogCollector` & `NetFlowListener`**: Router flow log adapter and live UDP daemon supporting NetFlow v5 binary datagrams, line-delimited JSON flow events, and CSV flow logs from consumer and prosumer routers (OpenWrt, pfSense, Ubiquiti, MikroTik).
 
 Both adapters use `collect.DeviceMapper` to resolve local devices and distinguish monitored devices from external destinations.
 
@@ -33,7 +33,7 @@ Both adapters use `collect.DeviceMapper` to resolve local devices and distinguis
 
 ---
 
-## 2. Packet Capture Collector (`PacketCollector`)
+## 2. Packet Capture Collector (`PacketCollector` & `StreamingPacketCollector`)
 
 `collect.PacketCollector` parses binary PCAP streams supplied by an `io.Reader` (such as a live pipe, FIFO, capture socket, or static file).
 
@@ -64,7 +64,7 @@ Packets within the collection pass are aggregated by conversation key: `(DeviceI
 
 ---
 
-## 3. Router Flow Log Collector (`FlowLogCollector`)
+## 3. Router Flow Log Collector (`FlowLogCollector` & `NetFlowListener`)
 
 `collect.FlowLogCollector` ingests network flow metadata exported by test routers and network devices.
 
@@ -77,30 +77,97 @@ Packets within the collection pass are aggregated by conversation key: `(DeviceI
 
 ---
 
-## 4. Error Handling and Contracts
+## 4. Continuous Streaming Collection (W5-05)
 
-- **Empty Streams**: Empty streams or non-IP traffic return `collect.ErrNoObservations`.
-- **Context Cancellation**: Both collectors check `ctx.Done()` during stream processing and exit promptly with `ctx.Err()`.
-- **Validation**: All produced observations are validated against `core.Observation.Validate()` before returning to the caller.
-- **Safe Bounds**: Guarded against oversized frames ($> 65,535$ bytes) and corrupt packet headers.
+Task **W5-05** extends collection adapters to support continuous streaming ingestion without manual capture stops or unbounded memory growth.
+
+### Streaming Buffer Architecture (`StreamingBuffer`)
+
+Both streaming adapters use a thread-safe `StreamingBuffer` to accumulate metadata observations in memory during each flush interval:
+- **Bounded Memory**: Maximum capacity ceiling (`maxEntries`, default 10,000 unique conversation keys). When the buffer is full, subsequent additions trigger early flushes or backpressure.
+- **In-Place Aggregation**: Observations sharing the same conversation key `(DeviceID, Destination, Protocol)` are aggregated in place (summing byte volumes and packet/connection counts, updating `ObservedAt` to the latest observed packet timestamp).
+- **Periodic Cadence**: Flush intervals are governed by a configurable ticker (`SENTINEL_STREAM_FLUSH_INTERVAL`, default `10s`). When the ticker fires, the active buffer is drained and flushed atomically to `ingest.Service.IngestBatch(ctx, observations)`.
+- **Deterministic Ordering**: Flushed batches are deterministically sorted by `(DeviceID, Destination, Protocol, ObservedAt)` ensuring idempotent processing.
+
+### Continuous PCAP Ingestion (`StreamingPacketCollector`)
+
+`collect.StreamingPacketCollector` supports:
+1. **Streaming Readers & Named Pipes / FIFOs**: Continuously ingests packets chunk-by-chunk from any `io.Reader` (such as `dumpcap` or `tcpdump` stdout piped into Sentinel).
+2. **Growing Capture Files (File Tailing)**: Configured with `WithStreamingTail(true)`, the collector reads up to the current end-of-file, sleeps briefly (50ms) for new packet data, and checks context cancellation, allowing live capture files to be continuously analyzed without restarting.
+
+### Live NetFlow v5 UDP Listener Daemon (`NetFlowListener`)
+
+`collect.NetFlowListener` binds a UDP socket to receive NetFlow v5 datagrams in real time:
+- Configurable listen address (e.g. `:2055` or `0.0.0.0:2055`).
+- Validates 24-byte NetFlow v5 global header and parses up to 30 flow records (48 bytes each) per UDP packet.
+- Resolves device endpoints via `attributeIPEndpoints` and maps transport protocols to canonical application identifiers (`dns`, `http`, `https`, `ntp`, etc.).
+- Aggregates records into `StreamingBuffer` and flushes batches to the observation store periodically.
+
+### Graceful Shutdown & Buffer Draining
+
+Streaming components implement clean termination semantics:
+- Context cancellation terminates read loops immediately.
+- For UDP listeners, the network socket is closed promptly to unblock active `ReadFrom` system calls.
+- Active buffers are drained and persisted using an independent bounded timeout context (`3s`) to ensure no inflight observations are dropped during shutdown.
 
 ---
 
-## 5. Usage Example
+## 5. Configuration Reference
+
+| Environment Variable | Type | Default | Description |
+|----------------------|------|---------|-------------|
+| `SENTINEL_COLLECTOR_SOURCE` | string | `""` | Collector source (`fixture`, `pcap`, `flow`, `netflow`, `none`). Inferred if omitted. |
+| `SENTINEL_PCAP_PATH` | string | `""` | Path to capture file, named pipe, or FIFO. |
+| `SENTINEL_PCAP_STREAM` | bool | `false` | Enable continuous streaming / tailing mode for PCAP collector. |
+| `SENTINEL_FLOW_PATH` | string | `""` | Path to router flow log file (JSON, CSV, or NetFlow v5). |
+| `SENTINEL_FLOW_FORMAT` | string | `"auto"` | Format of flow log file (`auto`, `json`, `csv`, `netflow5`). |
+| `SENTINEL_NETFLOW_LISTEN_ADDR` | string | `""` | UDP listen address for live NetFlow v5 datagrams (e.g. `:2055`). Automatically sets collector source to `netflow`. |
+| `SENTINEL_STREAM_FLUSH_INTERVAL` | duration | `10s` | Flush cadence for streaming packet collector and NetFlow UDP listener. |
+
+---
+
+## 6. Usage Examples
+
+### Continuous PCAP Streaming via Named Pipe or Live Tail
 
 ```go
-// 1. Set up device mapping
-mapper := collect.NewDeviceMapper()
-mapper.AddLocalSubnet("192.168.1.0/24")
-mapper.MapIP("192.168.1.50", "laptop-a")
-mapper.MapIP("192.168.1.20", "printer-office")
+streamCollector, err := collect.NewStreamingPacketCollector(
+    collect.WithStreamingPacketFile("/var/log/traffic.pcap"),
+    collect.WithStreamingTail(true),
+    collect.WithStreamingInterval(10 * time.Second),
+    collect.WithStreamingFlush(func(ctx context.Context, obs []core.Observation) error {
+        _, err := ingestService.IngestBatch(ctx, obs)
+        return err
+    }),
+)
+if err != nil {
+    log.Fatal(err)
+}
+defer streamCollector.Close()
 
-// 2. Instantiate collector from a capture stream or file
-file, _ := os.Open("capture.pcap")
-defer file.Close()
-collector := collect.NewPacketCollectorFromReader(file, collect.WithDeviceMapper(mapper))
+// Start background streaming
+if err := streamCollector.Start(ctx); err != nil {
+    log.Fatal(err)
+}
+```
 
-// 3. Ingest into Sentinel storage
-service, _ := ingest.New(collector, observationStore)
-observations, err := service.Ingest(ctx)
+### Live UDP NetFlow v5 Listener
+
+```go
+listener, err := collect.NewNetFlowListener(":2055",
+    collect.WithNetFlowInterval(10 * time.Second),
+    collect.WithNetFlowFlush(func(ctx context.Context, obs []core.Observation) error {
+        _, err := ingestService.IngestBatch(ctx, obs)
+        return err
+    }),
+)
+if err != nil {
+    log.Fatal(err)
+}
+defer listener.Close()
+
+// Start listening and flushing
+if err := listener.Start(ctx); err != nil {
+    log.Fatal(err)
+}
 ```

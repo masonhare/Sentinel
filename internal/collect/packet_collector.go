@@ -111,16 +111,16 @@ type pcapHeader struct {
 	linkType  uint32
 }
 
-func (c *PacketCollector) parsePCAP(ctx context.Context, r io.Reader) ([]core.Observation, error) {
+func readPCAPHeader(r io.Reader) (pcapHeader, error) {
 	headerBuf := make([]byte, 24)
 	if _, err := io.ReadFull(r, headerBuf); err != nil {
 		if errors.Is(err, io.EOF) {
-			return nil, ErrNoObservations
+			return pcapHeader{}, ErrNoObservations
 		}
 		if errors.Is(err, io.ErrUnexpectedEOF) {
-			return nil, fmt.Errorf("truncated pcap global header: %w", err)
+			return pcapHeader{}, fmt.Errorf("truncated pcap global header: %w", err)
 		}
-		return nil, fmt.Errorf("read pcap global header: %w", err)
+		return pcapHeader{}, fmt.Errorf("read pcap global header: %w", err)
 	}
 
 	var header pcapHeader
@@ -140,13 +140,51 @@ func (c *PacketCollector) parsePCAP(ctx context.Context, r io.Reader) ([]core.Ob
 		header.byteOrder = binary.LittleEndian
 		header.nanoSec = true
 	case headerBuf[0] == 0x0a && headerBuf[1] == 0x0d && headerBuf[2] == 0x0d && headerBuf[3] == 0x0a:
-		return nil, fmt.Errorf("pcapng format is not supported; export or convert to classic pcap format (e.g. using editcap -F pcap)")
+		return pcapHeader{}, fmt.Errorf("pcapng format is not supported; export or convert to classic pcap format (e.g. using editcap -F pcap)")
 	default:
-		return nil, fmt.Errorf("unsupported pcap magic bytes: 0x%02x 0x%02x 0x%02x 0x%02x (expected classic pcap)",
+		return pcapHeader{}, fmt.Errorf("unsupported pcap magic bytes: 0x%02x 0x%02x 0x%02x 0x%02x (expected classic pcap)",
 			headerBuf[0], headerBuf[1], headerBuf[2], headerBuf[3])
 	}
 
 	header.linkType = header.byteOrder.Uint32(headerBuf[20:24])
+	return header, nil
+}
+
+func readPCAPPacket(r io.Reader, header pcapHeader) (time.Time, uint32, []byte, error) {
+	pktHdrBuf := make([]byte, 16)
+	if _, err := io.ReadFull(r, pktHdrBuf); err != nil {
+		return time.Time{}, 0, nil, err
+	}
+
+	tsSec := header.byteOrder.Uint32(pktHdrBuf[0:4])
+	tsSubSec := header.byteOrder.Uint32(pktHdrBuf[4:8])
+	inclLen := header.byteOrder.Uint32(pktHdrBuf[8:12])
+	origLen := header.byteOrder.Uint32(pktHdrBuf[12:16])
+
+	var pktTime time.Time
+	if header.nanoSec {
+		pktTime = time.Unix(int64(tsSec), int64(tsSubSec)).UTC()
+	} else {
+		pktTime = time.Unix(int64(tsSec), int64(tsSubSec)*1000).UTC()
+	}
+
+	if inclLen > 65535 {
+		return time.Time{}, 0, nil, fmt.Errorf("packet length %d exceeds safety limit", inclLen)
+	}
+
+	pktData := make([]byte, inclLen)
+	if _, err := io.ReadFull(r, pktData); err != nil {
+		return time.Time{}, 0, nil, fmt.Errorf("read packet payload: %w", err)
+	}
+
+	return pktTime, origLen, pktData, nil
+}
+
+func (c *PacketCollector) parsePCAP(ctx context.Context, r io.Reader) ([]core.Observation, error) {
+	header, err := readPCAPHeader(r)
+	if err != nil {
+		return nil, err
+	}
 
 	// Aggregate only records at the same instant; retain historical timing.
 	type aggKey struct {
@@ -162,7 +200,6 @@ func (c *PacketCollector) parsePCAP(ctx context.Context, r io.Reader) ([]core.Ob
 	}
 
 	aggregates := make(map[aggKey]*aggVal)
-	pktHdrBuf := make([]byte, 16)
 
 	for {
 		select {
@@ -171,32 +208,12 @@ func (c *PacketCollector) parsePCAP(ctx context.Context, r io.Reader) ([]core.Ob
 		default:
 		}
 
-		if _, err := io.ReadFull(r, pktHdrBuf); err != nil {
+		pktTime, origLen, pktData, err := readPCAPPacket(r, header)
+		if err != nil {
 			if errors.Is(err, io.EOF) {
 				break
 			}
 			return nil, fmt.Errorf("read pcap packet header: %w", err)
-		}
-
-		tsSec := header.byteOrder.Uint32(pktHdrBuf[0:4])
-		tsSubSec := header.byteOrder.Uint32(pktHdrBuf[4:8])
-		inclLen := header.byteOrder.Uint32(pktHdrBuf[8:12])
-		origLen := header.byteOrder.Uint32(pktHdrBuf[12:16])
-
-		var pktTime time.Time
-		if header.nanoSec {
-			pktTime = time.Unix(int64(tsSec), int64(tsSubSec)).UTC()
-		} else {
-			pktTime = time.Unix(int64(tsSec), int64(tsSubSec)*1000).UTC()
-		}
-
-		if inclLen > 65535 {
-			return nil, fmt.Errorf("packet length %d exceeds safety limit", inclLen)
-		}
-
-		pktData := make([]byte, inclLen)
-		if _, err := io.ReadFull(r, pktData); err != nil {
-			return nil, fmt.Errorf("read packet payload: %w", err)
 		}
 
 		srcIP, dstIP, srcMAC, dstMAC, protocol, bytesTransferred := c.parsePacketPayload(header.linkType, pktData, origLen)
