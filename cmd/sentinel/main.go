@@ -8,9 +8,11 @@ import (
 	"os"
 	"os/signal"
 	"syscall"
+	"time"
 
 	"project-sentinel/internal/app"
 	"project-sentinel/internal/config"
+	"project-sentinel/internal/explain"
 	"project-sentinel/internal/httpapi"
 )
 
@@ -47,6 +49,19 @@ func runWithConfig(ctx context.Context, cancel context.CancelFunc, cfg config.Co
 	// Close before main calls os.Exit, including when Run fails.
 	defer func() { err = errors.Join(err, sentinel.Close()) }()
 	server.RegisterHealth(sentinel, cfg.Environment)
+	explanationTimeout := cfg.LLMTimeout
+	if explanationTimeout <= 0 {
+		explanationTimeout = 2 * time.Second
+	}
+	// Reserve time for a local fallback before the outer HTTP request deadline.
+	if explanationTimeout >= cfg.Timeout/2 {
+		explanationTimeout = cfg.Timeout / 2
+	}
+	explainer, err := explain.New(explain.Config{APIKey: cfg.LLMAPIKey, Endpoint: cfg.LLMEndpoint, Model: cfg.LLMModel, Timeout: explanationTimeout})
+	if err != nil {
+		return err
+	}
+	server.RegisterExplanations(sentinel.ChangeStore(), sentinel.BaselineStore(), explainer)
 	server.RegisterChanges(sentinel.ChangeStore())
 	server.RegisterTriage(sentinel.ChangeStore())
 	server.RegisterBaselines(sentinel.BaselineStore())

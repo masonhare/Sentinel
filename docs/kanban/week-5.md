@@ -49,10 +49,9 @@ notes UI) build upon core backend primitives (such as change store schema update
 
 | ID | Priority | Task | Outcome |
 | --- | --- | --- | --- |
-| W5-04 | Medium | Add optional AI natural language explanation service | An optional, pluggable LLM explanation component translates structured finding evidence into clear, user-friendly natural-language explanations (as specified in `Sentinel.pdf`), decoupled from core detection with local template fallbacks when no API key is provided. |
 | W5-05 | Medium | Implement continuous streaming collection pipeline | Collection adapters support continuous streaming input (such as FIFO named pipes, tailing captures, or live NetFlow UDP listener daemon) allowing continuous ingestion without manual capture stops. |
 | W5-06 | Medium | Build network behavioral audit and summary report generator | A CLI command and API endpoint (`GET /api/reports/summary`) generate executive behavioral audit reports (Markdown/JSON) across configurable historical periods, detailing active inventory, baseline drift, detected deviations, and resolution metrics. |
-| W5-07 | Medium | Enhance frontend triage UX with notes, baseline comparison, and explanations | The dashboard review experience provides an inline notes editor, baseline-vs-observed metric comparisons, AI explanation cards, and visual notification status indicators. |
+| W5-07 | Medium | Enhance frontend triage UX with notes, baseline comparison, and explanations | The dashboard review experience provides an inline notes editor, baseline-vs-observed metric comparisons, reuse of the W5-04 explanation card in review workflows, and visual notification status indicators. |
 | W5-08 | Low | Draft Week 6 Implementation Plan | `docs/kanban/week-6.md` defines the next milestone: production packaging (containerization/systemd), access control/authentication boundaries, high-throughput capture benchmarking, and final release readiness. |
 
 ## Ready
@@ -70,6 +69,7 @@ None
 | W5-01 | Highest | Implement multi-day evaluation suite and comparative experiment | Delivered automated multi-day simulation suite, baseline drift tolerance, scaling benchmark across 1/7/14/30-day horizons, and comparative experiment contrasting raw monitoring against behavioral analysis with CLI (`cmd/evaluate-benchmark`) and JSON artifacts. |
 | W5-02 | High | Add analyst investigation notes and review annotations | Implemented atomic partial status/notes/reviewer updates, camelCase API fields, backward-compatible SQLite annotation migration and persistence, replay preservation, and memory/SQLite/API regression coverage. |
 | W5-03 | High | Implement operational alerting and webhook notification dispatcher | Implemented thread-safe operational alert dispatcher supporting stdout structured JSON logs and outbound HTTP webhooks, minimum risk filtering (`SENTINEL_ALERT_MIN_RISK`), deduplication cooldown (`SENTINEL_ALERT_COOLDOWN`), escalation bypass, status reopening bypass, and non-blocking timeout resilience (`SENTINEL_ALERT_TIMEOUT`). |
+| W5-04 | Medium | Add optional AI natural language explanation service | Implemented per-finding explanation API, deterministic evidence templates, optional configured chat-completions adapter with bounded prompts and deadlines, labeled local fallback, connected Behavioral Analysis explanation card, and provider/API/configuration regression tests. |
 
 ---
 
@@ -193,6 +193,24 @@ Files expected:
 - `README.md`
 - `docs/kanban/week-5.md`
 
+Implementation notes: explanations are requested through
+`GET /api/changes/{id}/explanation`; detection and scoring remain independent.
+Templates operate without credentials. Optional `SENTINEL_LLM_API_KEY`,
+`SENTINEL_LLM_ENDPOINT`, `SENTINEL_LLM_MODEL`, and `SENTINEL_LLM_TIMEOUT` configure
+an external chat-completions provider. The server reserves request time for local
+fallback. Responses attribute template versus AI output and identify provider
+fallback without exposing diagnostics/secrets. Prompts contain bounded evidence
+and current-baseline context, exclude review notes, and distinguish historical
+findings from current state. Prompt constraints reduce unsupported assertions but
+do not establish factual correctness of AI text. Basic website explanation rendering is included in W5-04 at the user's request.
+The Behavioral Analysis card offers finding selection, explicit generation, AI/model
+attribution, local fallback notices, and loading/error/empty states. W5-07 retains
+notes editing, richer baseline comparisons, and notification settings.
+Tests use local providers to verify success, malformed responses, timeouts,
+offline fallback, empty evidence, read-only API behavior, and configuration.
+Local mock-provider tests cover failures. The user also verified a successful
+Gemini 3.5 Flash-Lite response on a saved PCAP finding.
+
 ### W5-05 task details
 
 Description: Expand network collection adapters to support continuous streaming ingestion without manual capture stops.
@@ -245,7 +263,7 @@ Acceptance criteria:
 
 - Change detail view allows operators to view, add, and update investigation notes and reviewer identity.
 - Evidence comparison view clearly visualizes baseline expectations versus observed metrics (e.g. expected volume range vs. observed spike, normal UTC hours vs. anomalous activity).
-- AI explanation card renders human-friendly summaries when available, with clear attribution (AI-generated vs. template-generated).
+- Reuse the per-finding explanation card delivered in W5-04 where needed in triage; preserve AI-generated versus template-generated attribution.
 - Webhook/alert configuration status is visible in Service Settings.
 - Responsive layout maintains usability across desktop and mobile screens.
 - Frontend lint and production build pass cleanly.

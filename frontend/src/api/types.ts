@@ -99,3 +99,14 @@ export type RuntimeConfig = {
   fixtureScenario: string;
   corsOrigins: string[];
 };
+
+export type ApiExplanation = {
+  changeId: string;
+  text: string;
+  source: "template" | "ai";
+  model?: string;
+  fallback: boolean;
+  fallbackReason?: string;
+  providerHttpStatus?: number;
+  baselineAvailable: boolean;
+};

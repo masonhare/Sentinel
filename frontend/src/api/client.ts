@@ -1,5 +1,6 @@
 import type {
   ApiBaseline,
+  ApiExplanation,
   ApiChange,
   ApiDevice,
   ApiError,
@@ -103,3 +104,6 @@ export const getOverview = (
   );
 export const getRuntime = (signal?: AbortSignal) =>
   getJson<RuntimeConfig>("/api/runtime", { signal });
+
+export const getExplanation = (id: string, signal?: AbortSignal) =>
+  getJson<ApiExplanation>(`/api/changes/${encodeURIComponent(id)}/explanation`, { signal });

@@ -1,0 +1,125 @@
+import { useEffect, useRef, useState } from "react";
+import type { ApiChange, ApiExplanation } from "./api/types";
+import { getExplanation } from "./api/client";
+import { Badge, Empty, Panel } from "./ui";
+import { date } from "./format";
+
+const failureMessages: Record<string, string> = {
+  provider_authentication_failed: "The AI provider rejected authentication.",
+  provider_permission_denied: "The AI provider denied access for this key or project.",
+  provider_quota_or_rate_limit: "The AI provider's quota or rate limit was reached.",
+  provider_endpoint_or_model_not_found: "The configured AI endpoint or model was not found.",
+  provider_invalid_request: "The AI provider rejected the request parameters.",
+  provider_http_error: "The AI provider returned an error.",
+  provider_invalid_response: "The AI provider returned an unsupported response.",
+  provider_output_truncated: "The AI provider's reply was cut short.",
+  provider_refused: "The AI provider declined to explain this finding.",
+  provider_timeout: "The AI provider took too long to respond.",
+  provider_unavailable: "The AI provider could not be reached.",
+};
+
+export default function ExplanationCard({ findings }: { findings: ApiChange[] }) {
+  const [selectedId, setSelectedId] = useState("");
+  const selected = findings.find((finding) => finding.id === selectedId) || findings[0];
+
+  return (
+    <Panel title="Behavioral explanation" className="explanation">
+      {selected ? (
+        <>
+          <label className="explanation-selector">
+            Finding to explain
+            <select
+              value={selected.id}
+              onChange={(event) => setSelectedId(event.target.value)}
+            >
+              {findings.map((finding, index) => (
+                <option key={finding.id} value={finding.id}>
+                  {index + 1}. {finding.summary.length > 100
+                    ? `${finding.summary.slice(0, 100)}…`
+                    : finding.summary}
+                </option>
+              ))}
+            </select>
+          </label>
+          <FindingExplanation key={`${selected.id}:${selected.updatedAt}`} finding={selected} />
+        </>
+      ) : (
+        <Empty>No recorded findings for this device to explain.</Empty>
+      )}
+    </Panel>
+  );
+}
+
+function FindingExplanation({ finding }: { finding: ApiChange }) {
+  const [result, setResult] = useState<ApiExplanation>();
+  const [error, setError] = useState("");
+  const [busy, setBusy] = useState(false);
+  const request = useRef<AbortController | null>(null);
+
+  useEffect(() => () => request.current?.abort(), []);
+
+  async function generate() {
+    request.current?.abort();
+    const controller = new AbortController();
+    request.current = controller;
+    setResult(undefined);
+    setError("");
+    setBusy(true);
+    try {
+      const explanation = await getExplanation(finding.id, controller.signal);
+      if (!controller.signal.aborted) {
+        if (explanation.changeId !== finding.id) throw new Error("The explanation did not match the selected finding.");
+        setResult(explanation);
+      }
+    } catch (failure) {
+      if (!controller.signal.aborted) {
+        setError(failure instanceof Error ? failure.message : "Explanation unavailable.");
+      }
+    } finally {
+      if (!controller.signal.aborted) setBusy(false);
+    }
+  }
+
+  return (
+    <div aria-busy={busy}>
+      <p className="explanation-finding">{finding.summary}</p>
+      <small>Recorded {date(finding.createdAt)} · Status: {finding.status}</small>
+      <div className="explanation-actions">
+        <button type="button" disabled={busy} onClick={generate}>
+          {busy ? "Generating explanation…" : result ? "Generate again" : "Generate explanation"}
+        </button>
+      </div>
+      {!result && !busy && !error && (
+        <p>Generate an explanation of this finding's recorded evidence and current baseline.</p>
+      )}
+      {busy && <p role="status">Requesting an explanation from the backend…</p>}
+      {error && <p role="alert" className="notice error">Explanation could not load: {error} Try again when the service is available.</p>}
+      {result && (
+        <div aria-live="polite">
+          <div className="explanation-provenance">
+            <Badge tone={result.source === "ai" ? "teal" : "blue"}>
+              {result.source === "ai" ? "AI-GENERATED" : "LOCAL TEMPLATE"}
+            </Badge>
+            {result.model && <small>Model: {result.model}</small>}
+          </div>
+          {result.fallback && (
+            <p role="status" className="notice">
+              {failureMessages[result.fallbackReason || ""] || "AI generation was unavailable."}
+              {result.providerHttpStatus ? ` HTTP ${result.providerHttpStatus}.` : ""}
+              {" "}Showing a local template explanation instead.
+            </p>
+          )}
+          <p className="explanation-text">{result.text}</p>
+          <small>
+            Current baseline: {result.baselineAvailable ? "available" : "not available"}.
+            {" "}This explains one recorded finding, not all device activity. Check the text against its evidence; it does not establish an attack.
+          </small>
+        </div>
+      )}
+      <p className="explanation-disclosure">
+        If AI is configured, generating sends limited finding evidence to that provider.
+        Otherwise the backend uses a local template. Viewing this page does not generate explanations automatically.
+      </p>
+    </div>
+  );
+}

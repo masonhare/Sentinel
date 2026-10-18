@@ -14,6 +14,7 @@ import {
   getObservations,
 } from "./api/client";
 import ObservationExplorer from "./ObservationExplorer";
+import ExplanationCard from "./ExplanationCard";
 import { previewBaseline, previewObservations } from "./data/designPreview";
 import type { DisplayDevice } from "./data/designPreview";
 import { AnimatedMetric, Badge, Chart, DeviceStatusWheel, Empty, Icon, Panel, ReviewDialog } from "./ui";
@@ -1192,20 +1193,7 @@ export function Analysis({
             Protocol baseline percentages are not supplied by the current API.
           </small>
         </Panel>
-        <Panel title="Behavioral explanation" className="explanation">
-          <Badge tone="blue">EVIDENCE SUMMARY</Badge>
-          <p>
-            {preview
-              ? "Device Laptop A is behaving differently from its historical patterns. Its traffic increased substantially during normal quiet hours and it communicated with a destination not previously observed on this network segment."
-              : findings.length
-                ? findings.map((c) => c.summary).join(" ")
-                : "No recorded behavioral findings for this device."}
-          </p>
-          <small>
-            This is a summary of recorded findings, not an AI-generated
-            explanation.
-          </small>
-        </Panel>
+        <ExplanationCard key={device?.deviceId || "none"} findings={findings} />
       </div>
       <Panel title="Fixture Evaluation & Export">
         <p>
