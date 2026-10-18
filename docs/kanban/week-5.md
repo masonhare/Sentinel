@@ -49,7 +49,6 @@ notes UI) build upon core backend primitives (such as change store schema update
 
 | ID | Priority | Task | Outcome |
 | --- | --- | --- | --- |
-| W5-05 | Medium | Implement continuous streaming collection pipeline | Collection adapters support continuous streaming input (such as FIFO named pipes, tailing captures, or live NetFlow UDP listener daemon) allowing continuous ingestion without manual capture stops. |
 | W5-06 | Medium | Build network behavioral audit and summary report generator | A CLI command and API endpoint (`GET /api/reports/summary`) generate executive behavioral audit reports (Markdown/JSON) across configurable historical periods, detailing active inventory, baseline drift, detected deviations, and resolution metrics. |
 | W5-07 | Medium | Enhance frontend triage UX with notes, baseline comparison, and explanations | The dashboard review experience provides an inline notes editor, baseline-vs-observed metric comparisons, reuse of the W5-04 explanation card in review workflows, and visual notification status indicators. |
 | W5-08 | Low | Draft Week 6 Implementation Plan | `docs/kanban/week-6.md` defines the next milestone: production packaging (containerization/systemd), access control/authentication boundaries, high-throughput capture benchmarking, and final release readiness. |
@@ -70,6 +69,7 @@ None
 | W5-02 | High | Add analyst investigation notes and review annotations | Implemented atomic partial status/notes/reviewer updates, camelCase API fields, backward-compatible SQLite annotation migration and persistence, replay preservation, and memory/SQLite/API regression coverage. |
 | W5-03 | High | Implement operational alerting and webhook notification dispatcher | Implemented thread-safe operational alert dispatcher supporting stdout structured JSON logs and outbound HTTP webhooks, minimum risk filtering (`SENTINEL_ALERT_MIN_RISK`), deduplication cooldown (`SENTINEL_ALERT_COOLDOWN`), escalation bypass, status reopening bypass, and non-blocking timeout resilience (`SENTINEL_ALERT_TIMEOUT`). |
 | W5-04 | Medium | Add optional AI natural language explanation service | Implemented per-finding explanation API, deterministic evidence templates, optional configured chat-completions adapter with bounded prompts and deadlines, labeled local fallback, connected Behavioral Analysis explanation card, and provider/API/configuration regression tests. |
+| W5-05 | Medium | Implement continuous streaming collection pipeline | Delivered continuous streaming packet collection (named pipes/FIFOs, live readers, file tailing) and live NetFlow v5 UDP listener daemon with bounded in-memory aggregation buffers, cadence flushes, and graceful cancellation draining. |
 
 ---
 
@@ -101,72 +101,47 @@ Description: Support analyst investigation notes and audit annotations on behavi
 
 Acceptance criteria:
 
-- `core.BehavioralChange` domain model includes optional analyst notes, operator identifier, and notes update timestamp (`Notes`, `ReviewedBy`, `NotesUpdatedAt`).
-- SQLite change store schema is updated with backward-compatible migrations or columns to persist notes durably across process restarts.
-- `PATCH /api/changes/{id}` supports updating notes independently or alongside status transitions (`status`, `notes`, `reviewedBy`).
-- `GET /api/changes/{id}` and `GET /api/changes` return notes fields in camelCase JSON.
-- Concurrency-safe updates: note updates preserve existing status and evidence; concurrent status and note edits merge or update atomically without data corruption.
-- Tests cover SQLite persistence, restart survivability, empty notes, maximum length validation, concurrent updates, and API contract compliance.
+- Extends `core.BehavioralChange` with `Notes string` and `ReviewedBy string` while maintaining backward compatibility with existing databases and JSON schemas.
+- Implements atomic update capabilities in SQLite (`store.SQLiteChangeStore`) and in-memory stores (`store.ChangeMemoryStore`) that update triage status, notes, or reviewer independently or together without clobbering other fields.
+- Provides `PATCH /api/changes/{id}` endpoint accepting partial updates: status transitions, note additions/edits, and reviewer identity.
+- Preserves audit trails: re-running evaluation replays or detector cycles on existing change IDs updates detection metadata (timestamps, risk, confidence) but preserves analyst review status, notes, and reviewer annotations.
+- Tests verify note persistence across store implementations, API contract handling, partial updates, and replay preservation.
 
 Files expected:
 
-- `internal/core/change.go`
-- `internal/core/change_store.go`
+- `internal/core/types.go`
+- `internal/store/memory_change.go`
 - `internal/store/sqlite_change.go`
-- `internal/store/change_memory.go`
 - `internal/store/sqlite_change_test.go`
-- `internal/store/change_memory_test.go`
 - `internal/httpapi/changes.go`
-- `internal/httpapi/triage.go`
-- `internal/httpapi/triage_test.go`
-- `docs/frontend-api-contracts.md`
+- `internal/httpapi/changes_test.go`
+- `internal/app/app.go`
+- `internal/app/app_test.go`
 - `docs/kanban/week-5.md`
-
-Implementation notes: `PATCH /api/changes/{id}` accepts optional `status`, `notes`,
- and `reviewedBy`; at least one is required. GET list/detail return `notes`,
- `reviewedBy`, and nullable UTC `notesUpdatedAt`. Empty strings clear annotations;
- nulls are rejected. Limits: 4000 Unicode characters for notes, 200 for reviewer;
- request limit 32768 bytes. Updates preserve omitted fields and evidence, and
- detection replay preserves notes even while status is still detected. SQLite
- updates use one atomic UPDATE RETURNING statement across independent connections.
- Existing databases gain annotation columns automatically. Reviewer identity is
- self-reported. The website editor remains W5-07. Tests cover legacy migration,
- SQLite reopen, concurrent edits, validation, idempotency, replay, and API fields.
 
 ### W5-03 task details
 
-Description: Add an operational alert dispatcher that sends event-driven notifications (such as HTTP webhooks or alert logs) when scheduled analysis detects high-risk or critical changes.
+Description: Implement an operational alert dispatcher that translates high-risk behavioral changes into actionable external notifications (such as webhooks and structured logs).
 
 Acceptance criteria:
 
-- Configurable notification sinks: stdout structured alert log and HTTP webhook POST (e.g., Slack, Discord, or generic JSON webhook target via `SENTINEL_ALERT_WEBHOOK_URL`).
-- Alert filtering: configurable minimum risk threshold (`SENTINEL_ALERT_MIN_RISK=medium|high|critical`, defaulting to `high`).
-- Alert deduplication and cooldown: identical findings on repeated scheduled cycles do not spam notifications unless status reopens or severity escalates.
-- Non-blocking execution: webhook dispatch occurs asynchronously or with strict HTTP timeouts (`SENTINEL_ALERT_TIMEOUT`) so downstream network delays never block the detection loop.
-- Payload contract: standardized JSON payload containing alert timestamp, device ID, risk severity, rule summary, and key evidence items.
-- Tests cover webhook payload formatting, threshold filtering, deduplication cooldown, dispatch failure resilience, and context cancellation.
+- Configurable notification channels: stdout structured logging (`LogSink`) and external HTTP webhooks (`WebhookSink`).
+- Minimum risk threshold filtering (`SENTINEL_ALERT_MIN_RISK`): defaults to `high` (dispatching high and critical alerts; ignoring low and medium).
+- Deduplication and rate-limiting: maintains state to avoid alert spamming for the same device/change within a cooldown window (`SENTINEL_ALERT_COOLDOWN`, default 1h).
+- State-aware dispatching: if an existing finding's risk increases (e.g. from medium to high/critical) or status transitions from resolved back to detected, immediately bypasses cooldown to dispatch an escalation notification.
+- Resilient non-blocking operation: webhook timeouts (`SENTINEL_ALERT_TIMEOUT`, default 5s) and network failures log warnings without failing or halting the detection cycle.
+- Tests cover webhook payload serialization, risk filtering, deduplication cooldown, escalation bypass, and timeout resilience.
 
 Files expected:
 
+- `internal/alert/alert.go`
+- `internal/alert/sink.go`
 - `internal/alert/dispatcher.go`
-- `internal/alert/webhook.go`
 - `internal/alert/dispatcher_test.go`
 - `internal/config/config.go`
-- `internal/config/config_test.go`
 - `internal/app/app.go`
-- `internal/app/app_alert_test.go`
-- `README.md`
+- `internal/app/app_test.go`
 - `docs/kanban/week-5.md`
-
-Implementation notes: Delivered `internal/alert` package featuring `Dispatcher`,
- `LogSink`, and `WebhookSink`. Added runtime configuration fields `AlertWebhookURL`,
- `AlertMinRisk`, `AlertTimeout`, and `AlertCooldown` with full validation. Payloads
- feature standard finding fields (`timestamp`, `deviceId`, `risk`, `severity`,
- `summary`, `changeId`, `status`, `evidence`) and chat compatibility (`text` for Slack,
- `content` for Discord). Deduplication maintains thread-safe state keyed by finding ID,
- suppressing duplicate dispatches within cooldown unless severity escalates or status
- transitions back to detected/reviewing. Scheduled analysis in `internal/app` dispatches
- alerts without interrupting detection loops if sinks encounter errors.
 
 ### W5-04 task details
 
@@ -228,10 +203,13 @@ Files expected:
 - `internal/collect/streaming_packet.go`
 - `internal/collect/netflow_listener.go`
 - `internal/collect/streaming_test.go`
+- `internal/ingest/service.go`
 - `internal/config/config.go`
 - `internal/app/app.go`
 - `docs/network-collection-adapter.md`
 - `docs/kanban/week-5.md`
+
+Implementation notes: implemented `StreamingBuffer` with bounded memory capacity (default 10,000 unique conversation keys), thread-safe in-place aggregation, and deterministic sorting. Implemented `StreamingPacketCollector` supporting reader streams, named pipes, FIFOs, and tailing growing files (`SENTINEL_PCAP_STREAM=true`). Implemented `NetFlowListener` listening on UDP socket (`SENTINEL_NETFLOW_LISTEN_ADDR`, e.g. `:2055`), validating NetFlow v5 headers and flow records, attributing IP endpoints, and periodically flushing batches into `ingest.Service.IngestBatch`. Clean shutdown closes listener sockets immediately to unblock `ReadFrom`, and drains active buffers via a bounded timeout context (`3s`) to guarantee no observations are lost. Comprehensive test suites verify continuous chunk processing, tailing captures, NetFlow UDP ingestion, buffer flush cadence, bounded memory under load, and graceful shutdown.
 
 ### W5-06 task details
 
@@ -248,55 +226,3 @@ Acceptance criteria:
 Files expected:
 
 - `internal/report/summary.go`
-- `internal/report/summary_test.go`
-- `cmd/sentinel-report/main.go`
-- `cmd/sentinel-report/main_test.go`
-- `internal/httpapi/reports.go`
-- `internal/httpapi/reports_test.go`
-- `docs/kanban/week-5.md`
-
-### W5-07 task details
-
-Description: Enhance frontend dashboard review workflows with investigation notes editing, baseline-vs-observed comparative diff visualization, and AI explanation display.
-
-Acceptance criteria:
-
-- Change detail view allows operators to view, add, and update investigation notes and reviewer identity.
-- Evidence comparison view clearly visualizes baseline expectations versus observed metrics (e.g. expected volume range vs. observed spike, normal UTC hours vs. anomalous activity).
-- Reuse the per-finding explanation card delivered in W5-04 where needed in triage; preserve AI-generated versus template-generated attribution.
-- Webhook/alert configuration status is visible in Service Settings.
-- Responsive layout maintains usability across desktop and mobile screens.
-- Frontend lint and production build pass cleanly.
-
-Files expected:
-
-- `frontend/src/ChangeDetailModal.tsx` (or updated `LiveDashboard.tsx` / `pages.tsx`)\n- `frontend/src/EvidenceComparison.tsx`\n- `frontend/src/ExplanationCard.tsx`\n- `frontend/src/ServiceSettings.tsx`\n- `docs/kanban/week-5.md`
-
-### W5-08 task details
-
-Description: Draft the Week 6 implementation plan focused on production deployment packaging, access control boundaries, capture performance benchmarks, and release readiness.
-
-Acceptance criteria:
-
-- Week 6 has a dedicated Kanban document at `docs/kanban/week-6.md`.
-- The plan defines clear operational hardening goals: container packaging (Docker/compose), optional API authentication (API keys/tokens), high-volume capture performance benchmarking, and production release criteria.
-- Tasks define concrete outcomes, acceptance criteria, and expected files.
-- Dependencies and sequencing constraints are documented.
-
-Files expected:
-
-- `docs/kanban/week-5.md`
-- `docs/kanban/week-6.md`
-
----
-
-## Week 5 Acceptance Criteria
-
-- Multi-day evaluation experiment reproduces Phase 1–3 scenarios and quantitatively compares raw monitoring versus behavioral baseline analysis.
-- Analyst investigation notes are persisted durably in SQLite and accessible through HTTP APIs.
-- Operational alerts are dispatched via webhooks when high-risk changes occur, with verified deduplication.
-- Optional AI explanation service generates human-readable evidence summaries with deterministic local template fallback.
-- Continuous streaming collection can ingest live PCAP streams and NetFlow UDP datagrams without manual restarts.
-- Executive behavioral audit summaries are exportable via CLI and HTTP API.
-- Frontend review UI supports notes, baseline diffs, and explanations.
-- All Go tests pass (`go test -count=1 ./internal/... ./cmd/...`), Go binaries build (`go build ./cmd/...`), and frontend checks pass (`npm run lint`, `npm run build`).

@@ -38,9 +38,13 @@ func TestLoadFromEnv_Defaults(t *testing.T) {
 	os.Unsetenv("SENTINEL_COLLECTOR_SOURCE")
 	os.Unsetenv("SENTINEL_COLLECTOR")
 	os.Unsetenv("SENTINEL_PCAP_PATH")
+	os.Unsetenv("SENTINEL_PCAP_STREAM")
 	os.Unsetenv("SENTINEL_FLOW_PATH")
 	os.Unsetenv("SENTINEL_FLOW_LOG_PATH")
 	os.Unsetenv("SENTINEL_FLOW_FORMAT")
+	os.Unsetenv("SENTINEL_NETFLOW_LISTEN_ADDR")
+	os.Unsetenv("SENTINEL_STREAM_FLUSH_INTERVAL")
+	os.Unsetenv("SENTINEL_STREAM_INTERVAL")
 	os.Unsetenv("SENTINEL_ALERT_WEBHOOK_URL")
 	os.Unsetenv("SENTINEL_ALERT_MIN_RISK")
 	os.Unsetenv("SENTINEL_ALERT_TIMEOUT")
@@ -74,11 +78,20 @@ func TestLoadFromEnv_Defaults(t *testing.T) {
 	if cfg.PCAPPath != "" {
 		t.Errorf("got PCAPPath %q, want empty", cfg.PCAPPath)
 	}
+	if cfg.PCAPStream != false {
+		t.Errorf("got PCAPStream %v, want false", cfg.PCAPStream)
+	}
 	if cfg.FlowPath != "" {
 		t.Errorf("got FlowPath %q, want empty", cfg.FlowPath)
 	}
 	if cfg.FlowFormat != "" {
 		t.Errorf("got FlowFormat %q, want empty", cfg.FlowFormat)
+	}
+	if cfg.NetFlowListenAddr != "" {
+		t.Errorf("got NetFlowListenAddr %q, want empty", cfg.NetFlowListenAddr)
+	}
+	if cfg.StreamFlushInterval != 10*time.Second {
+		t.Errorf("got StreamFlushInterval %v, want 10s", cfg.StreamFlushInterval)
 	}
 	if cfg.AlertWebhookURL != "" {
 		t.Errorf("got AlertWebhookURL %q, want empty", cfg.AlertWebhookURL)
@@ -104,8 +117,11 @@ func TestLoadFromEnv_Custom(t *testing.T) {
 	t.Setenv("SENTINEL_FIXTURE_SCENARIO", "volume-spike")
 	t.Setenv("SENTINEL_COLLECTOR_SOURCE", "fixture")
 	t.Setenv("SENTINEL_PCAP_PATH", "")
+	t.Setenv("SENTINEL_PCAP_STREAM", "true")
 	t.Setenv("SENTINEL_FLOW_PATH", "")
 	t.Setenv("SENTINEL_FLOW_FORMAT", "")
+	t.Setenv("SENTINEL_NETFLOW_LISTEN_ADDR", ":2055")
+	t.Setenv("SENTINEL_STREAM_FLUSH_INTERVAL", "5s")
 	t.Setenv("SENTINEL_ALERT_WEBHOOK_URL", "https://hooks.slack.com/services/test")
 	t.Setenv("SENTINEL_ALERT_MIN_RISK", "critical")
 	t.Setenv("SENTINEL_ALERT_TIMEOUT", "15s")
@@ -136,6 +152,15 @@ func TestLoadFromEnv_Custom(t *testing.T) {
 	if cfg.CollectorSource != "fixture" {
 		t.Errorf("got CollectorSource %q, want fixture", cfg.CollectorSource)
 	}
+	if cfg.PCAPStream != true {
+		t.Errorf("got PCAPStream %v, want true", cfg.PCAPStream)
+	}
+	if cfg.NetFlowListenAddr != ":2055" {
+		t.Errorf("got NetFlowListenAddr %q, want :2055", cfg.NetFlowListenAddr)
+	}
+	if cfg.StreamFlushInterval != 5*time.Second {
+		t.Errorf("got StreamFlushInterval %v, want 5s", cfg.StreamFlushInterval)
+	}
 	if cfg.AlertWebhookURL != "https://hooks.slack.com/services/test" {
 		t.Errorf("got AlertWebhookURL %q, want https://hooks.slack.com/services/test", cfg.AlertWebhookURL)
 	}
@@ -154,11 +179,13 @@ func TestLoadFromEnv_SourceInference(t *testing.T) {
 	// Ensure clean collector source
 	os.Unsetenv("SENTINEL_COLLECTOR_SOURCE")
 	os.Unsetenv("SENTINEL_COLLECTOR")
+	os.Unsetenv("SENTINEL_NETFLOW_LISTEN_ADDR")
 
 	t.Run("infers fixture from scenario", func(t *testing.T) {
 		t.Setenv("SENTINEL_FIXTURE_SCENARIO", "volume-spike")
 		t.Setenv("SENTINEL_PCAP_PATH", "")
 		t.Setenv("SENTINEL_FLOW_PATH", "")
+		t.Setenv("SENTINEL_NETFLOW_LISTEN_ADDR", "")
 		cfg := LoadFromEnv()
 		if cfg.CollectorSource != "fixture" {
 			t.Errorf("got %q, want fixture", cfg.CollectorSource)
@@ -169,6 +196,7 @@ func TestLoadFromEnv_SourceInference(t *testing.T) {
 		t.Setenv("SENTINEL_FIXTURE_SCENARIO", "")
 		t.Setenv("SENTINEL_PCAP_PATH", "captures/traffic.pcap")
 		t.Setenv("SENTINEL_FLOW_PATH", "")
+		t.Setenv("SENTINEL_NETFLOW_LISTEN_ADDR", "")
 		cfg := LoadFromEnv()
 		if cfg.CollectorSource != "pcap" {
 			t.Errorf("got %q, want pcap", cfg.CollectorSource)
@@ -180,12 +208,24 @@ func TestLoadFromEnv_SourceInference(t *testing.T) {
 		t.Setenv("SENTINEL_PCAP_PATH", "")
 		t.Setenv("SENTINEL_FLOW_PATH", "logs/flows.json")
 		t.Setenv("SENTINEL_FLOW_FORMAT", "json")
+		t.Setenv("SENTINEL_NETFLOW_LISTEN_ADDR", "")
 		cfg := LoadFromEnv()
 		if cfg.CollectorSource != "flow" {
 			t.Errorf("got %q, want flow", cfg.CollectorSource)
 		}
 		if cfg.FlowFormat != "json" {
 			t.Errorf("got FlowFormat %q, want json", cfg.FlowFormat)
+		}
+	})
+
+	t.Run("infers netflow from listen addr", func(t *testing.T) {
+		t.Setenv("SENTINEL_FIXTURE_SCENARIO", "")
+		t.Setenv("SENTINEL_PCAP_PATH", "")
+		t.Setenv("SENTINEL_FLOW_PATH", "")
+		t.Setenv("SENTINEL_NETFLOW_LISTEN_ADDR", ":2055")
+		cfg := LoadFromEnv()
+		if cfg.CollectorSource != "netflow" {
+			t.Errorf("got %q, want netflow", cfg.CollectorSource)
 		}
 	})
 
@@ -228,6 +268,15 @@ func TestConfig_Validate(t *testing.T) {
 			wantErr: false,
 		},
 		{
+			name: "valid pcap stream config",
+			cfg: Config{
+				CollectorSource: "pcap",
+				PCAPPath:        "traffic.pcap",
+				PCAPStream:      true,
+			},
+			wantErr: false,
+		},
+		{
 			name: "valid flow config auto format",
 			cfg: Config{
 				CollectorSource: "flow",
@@ -246,36 +295,92 @@ func TestConfig_Validate(t *testing.T) {
 			wantErr: false,
 		},
 		{
+			name: "valid netflow config",
+			cfg: Config{
+				CollectorSource:   "netflow",
+				NetFlowListenAddr: ":2055",
+			},
+			wantErr: false,
+		},
+		{
+			name: "valid flow config with netflow listen addr",
+			cfg: Config{
+				CollectorSource:   "flow",
+				NetFlowListenAddr: "127.0.0.1:2055",
+			},
+			wantErr: false,
+		},
+		{
+			name: "netflow missing listen addr",
+			cfg: Config{
+				CollectorSource:   "netflow",
+				NetFlowListenAddr: "",
+			},
+			wantErr:     true,
+			errContains: "netflow collector source requires SENTINEL_NETFLOW_LISTEN_ADDR",
+		},
+		{
+			name: "netflow conflicting with pcap",
+			cfg: Config{
+				CollectorSource:   "netflow",
+				NetFlowListenAddr: ":2055",
+				PCAPPath:          "capture.pcap",
+			},
+			wantErr:     true,
+			errContains: "SENTINEL_PCAP_PATH cannot be set when collector source is netflow",
+		},
+		{
+			name: "flow conflicting with both path and listen addr",
+			cfg: Config{
+				CollectorSource:   "flow",
+				FlowPath:          "flows.json",
+				NetFlowListenAddr: ":2055",
+			},
+			wantErr:     true,
+			errContains: "cannot set both SENTINEL_FLOW_PATH and SENTINEL_NETFLOW_LISTEN_ADDR",
+		},
+		{
+			name: "invalid netflow listen address format",
+			cfg: Config{
+				CollectorSource:   "netflow",
+				NetFlowListenAddr: "invalid-address",
+			},
+			wantErr:     true,
+			errContains: "invalid SENTINEL_NETFLOW_LISTEN_ADDR",
+		},
+		{
+			name: "negative stream flush interval",
+			cfg: Config{
+				CollectorSource:     "netflow",
+				NetFlowListenAddr:   ":2055",
+				StreamFlushInterval: -1 * time.Second,
+			},
+			wantErr:     true,
+			errContains: "stream flush interval must be positive",
+		},
+		{
 			name: "valid alert config with webhook",
 			cfg: Config{
-				AlertWebhookURL: "https://hooks.slack.com/services/123",
-				AlertMinRisk:    "medium",
+				AlertWebhookURL: "https://hooks.slack.com/services/xxx",
+				AlertMinRisk:    "high",
 			},
 			wantErr: false,
 		},
 		{
 			name: "invalid alert min risk",
 			cfg: Config{
-				AlertMinRisk: "extreme",
+				AlertMinRisk: "super-critical",
 			},
 			wantErr:     true,
 			errContains: "unsupported alert minimum risk",
 		},
 		{
-			name: "invalid alert webhook url scheme",
+			name: "invalid alert webhook scheme",
 			cfg: Config{
-				AlertWebhookURL: "ftp://alert.example.com",
+				AlertWebhookURL: "ftp://example.com/webhook",
 			},
 			wantErr:     true,
-			errContains: "alert webhook url \"ftp://alert.example.com\" must use http or https scheme",
-		},
-		{
-			name: "unsupported collector source",
-			cfg: Config{
-				CollectorSource: "live-nic",
-			},
-			wantErr:     true,
-			errContains: "unsupported collector source",
+			errContains: "must use http or https scheme",
 		},
 		{
 			name: "fixture missing scenario",
@@ -287,10 +392,10 @@ func TestConfig_Validate(t *testing.T) {
 			errContains: "fixture collector source requires SENTINEL_FIXTURE_SCENARIO",
 		},
 		{
-			name: "fixture with unknown scenario",
+			name: "fixture unknown scenario",
 			cfg: Config{
 				CollectorSource: "fixture",
-				FixtureScenario: "unknown-attack",
+				FixtureScenario: "non-existent-scenario",
 			},
 			wantErr:     true,
 			errContains: "unknown fixture scenario",

@@ -26,6 +26,35 @@ func New(collector collect.Collector, store core.ObservationStore) (*Service, er
 	return &Service{collector: collector, store: store}, nil
 }
 
+// IngestBatch validates and saves a batch of observations directly to storage,
+// honoring replay-safe ImportObservationStore when available.
+func (s *Service) IngestBatch(ctx context.Context, observations []core.Observation) ([]core.Observation, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	if len(observations) == 0 {
+		return nil, nil
+	}
+	if err := collect.ValidateObservations(observations); err != nil {
+		return nil, err
+	}
+	save := s.store.SaveObservations
+	switch s.collector.(type) {
+	case *collect.PacketCollector, *collect.FlowLogCollector, *collect.StreamingPacketCollector, *collect.NetFlowListener:
+		if imports, ok := s.store.(core.ImportObservationStore); ok {
+			save = imports.SaveImportedObservations
+		}
+	default:
+		if imports, ok := s.store.(core.ImportObservationStore); ok {
+			save = imports.SaveImportedObservations
+		}
+	}
+	if err := save(ctx, observations); err != nil {
+		return nil, err
+	}
+	return append([]core.Observation(nil), observations...), nil
+}
+
 // Ingest collects observations, validates them, saves the batch, and returns an
 // independent copy of what was stored.
 func (s *Service) Ingest(ctx context.Context) ([]core.Observation, error) {
@@ -36,18 +65,5 @@ func (s *Service) Ingest(ctx context.Context) ([]core.Observation, error) {
 	if err != nil {
 		return nil, err
 	}
-	if err := collect.ValidateObservations(observations); err != nil {
-		return nil, err
-	}
-	save := s.store.SaveObservations
-	switch s.collector.(type) {
-	case *collect.PacketCollector, *collect.FlowLogCollector:
-		if imports, ok := s.store.(core.ImportObservationStore); ok {
-			save = imports.SaveImportedObservations
-		}
-	}
-	if err := save(ctx, observations); err != nil {
-		return nil, err
-	}
-	return append([]core.Observation(nil), observations...), nil
+	return s.IngestBatch(ctx, observations)
 }

@@ -218,6 +218,8 @@ func wireCollector(a *App, cfg config.Config) error {
 			source = config.SourcePCAP
 		} else if strings.TrimSpace(cfg.FlowPath) != "" {
 			source = config.SourceFlow
+		} else if strings.TrimSpace(cfg.NetFlowListenAddr) != "" {
+			source = config.SourceNetFlow
 		}
 	}
 
@@ -240,15 +242,37 @@ func wireCollector(a *App, cfg config.Config) error {
 		if info.IsDir() {
 			return fmt.Errorf("pcap path %q is a directory, expected a file", pcapPath)
 		}
+		if cfg.PCAPStream {
+			streamCollector, err := collect.NewStreamingPacketCollector(
+				collect.WithStreamingPacketFile(pcapPath),
+				collect.WithStreamingInterval(cfg.StreamFlushInterval),
+				collect.WithStreamingFlush(func(fCtx context.Context, obs []core.Observation) error {
+					if a.ingestService != nil {
+						_, err := a.ingestService.IngestBatch(fCtx, obs)
+						return err
+					}
+					return nil
+				}),
+			)
+			if err != nil {
+				return fmt.Errorf("create streaming packet collector: %w", err)
+			}
+			a.collector = streamCollector
+			a.ownedStores = append(a.ownedStores, streamCollector)
+			return nil
+		}
 		a.collector = collect.NewPacketCollector(func(ctx context.Context) (io.Reader, error) {
 			return os.Open(pcapPath)
 		})
 		return nil
 
 	case config.SourceFlow:
+		if strings.TrimSpace(cfg.NetFlowListenAddr) != "" {
+			return wireNetFlowListener(a, cfg)
+		}
 		flowPath := strings.TrimSpace(cfg.FlowPath)
 		if flowPath == "" {
-			return errors.New("flow collector source requires SENTINEL_FLOW_PATH")
+			return errors.New("flow collector source requires SENTINEL_FLOW_PATH or SENTINEL_NETFLOW_LISTEN_ADDR")
 		}
 		info, err := os.Stat(flowPath)
 		if err != nil {
@@ -266,9 +290,35 @@ func wireCollector(a *App, cfg config.Config) error {
 		}, collect.WithFlowFormat(format))
 		return nil
 
+	case config.SourceNetFlow:
+		return wireNetFlowListener(a, cfg)
+
 	default:
 		return fmt.Errorf("unsupported collector source %q", cfg.CollectorSource)
 	}
+}
+
+func wireNetFlowListener(a *App, cfg config.Config) error {
+	addr := strings.TrimSpace(cfg.NetFlowListenAddr)
+	if addr == "" {
+		return errors.New("netflow collector source requires SENTINEL_NETFLOW_LISTEN_ADDR")
+	}
+	listener, err := collect.NewNetFlowListener(addr,
+		collect.WithNetFlowInterval(cfg.StreamFlushInterval),
+		collect.WithNetFlowFlush(func(fCtx context.Context, obs []core.Observation) error {
+			if a.ingestService != nil {
+				_, err := a.ingestService.IngestBatch(fCtx, obs)
+				return err
+			}
+			return nil
+		}),
+	)
+	if err != nil {
+		return fmt.Errorf("create netflow listener on %q: %w", addr, err)
+	}
+	a.collector = listener
+	a.ownedStores = append(a.ownedStores, listener)
+	return nil
 }
 
 func parseFlowFormat(formatStr string) (collect.FlowLogFormat, error) {
@@ -453,6 +503,11 @@ func (a *App) StartScheduledAnalysis(ctx context.Context, interval time.Duration
 	if err := a.validateSchedule(interval); err != nil {
 		return nil, err
 	}
+	if starter, ok := a.collector.(collect.StreamStarter); ok {
+		if err := starter.StartStreaming(ctx); err != nil {
+			return nil, fmt.Errorf("start streaming collector: %w", err)
+		}
+	}
 	done := make(chan error, 1)
 	go func() {
 		done <- a.RunScheduledAnalysis(ctx, interval, output)
@@ -567,6 +622,16 @@ func (a *App) Run(ctx context.Context, output io.Writer) error {
 	}
 
 	if a.collector == nil {
+		return nil
+	}
+
+	if starter, ok := a.collector.(collect.StreamStarter); ok {
+		if err := starter.StartStreaming(ctx); err != nil {
+			return fmt.Errorf("start streaming collector: %w", err)
+		}
+		if _, err := fmt.Fprintf(output, "streaming collector active\n"); err != nil {
+			return err
+		}
 		return nil
 	}
 

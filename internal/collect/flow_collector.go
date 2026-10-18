@@ -19,42 +19,38 @@ import (
 	"project-sentinel/internal/core"
 )
 
+// FlowLogFormat represents supported flow log file encodings.
+type FlowLogFormat string
+
+const (
+	FormatAuto      FlowLogFormat = "auto"
+	FormatNetFlowV5 FlowLogFormat = "netflow5"
+	FormatJSON      FlowLogFormat = "json"
+	FormatCSV       FlowLogFormat = "csv"
+)
+
 // FlowReaderProvider produces an io.Reader containing flow log data.
 type FlowReaderProvider func(ctx context.Context) (io.Reader, error)
 
 // FlowLogCollectorOption configures a FlowLogCollector.
 type FlowLogCollectorOption func(*FlowLogCollector)
 
-// FlowLogFormat represents the supported format of a flow log stream.
-type FlowLogFormat string
-
-const (
-	// FormatAuto automatically detects JSON, CSV, or NetFlow v5.
-	FormatAuto FlowLogFormat = "auto"
-	// FormatJSON indicates line-delimited JSON flow records.
-	FormatJSON FlowLogFormat = "json"
-	// FormatCSV indicates comma-separated flow records.
-	FormatCSV FlowLogFormat = "csv"
-	// FormatNetFlowV5 indicates Cisco/OpenWrt NetFlow v5 binary datagrams.
-	FormatNetFlowV5 FlowLogFormat = "netflow5"
-)
-
-// FlowLogCollector parses router flow logs (JSON, CSV, or NetFlow v5 datagrams)
-// into normalized core.Observation slices.
+// FlowLogCollector ingests network flow metadata from router flow logs
+// (NetFlow v5 binary datagrams, JSON lines, or CSV files).
 type FlowLogCollector struct {
 	provider FlowReaderProvider
 	format   FlowLogFormat
 	mapper   *DeviceMapper
 }
 
-// WithFlowFormat sets the expected log format.
+// WithFlowFormat sets the flow log format (defaults to FormatAuto).
 func WithFlowFormat(f FlowLogFormat) FlowLogCollectorOption {
 	return func(c *FlowLogCollector) {
 		c.format = f
 	}
 }
 
-// WithFlowDeviceMapper sets a custom DeviceMapper for device resolution.
+// WithFlowDeviceMapper sets a custom DeviceMapper for device identification.
 func WithFlowDeviceMapper(m *DeviceMapper) FlowLogCollectorOption {
 	return func(c *FlowLogCollector) {
 		if m != nil {
@@ -63,7 +59,7 @@ func WithFlowDeviceMapper(m *DeviceMapper) FlowLogCollectorOption {
 	}
 }
 
-// NewFlowLogCollector creates a collector with the given reader provider and options.
+// NewFlowLogCollector creates a FlowLogCollector from a reader provider.
 func NewFlowLogCollector(provider FlowReaderProvider, opts ...FlowLogCollectorOption) *FlowLogCollector {
 	c := &FlowLogCollector{
 		provider: provider,
@@ -83,7 +79,8 @@ func NewFlowLogCollectorFromReader(r io.Reader, opts ...FlowLogCollectorOption) 
 	}, opts...)
 }
 
-// Collect reads flow records from the configured source, normalizes and aggregates them.
+// Collect reads flow metadata from the configured source, normalizes and aggregates records,
+// and returns validated core observations.
 func (c *FlowLogCollector) Collect(ctx context.Context) ([]core.Observation, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
@@ -142,6 +139,27 @@ func (c *FlowLogCollector) Collect(ctx context.Context) ([]core.Observation, err
 	return aggregated, nil
 }
 
+// ListenUDP starts a UDP listener on listenAddr for live NetFlow v5 datagrams,
+// buffering observations into measurement intervals, and flushing periodically.
+func (c *FlowLogCollector) ListenUDP(ctx context.Context, listenAddr string, interval time.Duration, flush func(context.Context, []core.Observation) error) error {
+	listener, err := NewNetFlowListener(listenAddr,
+		WithNetFlowDeviceMapper(c.mapper),
+		WithNetFlowInterval(interval),
+		WithNetFlowFlush(flush),
+	)
+	if err != nil {
+		return err
+	}
+	defer listener.Close()
+
+	if err := listener.Start(ctx); err != nil {
+		return err
+	}
+
+	<-ctx.Done()
+	return ctx.Err()
+}
+
 func detectFormat(br *bufio.Reader) FlowLogFormat {
 	peek, err := br.Peek(4)
 	if err != nil || len(peek) < 2 {
@@ -165,21 +183,26 @@ func detectFormat(br *bufio.Reader) FlowLogFormat {
 
 type jsonFlowRecord struct {
 	DeviceID    string    `json:"deviceId"`
-	SrcIP       string    `json:"src_ip"`
 	Destination string    `json:"destination"`
-	DstIP       string    `json:"dst_ip"`
 	Protocol    string    `json:"protocol"`
-	Proto       string    `json:"proto"`
 	Bytes       int64     `json:"bytes"`
 	Connections int       `json:"connections"`
-	Packets     int       `json:"packets"`
-	ObservedAt  time.Time `json:"observedAt"`
 	Timestamp   string    `json:"timestamp"`
-	TimeStr     string    `json:"time"`
+	ObservedAt  time.Time `json:"observedAt"`
+
+	// Also support alternate common flow export field names
+	SrcIP   string `json:"src_ip"`
+	DstIP   string `json:"dst_ip"`
+	Proto   string `json:"proto"`
+	Packets int    `json:"packets"`
+	TimeStr string `json:"time"`
 }
 
 func (c *FlowLogCollector) parseJSON(ctx context.Context, r io.Reader) ([]core.Observation, error) {
 	scanner := bufio.NewScanner(r)
+	// Allow larger buffer for long JSON lines
+	scanner.Buffer(make([]byte, 64*1024), 1024*1024)
+
 	var list []core.Observation
 
 	for scanner.Scan() {
@@ -190,22 +213,13 @@ func (c *FlowLogCollector) parseJSON(ctx context.Context, r io.Reader) ([]core.O
 		}
 
 		line := strings.TrimSpace(scanner.Text())
-		if line == "" {
-			continue
-		}
-
-		// Handle possible array element syntax (e.g. leading [ or trailing ,)
-		line = strings.TrimPrefix(line, "[")
-		line = strings.TrimSuffix(line, "]")
-		line = strings.TrimSuffix(line, ",")
-		line = strings.TrimSpace(line)
-		if line == "" {
+		if line == "" || strings.HasPrefix(line, "#") || strings.HasPrefix(line, "//") {
 			continue
 		}
 
 		var rec jsonFlowRecord
 		if err := json.Unmarshal([]byte(line), &rec); err != nil {
-			return nil, fmt.Errorf("unmarshal flow json: %w", err)
+			return nil, fmt.Errorf("parse json flow line: %w", err)
 		}
 
 		obs, err := c.convertJSONRecord(rec)
@@ -216,7 +230,7 @@ func (c *FlowLogCollector) parseJSON(ctx context.Context, r io.Reader) ([]core.O
 	}
 
 	if err := scanner.Err(); err != nil {
-		return nil, fmt.Errorf("read flow stream: %w", err)
+		return nil, fmt.Errorf("read json flow lines: %w", err)
 	}
 
 	return list, nil
@@ -299,6 +313,8 @@ func (c *FlowLogCollector) parseCSV(ctx context.Context, r io.Reader) ([]core.Ob
 	}
 
 	var list []core.Observation
+	lineNum := 1
+
 	for {
 		select {
 		case <-ctx.Done():
@@ -307,17 +323,15 @@ func (c *FlowLogCollector) parseCSV(ctx context.Context, r io.Reader) ([]core.Ob
 		}
 
 		record, err := reader.Read()
-		if errors.Is(err, io.EOF) {
-			break
-		}
 		if err != nil {
-			return nil, fmt.Errorf("read csv row: %w", err)
+			if errors.Is(err, io.EOF) {
+				break
+			}
+			return nil, fmt.Errorf("read csv row %d: %w", lineNum, err)
 		}
-		if len(record) == 0 {
-			continue
-		}
+		lineNum++
 
-		obs, err := c.convertCSVRow(headerMap, record)
+		obs, err := c.convertCSVRecord(record, headerMap)
 		if err != nil {
 			return nil, err
 		}
@@ -327,26 +341,28 @@ func (c *FlowLogCollector) parseCSV(ctx context.Context, r io.Reader) ([]core.Ob
 	return list, nil
 }
 
-func (c *FlowLogCollector) convertCSVRow(headerMap map[string]int, row []string) (core.Observation, error) {
-	getField := func(names ...string) string {
+func (c *FlowLogCollector) convertCSVRecord(record []string, headerMap map[string]int) (core.Observation, error) {
+	get := func(names ...string) string {
 		for _, name := range names {
-			if idx, ok := headerMap[name]; ok && idx < len(row) {
-				return strings.TrimSpace(row[idx])
+			if idx, ok := headerMap[name]; ok && idx < len(record) {
+				val := strings.TrimSpace(record[idx])
+				if val != "" {
+					return val
+				}
 			}
 		}
 		return ""
 	}
 
-	devID := getField("deviceid", "device_id", "src_ip", "source_ip", "srcip")
-	srcIP := getField("src_ip", "source_ip", "srcip")
-	dst := getField("destination", "dst_ip", "destination_ip", "dstip")
-	proto := strings.ToLower(getField("protocol", "proto"))
-	bytesStr := getField("bytes", "octets", "total_bytes")
-	connsStr := getField("connections", "packets", "flows", "count")
-	timeStr := getField("observedat", "timestamp", "time", "date")
+	devID := get("deviceid", "device_id", "src_ip", "srcip", "source")
+	dst := get("destination", "dst_ip", "dstip", "dest")
+	proto := strings.ToLower(get("protocol", "proto"))
+	bytesStr := get("bytes", "octets", "byte_count")
+	connsStr := get("connections", "conns", "packets", "pkts")
+	timeStr := get("timestamp", "time", "date", "observedat", "observed_at")
 
-	if devID == "" && srcIP != "" {
-		devID = c.mapper.ResolveDevice(srcIP, "")
+	if net.ParseIP(devID) != nil {
+		devID = c.mapper.ResolveDevice(devID, "")
 	} else if devID != "" && c.mapper.IsLocal(devID) {
 		devID = c.mapper.ResolveDevice(devID, "")
 	}
@@ -438,7 +454,7 @@ func (c *FlowLogCollector) parseNetFlowV5(ctx context.Context, r io.Reader) ([]c
 
 		protoName := resolveProtocol(protoNum, []byte{0, 0, byte(dstPort >> 8), byte(dstPort)})
 
-		deviceID, destination := c.attributeEndpoints(srcIP, dstIP)
+		deviceID, destination := attributeIPEndpoints(c.mapper, srcIP, dstIP)
 		if deviceID == "" || destination == "" {
 			continue
 		}
@@ -461,20 +477,24 @@ func (c *FlowLogCollector) parseNetFlowV5(ctx context.Context, r io.Reader) ([]c
 	return observations, nil
 }
 
-func (c *FlowLogCollector) attributeEndpoints(srcIP, dstIP string) (deviceID, destination string) {
-	srcIsLocal := c.mapper.IsLocal(srcIP)
-	dstIsLocal := c.mapper.IsLocal(dstIP)
+func attributeIPEndpoints(m *DeviceMapper, srcIP, dstIP string) (deviceID, destination string) {
+	srcIsLocal := m.IsLocal(srcIP)
+	dstIsLocal := m.IsLocal(dstIP)
 
 	if srcIsLocal && !dstIsLocal {
-		return c.mapper.ResolveDevice(srcIP, ""), dstIP
+		return m.ResolveDevice(srcIP, ""), dstIP
 	}
 	if dstIsLocal && !srcIsLocal {
-		return c.mapper.ResolveDevice(dstIP, ""), srcIP
+		return m.ResolveDevice(dstIP, ""), srcIP
 	}
 	if srcIsLocal && dstIsLocal {
-		return c.mapper.ResolveDevice(srcIP, ""), c.mapper.ResolveDevice(dstIP, "")
+		return m.ResolveDevice(srcIP, ""), m.ResolveDevice(dstIP, "")
 	}
-	return c.mapper.ResolveDevice(srcIP, ""), dstIP
+	return m.ResolveDevice(srcIP, ""), dstIP
+}
+
+func (c *FlowLogCollector) attributeEndpoints(srcIP, dstIP string) (deviceID, destination string) {
+	return attributeIPEndpoints(c.mapper, srcIP, dstIP)
 }
 
 func (c *FlowLogCollector) aggregate(raw []core.Observation) []core.Observation {
@@ -492,6 +512,7 @@ func (c *FlowLogCollector) aggregate(raw []core.Observation) []core.Observation 
 	}
 
 	aggregates := make(map[aggKey]*aggVal)
+
 	for _, obs := range raw {
 		key := aggKey{
 			observedAt:  obs.ObservedAt.UTC(),
@@ -499,9 +520,12 @@ func (c *FlowLogCollector) aggregate(raw []core.Observation) []core.Observation 
 			destination: obs.Destination,
 			protocol:    obs.Protocol,
 		}
+
 		entry, ok := aggregates[key]
 		if !ok {
-			entry = &aggVal{latestTime: obs.ObservedAt}
+			entry = &aggVal{
+				latestTime: obs.ObservedAt,
+			}
 			aggregates[key] = entry
 		}
 		entry.bytes += obs.Bytes
@@ -511,9 +535,9 @@ func (c *FlowLogCollector) aggregate(raw []core.Observation) []core.Observation 
 		}
 	}
 
-	out := make([]core.Observation, 0, len(aggregates))
+	results := make([]core.Observation, 0, len(aggregates))
 	for k, v := range aggregates {
-		out = append(out, core.Observation{
+		results = append(results, core.Observation{
 			DeviceID:    k.deviceID,
 			Destination: k.destination,
 			Protocol:    k.protocol,
@@ -523,18 +547,19 @@ func (c *FlowLogCollector) aggregate(raw []core.Observation) []core.Observation 
 		})
 	}
 
-	sort.Slice(out, func(i, j int) bool {
-		if out[i].DeviceID != out[j].DeviceID {
-			return out[i].DeviceID < out[j].DeviceID
+	// Deterministic sorting: by DeviceID, Destination, Protocol
+	sort.Slice(results, func(i, j int) bool {
+		if results[i].DeviceID != results[j].DeviceID {
+			return results[i].DeviceID < results[j].DeviceID
 		}
-		if out[i].Destination != out[j].Destination {
-			return out[i].Destination < out[j].Destination
+		if results[i].Destination != results[j].Destination {
+			return results[i].Destination < results[j].Destination
 		}
-		if out[i].Protocol != out[j].Protocol {
-			return out[i].Protocol < out[j].Protocol
+		if results[i].Protocol != results[j].Protocol {
+			return results[i].Protocol < results[j].Protocol
 		}
-		return out[i].ObservedAt.Before(out[j].ObservedAt)
+		return results[i].ObservedAt.Before(results[j].ObservedAt)
 	})
 
-	return out
+	return results
 }
