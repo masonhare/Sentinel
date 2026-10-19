@@ -2,11 +2,14 @@ const collectorLabels: Record<string, string> = {
   fixture: "Demo data (fixture)",
   pcap: "PCAP file import",
   flow: "Flow log import",
+  netflow: "NetFlow receiver",
   none: "Not configured",
 };
 
-export const collectorLabel = (value: string) =>
-  collectorLabels[value] ?? value;
+export const collectorLabel = (value: string, pcapStreaming = false) =>
+  value === "pcap" && pcapStreaming
+    ? "Local adapter capture (partial visibility)"
+    : collectorLabels[value] ?? value;
 
 
 const storageLabels: Record<string, string> = {

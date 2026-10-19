@@ -30,3 +30,6 @@ go.work.sum
 # Editor/IDE
 .idea/
 .vscode/
+
+# Local launcher captures, logs, database and compiled backend
+/.sentinel/

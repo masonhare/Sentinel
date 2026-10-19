@@ -31,6 +31,8 @@ const (
 )
 
 type Config struct {
+	NetFlowExporterIP   string
+	CaptureToken        string
 	ServiceName         string
 	Environment         string
 	Port                int
@@ -128,6 +130,8 @@ func LoadFromEnv() Config {
 	alertCooldown := envDuration("SENTINEL_ALERT_COOLDOWN", DefaultAlertCooldown)
 
 	return Config{
+		NetFlowExporterIP:   os.Getenv("SENTINEL_NETFLOW_EXPORTER_IP"),
+		CaptureToken:        os.Getenv("SENTINEL_CAPTURE_TOKEN"),
 		ServiceName:         envString("SENTINEL_SERVICE_NAME", defaultServiceName),
 		Environment:         envString("SENTINEL_ENV", defaultEnvironment),
 		Port:                envInt("SENTINEL_PORT", defaultPort),
@@ -156,6 +160,12 @@ func LoadFromEnv() Config {
 
 // Validate checks for contradictory or invalid collector and runtime configuration.
 func (c Config) Validate() error {
+	if c.NetFlowExporterIP != "" {
+		ip := net.ParseIP(c.NetFlowExporterIP)
+		if ip == nil || ip.To4() == nil || ip.IsUnspecified() || ip.IsMulticast() {
+			return errors.New("SENTINEL_NETFLOW_EXPORTER_IP must be an IPv4 exporter address")
+		}
+	}
 	source := strings.ToLower(strings.TrimSpace(c.CollectorSource))
 	switch source {
 	case "", SourceNone:

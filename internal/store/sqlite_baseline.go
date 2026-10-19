@@ -31,10 +31,7 @@ func OpenSQLiteBaselineStore(ctx context.Context, path string) (*SQLiteBaselineS
 	if err != nil {
 		return nil, fmt.Errorf("open baseline database: %w", err)
 	}
-	// One retained connection serializes writes and also keeps :memory: usable.
-	db.SetMaxOpenConns(1)
-	db.SetMaxIdleConns(1)
-	if _, err = db.ExecContext(ctx, `PRAGMA busy_timeout = 5000`); err == nil {
+	if err = configureSQLite(ctx, db); err == nil {
 		_, err = db.ExecContext(ctx, `CREATE TABLE IF NOT EXISTS baseline_snapshots (
 			device_id TEXT PRIMARY KEY NOT NULL,
 			format_version INTEGER NOT NULL CHECK (format_version = 1),

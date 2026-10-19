@@ -175,6 +175,10 @@ func validateReview(ctx context.Context, id string, update core.ReviewUpdate, no
 
 // copyChange isolates the mutable evidence slice from the caller or store.
 func copyChange(change core.BehavioralChange) core.BehavioralChange {
+	if change.DetectedBaseline != nil {
+		b := copyBaselineSnapshot(*change.DetectedBaseline)
+		change.DetectedBaseline = &b
+	}
 	change.Evidence = append([]core.Observation(nil), change.Evidence...)
 	return change
 }

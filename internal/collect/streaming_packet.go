@@ -20,10 +20,50 @@ type StreamStarter interface {
 	StartStreaming(ctx context.Context) error
 }
 
+// growingReader waits at temporary EOF, including in the middle of a PCAP
+// header or payload. It follows one append-only file; rotation is not supported.
+type growingReader struct {
+	io.Reader
+	ctx context.Context
+}
+
+func (r *growingReader) Read(p []byte) (int, error) {
+	if len(p) == 0 {
+		return 0, nil
+	}
+	for {
+		if err := r.ctx.Err(); err != nil {
+			return 0, err
+		}
+		n, err := r.Reader.Read(p)
+		if n > 0 && errors.Is(err, io.EOF) {
+			return n, nil
+		}
+		if !errors.Is(err, io.EOF) {
+			return n, err
+		}
+		timer := time.NewTimer(25 * time.Millisecond)
+		select {
+		case <-r.ctx.Done():
+			timer.Stop()
+			return 0, r.ctx.Err()
+		case <-timer.C:
+		}
+	}
+}
+
+func (r *growingReader) Close() error {
+	if closer, ok := r.Reader.(io.Closer); ok {
+		return closer.Close()
+	}
+	return nil
+}
+
 // StreamingFlushFunc is called when a measurement interval flushes aggregated observations.
 type StreamingFlushFunc func(ctx context.Context, observations []core.Observation) error
 
 type streamingKey struct {
+	bucket      time.Time
 	deviceID    string
 	destination string
 	protocol    string
@@ -38,9 +78,10 @@ type streamingVal struct {
 // StreamingBuffer aggregates raw network events within a measurement interval,
 // strictly capping memory to maxEntries unique conversation keys.
 type StreamingBuffer struct {
-	mu         sync.Mutex
-	aggregates map[streamingKey]*streamingVal
-	maxEntries int
+	bucketWidth time.Duration
+	mu          sync.Mutex
+	aggregates  map[streamingKey]*streamingVal
+	maxEntries  int
 }
 
 // NewStreamingBuffer allocates a streaming aggregation buffer bounded by maxEntries.
@@ -64,6 +105,9 @@ func (b *StreamingBuffer) Add(obs core.Observation) bool {
 		deviceID:    obs.DeviceID,
 		destination: obs.Destination,
 		protocol:    obs.Protocol,
+	}
+	if b.bucketWidth > 0 {
+		key.bucket = obs.ObservedAt.UTC().Truncate(b.bucketWidth)
 	}
 
 	entry, ok := b.aggregates[key]
@@ -161,7 +205,22 @@ func (c *PacketCollector) StreamFromProvider(ctx context.Context, interval time.
 	return c.Stream(ctx, reader, interval, flush)
 }
 
-func (c *PacketCollector) streamInternal(ctx context.Context, r io.Reader, interval time.Duration, tail bool, maxEntries int, flush func(context.Context, []core.Observation) error) error {
+func (c *PacketCollector) streamInternal(ctx context.Context, r io.Reader, interval time.Duration, tail bool, maxEntries int, flush func(context.Context, []core.Observation) error) (retErr error) {
+	ctx, cancel := context.WithCancel(ctx)
+	flushErrors := make(chan error, 1)
+	defer func() {
+		cancel()
+		select {
+		case err := <-flushErrors:
+			retErr = fmt.Errorf("persist streaming observations: %w", err)
+		default:
+		}
+	}()
+	if tail {
+		// Retain io.ReadFull's partial header/payload state while the writer
+		// appends. Retrying whole packets after EOF would discard partial bytes.
+		r = &growingReader{Reader: r, ctx: ctx}
+	}
 	if interval <= 0 {
 		interval = 10 * time.Second
 	}
@@ -175,6 +234,9 @@ func (c *PacketCollector) streamInternal(ctx context.Context, r io.Reader, inter
 	}
 
 	buffer := NewStreamingBuffer(maxEntries)
+	if c.timeBuckets {
+		buffer.bucketWidth = time.Second
+	}
 	var flushMu sync.Mutex
 
 	doFlush := func(flushCtx context.Context) error {
@@ -185,7 +247,14 @@ func (c *PacketCollector) streamInternal(ctx context.Context, r io.Reader, inter
 			return nil
 		}
 		if flush != nil {
-			return flush(flushCtx, batch)
+			if err := flush(flushCtx, batch); err != nil {
+				select {
+				case flushErrors <- err:
+				default:
+				}
+				cancel()
+				return err
+			}
 		}
 		return nil
 	}
@@ -252,11 +321,17 @@ func (c *PacketCollector) streamInternal(ctx context.Context, r io.Reader, inter
 		}
 
 		srcIP, dstIP, srcMAC, dstMAC, protocol, bytesTransferred := c.parsePacketPayload(header.linkType, pktData, origLen)
+		if c.observer != nil {
+			c.observer(c.packetContext(header.linkType, pktData, srcIP, dstIP, srcMAC, dstMAC, pktTime))
+		}
 		if srcIP == "" || dstIP == "" {
 			continue
 		}
 
 		deviceID, destination := c.attributeEndpoints(srcIP, dstIP, srcMAC, dstMAC)
+		if c.timeBuckets && (deviceID == "0.0.0.0" || deviceID == "::") {
+			continue
+		}
 		if deviceID == "" || destination == "" {
 			continue
 		}
@@ -286,6 +361,14 @@ func WithStreamingReader(r io.Reader) StreamingPacketOption {
 	return func(s *StreamingPacketCollector) {
 		s.reader = r
 	}
+}
+
+// EnableLiveMetadata preserves fixed time boundaries and emits passive context.
+// Configure before Start; the callback must not retain packet byte buffers.
+func (s *StreamingPacketCollector) EnableLiveMetadata(observer func(PacketContext)) {
+	s.collector.observer = observer
+	s.collector.timeBuckets = true
+	s.buffer.bucketWidth = time.Second
 }
 
 // WithStreamingPacketFile sets a file path (or named pipe / FIFO) as the stream source.
@@ -354,6 +437,7 @@ type StreamingPacketCollector struct {
 	cancel  context.CancelFunc
 	closer  io.Closer
 	done    chan struct{}
+	err     error
 }
 
 // NewStreamingPacketCollector constructs a new StreamingPacketCollector.
@@ -383,6 +467,7 @@ func (s *StreamingPacketCollector) Start(ctx context.Context) error {
 	streamCtx, cancel := context.WithCancel(ctx)
 	s.cancel = cancel
 	s.running = true
+	s.err = nil
 	s.done = make(chan struct{})
 
 	var reader io.Reader
@@ -412,16 +497,21 @@ func (s *StreamingPacketCollector) Start(ctx context.Context) error {
 
 	go func() {
 		defer close(s.done)
-		_ = s.collector.streamInternal(streamCtx, reader, s.interval, s.tailGrowing, s.maxEntries, func(fCtx context.Context, obs []core.Observation) error {
-			// Buffer locally so Collect() can drain if needed
+		err := s.collector.streamInternal(streamCtx, reader, s.interval, s.tailGrowing, s.maxEntries, func(fCtx context.Context, obs []core.Observation) error {
+			if s.flush != nil {
+				if err := s.flush(fCtx, obs); err != nil {
+					return err
+				}
+			}
+			// Publish activity for scheduled analysis only after persistence.
 			for _, o := range obs {
 				s.buffer.Add(o)
 			}
-			if s.flush != nil {
-				return s.flush(fCtx, obs)
-			}
 			return nil
 		})
+		s.mu.Lock()
+		s.err = err
+		s.mu.Unlock()
 	}()
 
 	return nil
@@ -439,6 +529,12 @@ func (s *StreamingPacketCollector) Collect(ctx context.Context) ([]core.Observat
 	}
 	obs := s.buffer.Drain()
 	if len(obs) == 0 {
+		s.mu.Lock()
+		err := s.err
+		s.mu.Unlock()
+		if err != nil {
+			return nil, err
+		}
 		return nil, ErrNoObservations
 	}
 	if err := ValidateObservations(obs); err != nil {

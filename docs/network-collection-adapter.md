@@ -95,6 +95,23 @@ Both streaming adapters use a thread-safe `StreamingBuffer` to accumulate metada
 1. **Streaming Readers & Named Pipes / FIFOs**: Continuously ingests packets chunk-by-chunk from any `io.Reader` (such as `dumpcap` or `tcpdump` stdout piped into Sentinel).
 2. **Growing Capture Files (File Tailing)**: Configured with `WithStreamingTail(true)`, the collector reads up to the current end-of-file, sleeps briefly (50ms) for new packet data, and checks context cancellation, allowing live capture files to be continuously analyzed without restarting.
 
+W5-09 wires `SENTINEL_PCAP_STREAM=true` to tail regular files automatically.
+Temporary EOF inside a global header, packet header, or payload waits for more
+bytes without discarding partial reads. EOF polling is 25 ms. Non-regular inputs
+retain normal stream EOF semantics. Capture files must be append-only classic
+PCAP; rotation/truncation and persisted restart offsets are not supported.
+Streaming flushes persist data once per delivered batch; scheduled analysis
+drains activity notifications without saving the same records again and compares
+the affected windows using their stored observations. These windows may still be
+in progress. Set `SENTINEL_ANALYSIS_INTERVAL` above zero for ongoing detection;
+with `0s`, streaming still stores observations but does not schedule detection.
+See [the Windows live-capture commands](demo.md#13-w5-09-continuous-capture-on-windows)
+for dumpcap, backend, and frontend setup. The Windows capture script automatically
+selects an active physical Wi-Fi/Ethernet adapter, preferring the lowest combined
+default-route/interface metric, and invokes dumpcap. It matches adapters by GUID
+and supports an explicit interface override. The Go backend does not launch
+dumpcap itself.
+
 ### Live NetFlow v5 UDP Listener Daemon (`NetFlowListener`)
 
 `collect.NetFlowListener` binds a UDP socket to receive NetFlow v5 datagrams in real time:

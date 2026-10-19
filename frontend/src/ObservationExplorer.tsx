@@ -1,3 +1,4 @@
+import { useViewState } from "./viewState";
 import { useEffect, useState } from "react";
 import type { ApiDevice, ApiObservation } from "./api/types";
 import { getObservations } from "./api/client";
@@ -5,7 +6,7 @@ import { bytes } from "./format";
 import { Empty, Panel } from "./ui";
 
 export default function ObservationExplorer({ device }: { device: ApiDevice }) {
-  const [initial] = useState(() => {
+  const initial = (() => {
     const end = new Date(new Date(device.lastSeen).getTime() + 1);
     return {
       deviceId: device.deviceId,
@@ -13,9 +14,9 @@ export default function ObservationExplorer({ device }: { device: ApiDevice }) {
       end: end.toISOString().slice(0, -1),
       protocol: "",
     };
-  });
-  const [draft, setDraft] = useState(initial);
-  const [query, setQuery] = useState({ ...initial, version: 0 });
+  })();
+  const [draft, setDraft] = useViewState(`observations.draft.${device.deviceId}`, initial);
+  const [query, setQuery] = useViewState(`observations.query.${device.deviceId}`, { ...initial, version: 0 });
   const [result, setResult] = useState<{
     items: ApiObservation[];
     error: string;

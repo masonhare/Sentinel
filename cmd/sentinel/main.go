@@ -12,6 +12,7 @@ import (
 
 	"project-sentinel/internal/app"
 	"project-sentinel/internal/config"
+	"project-sentinel/internal/discovery"
 	"project-sentinel/internal/explain"
 	"project-sentinel/internal/httpapi"
 )
@@ -66,12 +67,22 @@ func runWithConfig(ctx context.Context, cancel context.CancelFunc, cfg config.Co
 	server.RegisterTriage(sentinel.ChangeStore())
 	server.RegisterBaselines(sentinel.BaselineStore())
 	server.RegisterObservations(sentinel.ObservationStore())
-	server.RegisterDevices(sentinel.ObservationStore(), sentinel.ChangeStore())
+	server.RegisterDevices(sentinel.ObservationStore(), sentinel.ChangeStore(), sentinel.Learning())
 	server.RegisterEvaluation()
 	server.RegisterOverview(sentinel.ObservationStore(), sentinel.BaselineStore(), sentinel.ChangeStore())
 	server.RegisterRuntime(cfg)
+	server.RegisterLearning(sentinel.Learning(), cfg.CaptureToken)
 	if err := sentinel.Run(ctx, output); err != nil {
 		return err
+	}
+	if sentinel.Learning() != nil {
+		discoveryCtx, stopDiscovery := context.WithCancel(ctx)
+		done := make(chan struct{})
+		go func() {
+			defer close(done)
+			discovery.Run(discoveryCtx, sentinel.ObservationStore(), sentinel.Learning())
+		}()
+		defer func() { stopDiscovery(); <-done }()
 	}
 	var scheduled <-chan error
 	if cfg.AnalysisInterval > 0 {

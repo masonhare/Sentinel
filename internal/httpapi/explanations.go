@@ -33,7 +33,9 @@ func (s *Server) RegisterExplanations(changes core.ChangeReader, baselines core.
 			return
 		}
 		var baseline *core.BaselineSnapshot
-		if baselines != nil {
+		if c.DetectedBaseline != nil {
+			baseline = c.DetectedBaseline
+		} else if baselines != nil {
 			snapshot, err := baselines.GetCurrent(r.Context(), c.DeviceID)
 			switch {
 			case err == nil:

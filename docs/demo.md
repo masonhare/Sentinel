@@ -1,5 +1,63 @@
 # Sentinel demo: start to finish
 
+## Quick start: one terminal for live capture and the website (W5-09)
+
+run from the project folder:
+
+```powershell
+.\start.cmd
+```
+
+The launcher automatically selects active Wi-Fi/Ethernet, builds Go, installs frontend dependencies if missing, starts capture/backend/Vite, waits for the API and website, and opens [localhost:5173](http://localhost:5173/). Leave this one terminal open. **Ctrl+C stops the launcher-owned processes.** It refuses occupied ports rather than killing existing services.
+
+On the website select **Live API**, **Last 24 hours (current time)**, and **Refresh every 30s**. Browse websites or download a file to see traffic arrive. Live capture uses its own persistent database, **`.sentinel/live.db`**. Existing demo databases and inherited database environment variables are not used by this launcher. Only an explicit argument changes the live database:
+
+```powershell
+.\start.cmd --database .\my-live-network.db
+```
+
+Capture files, logs, and the compiled backend are stored in ignored `.sentinel/` run folders. Provider settings are inherited from this terminal, so existing AI configuration still works. External alert webhooks are disabled for this launcher. Wireshark/Npcap, Go, and Node/npm must already be installed. Normal first-use installation may require Internet access.
+
+### Desktop demonstration scope
+
+Use desktop capture this semester. Docker packaging is planned for the end of the
+semester; mobile collection is next semester. The unfinished router setup and
+source-switching interface have been removed.
+
+If an older process is still waiting for router records, stop its launcher with
+Ctrl+C, then run:
+
+```powershell
+.\start.cmd
+```
+
+Startup always selects desktop capture, regardless of old router preferences.
+The dashboard shows captured traffic and baseline learning. Controlled fixture scores are available only through developer tools, not the website. They remain
+under Behavioral Analysis. Existing databases and captures are preserved.
+
+### Baselines for live traffic (W5-10 through W5-13)
+
+Keep `start.cmd` running. Use the dashboard; no second terminal or timestamps are required.
+
+1. Select **Live API**. In **Live baseline learning**, choose **Demo** for a short functionality test or **Standard** for longer collection.
+2. Click **Start baseline learning**. Browse normally and let representative device activity accumulate. Missing baselines stay in learning rather than generating new-device alerts.
+3. Wait until the devices you want say **Ready for review**. Demo requires at least six fully covered 10-second windows and three with device activity; allow about two minutes or longer for quiet devices. Standard requires thirty covered minute windows and five active windows. The last ten seconds are excluded to allow pending capture flushes to arrive.
+4. Click **Review proposed baselines**. Check destinations, protocols, active-window traffic statistics, coverage, and timing maturity. A short sample is provisional, even if it meets the minimum.
+5. Click **Approve this baseline** for each eligible device you have reviewed. Monitoring uses those fixed profiles. Other candidates remain unapproved. The approved history lists versions and training periods.
+6. Browse a different service or generate more traffic. Wait for a complete measurement window, the flush allowance, and the next analysis cycle. Select **Refresh every 30s** or click **Refresh**. Check **Alerts**, device details, and **Behavioral Analysis** for findings and supporting evidence.
+7. In Behavioral Analysis select a finding and click **Generate explanation**. **AI** means the configured provider answered; **Local template** means no provider was configured or a labeled fallback occurred. AI explains findings; it does not build the baseline. Configure AI in this same launcher terminal before startup using the optional setup below.
+8. Use **Relearn baseline** to explicitly start a replacement training period. Existing approved profiles continue monitoring until replacements are approved. **Cancel learning** discards candidates, not approved versions. Restarting `start.cmd` preserves sessions, approvals, findings, and history in `.sentinel/live.db`.
+
+**Capture coverage:** launcher heartbeats record when its capture process is alive. Restart or heartbeat gaps break continuity. Uncovered or partial intervals are excluded from training and monitoring; covered idle intervals are tracked separately from active traffic. Heartbeats do not prove that every packet was captured.
+
+**Thresholds:** profiles record active-window median, 95th percentile, and median absolute deviation. The current volume rule requires more than three times the active-window 95th percentile for an equal-duration window. Timing stays disabled until at least seven days of training history with six days of recorded coverage. These gates support testing; they are not a guarantee of a representative production baseline.
+
+**Identity and destinations:** expand **Device identity and destination context** to review observed MAC/IP and DHCP evidence. Explicit links require shared, unambiguous observed MAC evidence; old records remain intact. Links are operator decisions, not authenticated identity. Domain context uses matching observed plaintext UDP DNS queries/responses, TTLs, and the same client. Exact approved domains can explain changing service IPs; unknown domains, encrypted/TCP DNS, IPv6 extension cases, or missing evidence use exact addresses. This is not an automatic trust decision or a whole-domain wildcard. Your adapter only sees traffic visible at its capture point.
+
+Findings retain the baseline snapshot/version used at detection. Older findings without that context still use the current baseline and are labeled accordingly. Training does not erase historical findings. Review statuses and investigation notes remain independent of baseline approval.
+
+The remaining sections cover baseline training and individual feature checks. You do not need their separate capture/backend/frontend terminals while the launcher is running. To test the existing two-PCAP workflow, stop the launcher and follow those sections instead.
+
 Use **Windows PowerShell** in three terminals. If your prompt starts with `C:\...>` instead of `PS C:\...>`, run `powershell` first. Replace the project paths below with yours.
 
 ## 1. Prepare two captures
@@ -95,7 +153,6 @@ Select **Live API**, click **Refresh**, and choose **24 hours ending at latest s
 3. **Alerts:** filter findings and open **Inspect & review**. Save a review decision.
 4. **Network Map:** select a device to inspect recorded destinations. This is a logical view, not physical topology.
 5. **Behavioral Analysis:** select a device with findings, choose **Finding to explain**, then click **Generate explanation**. Expect **AI-GENERATED** with a model, or **LOCAL TEMPLATE** with any fallback reason. Changing the finding clears the previous explanation.
-6. **Fixture Evaluation & Export:** inspect scores and export JSON. These use controlled test scenarios, not your PCAP's accuracy.
 7. **Settings / Service details:** inspect service configuration. Configure collection and AI in Terminal 1, then restart Go.
 8. **Design preview:** check the sample layouts, then return to **Live API**. Preview interactions do not update the backend.
 
@@ -145,14 +202,11 @@ Invoke-RestMethod "$api/changes/$changeId" |
 
 Expect `reviewing`, the saved note, reviewer, and timestamp. Other review decisions are `explained` and `dismissed`. Notes currently use the API; the website notes editor is W5-07.
 
-## 8. Terminal 3: test explanation and export (W5-04)
+## 8. Terminal 3: test explanations (W5-04)
 
 ```powershell
 Invoke-RestMethod "$api/changes/$changeId/explanation" | Format-List
 
-$evaluationFile = Join-Path $env:TEMP "sentinel-fixture-evaluation.json"
-Invoke-WebRequest -UseBasicParsing "$api/evaluation" -OutFile $evaluationFile
-Get-Content $evaluationFile
 ```
 
 AI success: `source: ai`, `fallback: False`. No key: `source: template`. Provider failure: `fallback: True` with a reason. Restart Go after changing its environment settings. AI explains findings; it does not train baselines or detect changes.
@@ -222,3 +276,83 @@ Remove-Item Env:SENTINEL_LLM_API_KEY -ErrorAction SilentlyContinue
 ```
 
 Keep the SQLite database to retain observations, baselines, findings, and reviews. Do not commit captures, databases, keys, or webhook secrets.
+
+## 13. W5-09: continuous capture on Windows
+
+Prefer `start.cmd` above for one-terminal startup. These separate-terminal commands are available for troubleshooting.
+
+Use this instead of the completed second-PCAP analysis. Stop the previous backend first. Wireshark/Npcap must be installed. Dumpcap captures packets; Sentinel follows its file. Existing saved baselines are used without retraining.
+
+**Terminal 1: capture.** The script automatically selects an active physical Wi-Fi/Ethernet adapter, preferring the default route with the lowest combined route/interface metric. It matches Windows and dumpcap adapters by GUID, not interface number. Only capture a network you may monitor. This sees traffic visible to that adapter, not automatically every device's traffic.
+
+```powershell
+cd "C:\path\to\Project-Sentinel"
+powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\start-live-capture.ps1
+```
+
+The script prints the adapter and capture-file path, then starts dumpcap. It refuses to overwrite an existing capture. `-ExecutionPolicy Bypass` applies only to this PowerShell process.
+
+Optional checks/override (run instead of starting the automatic capture):
+
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\start-live-capture.ps1 -CheckOnly
+powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\start-live-capture.ps1 -ListInterfaces
+# Replace 4 with the interface number from the list if overriding selection:
+powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\start-live-capture.ps1 -Interface 4
+```
+
+**Terminal 2: backend.** Paste the printed capture path without quotes. Use the dedicated live database; its baselines must be trained from live observations.
+
+```powershell
+cd "C:\path\to\Project-Sentinel"
+Remove-Item Env:SENTINEL_FIXTURE_SCENARIO, Env:SENTINEL_FIXTURE, Env:SENTINEL_FLOW_PATH, Env:SENTINEL_FLOW_LOG_PATH, Env:SENTINEL_NETFLOW_LISTEN_ADDR, Env:SENTINEL_ALERT_WEBHOOK_URL -ErrorAction SilentlyContinue
+
+New-Item -ItemType Directory -Path .\.sentinel -Force | Out-Null
+$env:SENTINEL_DATABASE_PATH = ".\.sentinel\live.db"
+$env:SENTINEL_COLLECTOR_SOURCE = "pcap"
+$env:SENTINEL_PCAP_PATH = Read-Host "Paste the capture path printed in Terminal 1"
+$env:SENTINEL_PCAP_STREAM = "true"
+$env:SENTINEL_STREAM_FLUSH_INTERVAL = "5s"
+$env:SENTINEL_ANALYSIS_INTERVAL = "10s"
+$env:SENTINEL_PORT = "8080"
+go run ./cmd/sentinel
+```
+
+**Terminal 3: frontend.** Skip if Vite is already running.
+
+```powershell
+cd "C:\path\to\Project-Sentinel\frontend"
+npm run dev
+```
+
+Browse a few websites or perform a normal download. Open [localhost:5173](http://localhost:5173/), select **Live API**, **Last 24 hours (current time)**, and enable **Refresh every 30s**. Traffic and devices should update as dumpcap writes data. Alerts depend on differences from the saved baselines, not merely on receiving packets.
+
+`scheduled analysis skipped: no observations collected` means there is no new flushed activity for that cycle. The reader stays attached at EOF and resumes on appends. Capture-tool buffering can add delay. An incomplete baseline interval is compared using the recorded bytes so far; missing packets are not reconstructed.
+
+Press **Ctrl+C in Terminal 1** to stop capture. Allow the backend another flush/analysis cycle, then stop Terminals 2 and 3. Each run uses a new capture filename: do not rotate, truncate, or overwrite a file Sentinel is following. Restarting on an old file reads it from the beginning; different aggregation boundaries can duplicate historical traffic, so this is not a persisted resume cursor.
+
+Regression check (any separate terminal, from the project folder):
+
+```powershell
+go test -count=1 ./internal/collect ./internal/app
+powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\test-live-capture.ps1
+```
+
+W5-14: Fixture Evaluation & Export was removed from the website. The browser no longer requests /api/evaluation. Developer regression scores remain available through cmd/evaluate, cmd/evaluate-benchmark, and the diagnostic API. They are not live network accuracy scores; live FP/FN rates require independently labeled outcomes.
+
+W5-15: After restarting `start.cmd`, click a device name in the live baseline cards or approved history to open its device page. Devices and device details show observed MAC addresses and advertised DHCP/mDNS/LLMNR names. Enable refresh or click Refresh for new inventory metadata. Names appear only after a matching announcement is captured; devices that do not advertise a name retain their IP. Multiple observed MACs are shown as evidence rather than silently choosing one. Existing learning identity records are reused; no database reset is needed.
+
+W5-16: Restart `start.cmd` once for active identification. Observed on-link devices receive neighbor-table, system/reverse-DNS, mDNS reverse-PTR, UPnP and selected TCP-service checks. New devices are checked within the next scan cycle (30 seconds, plus probe time); retries are five minutes apart. Click **Refresh** or enable auto-refresh to see results. Manufacturer lookup uses the bundled offline IEEE registry. Private MACs and inferred device types are labeled accordingly. Open a device and use **Device label → Save label** to give it a stable name; saving a blank label restores the discovered name. Identification does not expose other devices' otherwise invisible traffic. The probes themselves generate small amounts of local traffic.
+
+W5-17: Choose **24 hours ending at latest stored activity**, then reload the browser: the selected window remains. Repeat with device filters/sorting/search, a selected device, expanded baseline sections, observation query forms and finding selections. Page and control choices are stored in this browser; scroll is restored in the same tab. Live data is fetched again. Refresh does not approve a baseline, submit a review or trigger an AI request. Clearing browser storage resets view preferences; server labels and baselines remain in the database.
+
+W5-18: Restart `start.cmd` for built-in subnet discovery. The dashboard shows scan phase, scope and responding-host count. Discovery-only devices have no captured traffic until real observations arrive. There is no external scanner to install.
+
+W5-19: Open **Devices** after identification finishes, then click **Refresh** (or enable auto-refresh). The list shows category, advertised model and evidence confidence. The local computer uses hardware/chassis information; printers use IPP Get-Printer-Attributes and mDNS model records. Android/eero/YoLink hostname classifications are labeled as inferences. Open a device for the supporting evidence and save a manual label if desired. An exact model is not invented when a device does not expose it. Laptop/IoT filters use the resulting classification groups.
+## W5-20 — Check address grouping
+
+1. Stop the launcher with Ctrl+C, then run `.\start.cmd` again.
+2. Open **Devices**. Keep **Group IPv4/IPv6 addresses** checked.
+3. Search for a device name. Expand **Related addresses** to open its individual address history.
+4. Uncheck grouping to inspect individual records. Shared bridge/proxy MAC evidence stays separate.
+5. Check **Name source**, model, and classification evidence in device details. Categories inferred from hostnames are not verified models.

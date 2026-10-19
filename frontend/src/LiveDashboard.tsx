@@ -1,9 +1,11 @@
+import { useViewState } from "./viewState";
 import { useEffect, useState } from "react";
+import LearningPanel from "./LearningPanel";
+import DiscoveryPanel from "./DiscoveryPanel";
 import type {
   ApiChange,
   ApiDevice,
   ApiOverview,
-  EvaluationReport,
   HealthResponse,
   RuntimeConfig,
 } from "./api/types";
@@ -17,7 +19,6 @@ export default function LiveDashboard({
   health,
   runtime,
   apiError,
-  evaluation,
   refresh,
   search,
   onDevice,
@@ -29,14 +30,13 @@ export default function LiveDashboard({
   health?: HealthResponse;
   runtime?: RuntimeConfig;
   apiError: string; 
-  evaluation?: EvaluationReport;
   refresh: number;
   search: string;
   onDevice: (id: string) => void;
   onAlerts: () => void;
   onSettings: () => void;
 }) {
-  const [anchor, setAnchor] = useState("now");
+  const [anchor, setAnchor] = useViewState("dashboard.anchor", "now");
   const [result, setResult] = useState<{ report?: ApiOverview; error: string }>(
     { error: "" },
   );
@@ -67,20 +67,18 @@ export default function LiveDashboard({
     return () => controller.abort();
   }, [refresh, start, end]);
   const report = result.report;
-  const latency = evaluation?.scenarios.length
-    ? evaluation.scenarios.reduce((sum, s) => sum + s.detectionLatencyNs, 0) /
-      evaluation.scenarios.length
-    : undefined;
+  const inactiveSource = runtime?.collector === "netflow" && report?.knownDevices === 0;
+  const awaitingTraffic = inactiveSource && report?.knownDevices === 0;
   const metrics = [
     [
       "Observed / Known Devices",
-      report ? `${report.observedDevices} / ${report.knownDevices}` : "—",
-      "Recorded activity in the selected 24 hours",
-      "green",
+      report && !awaitingTraffic ? `${report.observedDevices} / ${devices.length}` : "—",
+      awaitingTraffic ? "Waiting for a working traffic source" : "Recorded activity in the selected 24 hours",
+      awaitingTraffic ? "yellow" : "blue",
     ],
     [
       "Changes in Window",
-      report ? String(report.changesInWindow) : "—",
+      report && !awaitingTraffic ? String(report.changesInWindow) : "—",
       report
         ? `${report.openChanges} open findings across all dates`
         : "Waiting for API",
@@ -88,14 +86,14 @@ export default function LiveDashboard({
     ],
     [
       "Baseline Coverage",
-      report ? `${report.devicesWithBaseline} / ${report.knownDevices}` : "—",
+      report && !awaitingTraffic ? `${report.devicesWithBaseline} / ${devices.length}` : "—",
       "Known devices with a saved baseline",
-      "green",
+      "blue",
     ],
     [
-      "Fixture Execution Time",
-      latency === undefined ? "—" : `${Math.round(latency)} ns`,
-      "Mean detector execution · controlled fixtures",
+      "Recorded Traffic",
+      report && !awaitingTraffic ? bytes(report.totalBytes) : "—",
+      awaitingTraffic ? "No flow records received" : "Recorded bytes in the selected 24 hours",
       "blue",
     ],
   ];
@@ -118,7 +116,9 @@ export default function LiveDashboard({
     report.totalConnections === 0;
 
   let emptyReason: string;
-  if (runtime?.collector === "none") {
+  if (inactiveSource) {
+    emptyReason = "No flow data is arriving. Restart with start.cmd for desktop capture.";
+  } else if (runtime?.collector === "none") {
     emptyReason =
       "No data source is configured. Start Sentinel with a fixture, PCAP file, or flow log.";
   } else if (devices.length > 0 && anchor === "now") {
@@ -148,7 +148,7 @@ export default function LiveDashboard({
         </label>
           {runtime && (
             <Badge tone={runtime.collector === "fixture" ? "yellow" : "teal"}>
-              Data source: {collectorLabel(runtime.collector)}
+              Data source: {collectorLabel(runtime.collector, runtime.pcapStreaming)}
             </Badge>
           )}
         <button onClick={onSettings}>Service details</button>
@@ -158,6 +158,13 @@ export default function LiveDashboard({
           Overview could not load: {result.error}
         </div>
       )}
+      {runtime?.collector === "pcap" && runtime.pcapStreaming && (
+        <div className="capture-summary">
+          <Badge tone="blue">Desktop capture</Badge>
+          <span>Traffic visible to this computer. Other devices’ internet traffic may not be visible.</span>
+        </div>
+      )}
+      {inactiveSource && <div className="notice error" role="status">No flow records received. Stop this service and run <code>.\start.cmd</code> for desktop capture.</div>}
       <div className="stats-grid">
         {metrics.map(([label, value, caption, color]) => (
           <Panel key={label}>
@@ -170,6 +177,8 @@ export default function LiveDashboard({
           </Panel>
         ))}
       </div>
+      {runtime?.collector === "pcap" && runtime.pcapStreaming && <DiscoveryPanel />}
+      <LearningPanel devices={devices} onDevice={onDevice} />
       <div className="dashboard-grid">
         <section>
           <div className="section-heading">
@@ -213,7 +222,7 @@ export default function LiveDashboard({
                   ? "Findings unavailable. The backend could not be reached."
                   : search
                     ? "No findings match your search."
-                    : "No findings have been detected yet."}
+                    : inactiveSource ? "Analysis is waiting for incoming traffic." : "No findings have been detected yet."}
               </Empty>
             )}
           </div>
@@ -281,9 +290,9 @@ export default function LiveDashboard({
               </>
             )}
           </Panel>
-          <Panel title="Service Readiness">
+          <Panel title="Service status">
             <Badge tone={health?.ready ? "green" : "orange"}>
-              {health?.ready ? "READY" : "UNAVAILABLE"}
+              {health?.ready ? "ONLINE" : "UNAVAILABLE"}
             </Badge>
             <p>{health?.message || "Readiness has not loaded."}</p>
             <small>
@@ -295,9 +304,8 @@ export default function LiveDashboard({
         </div>
       </div>
       <p className="footnote">
-        Baseline coverage measures saved snapshots, not confidence. Fixture
-        execution time is not live event-to-alert latency; zero can mean below
-        timer resolution.
+        Baseline coverage counts saved device profiles. Traffic reflects the selected
+        collection source; it does not establish visibility of every device on the network.
       </p>
     </>
   );

@@ -19,6 +19,38 @@ type mockDeviceReader struct {
 	listFn func(ctx context.Context) ([]core.DeviceTraffic, error)
 }
 
+type capturedIdentity struct{ macs []string }
+
+func (m capturedIdentity) DeviceIdentity(ip string) (string, []string, string) {
+	if ip == "192.168.1.55" {
+		return "phone.local", m.macs, "multicast-dns"
+	}
+	return "", nil, ""
+}
+
+func TestDevicesExposeObservedIdentityWithoutChangingID(t *testing.T) {
+	reader := &mockDeviceReader{listFn: func(context.Context) ([]core.DeviceTraffic, error) {
+		return []core.DeviceTraffic{{DeviceID: "192.168.1.55"}, {DeviceID: "192.168.1.56"}}, nil
+	}}
+	for _, macs := range [][]string{{"02:03:04:05:06:07"}, {"02:03:04:05:06:07", "02:03:04:05:06:08"}} {
+		rec := httptest.NewRecorder()
+		httpapi.DevicesHandler(reader, nil, capturedIdentity{macs})(rec, httptest.NewRequest("GET", "/api/devices", nil))
+		var result []httpapi.DeviceResponse
+		if err := json.Unmarshal(rec.Body.Bytes(), &result); err != nil {
+			t.Fatal(err)
+		}
+		if len(result) != 2 || result[0].ID != "192.168.1.55" || result[0].Name != "phone.local" || result[0].NameSource != "multicast-dns" || len(result[0].MACAddresses) != len(macs) {
+			t.Fatalf("wrong identity response: %+v", result)
+		}
+		if len(macs) > 1 && result[0].MAC != "" {
+			t.Fatal("ambiguous MAC presented as definitive")
+		}
+		if result[1].Name != "192.168.1.56" || result[1].MAC != "" {
+			t.Fatal("unknown identity fabricated")
+		}
+	}
+}
+
 func (m *mockDeviceReader) ListDevices(ctx context.Context) ([]core.DeviceTraffic, error) {
 	if m.listFn != nil {
 		return m.listFn(ctx)

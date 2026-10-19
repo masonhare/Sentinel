@@ -39,6 +39,7 @@ func (s *Server) RegisterRuntime(cfg config.Config) {
 			"requestTimeout": cfg.Timeout.String(), "analysisInterval": cfg.AnalysisInterval.String(),
 			"scheduledAnalysis": cfg.AnalysisInterval > 0, "observationStorage": storage,
 			"baselineStorage": storage, "findingStorage": storage, "collector": collector,
+			"pcapStreaming":   collector == "pcap" && cfg.PCAPStream,
 			"fixtureScenario": cfg.FixtureScenario, "corsOrigins": append([]string{}, cfg.CORSOrigins...),
 		})
 	})

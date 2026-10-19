@@ -37,8 +37,11 @@ type PacketCollectorOption func(*PacketCollector)
 // PacketCollector captures network metadata from raw packet streams or PCAP files
 // and aggregates them into normalized core.Observation slices.
 type PacketCollector struct {
-	provider PacketReaderProvider
-	mapper   *DeviceMapper
+	dnsQuestions map[string]dnsQuestion
+	observer     func(PacketContext)
+	timeBuckets  bool
+	provider     PacketReaderProvider
+	mapper       *DeviceMapper
 }
 
 // WithDeviceMapper sets a custom DeviceMapper for device identification.

@@ -1,0 +1,778 @@
+// Package learning manages explicitly approved live behavioral profiles.
+package learning
+
+import (
+	"context"
+	"crypto/sha256"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"math"
+	"sort"
+	"strings"
+	"sync"
+	"time"
+
+	"project-sentinel/internal/core"
+	"project-sentinel/internal/discovery"
+)
+
+var ErrConflict = errors.New("learning action is not available in the current phase")
+var ErrInsufficient = errors.New("not enough complete covered measurement windows; continue learning")
+var ErrInvalid = errors.New("invalid learning request")
+
+func invalid(message string) error { return fmt.Errorf("%w: %s", ErrInvalid, message) }
+
+type Coverage struct {
+	Start time.Time `json:"start"`
+	End   time.Time `json:"end"`
+	RunID string    `json:"runId"`
+}
+type Session struct {
+	ID    string    `json:"id"`
+	Start time.Time `json:"start"`
+	End   time.Time `json:"end"`
+	Mode  string    `json:"mode"`
+	Phase string    `json:"phase"`
+}
+type Profile struct {
+	DeviceID string                `json:"deviceId"`
+	Snapshot core.BaselineSnapshot `json:"snapshot"`
+	Eligible bool                  `json:"eligible"`
+	Reason   string                `json:"reason"`
+	Approved bool                  `json:"approved"`
+}
+type Version struct {
+	Snapshot   core.BaselineSnapshot `json:"snapshot"`
+	ApprovedAt time.Time             `json:"approvedAt"`
+	SessionID  string                `json:"sessionId"`
+}
+type Identity struct {
+	IP           string                `json:"ip"`
+	MACs         []string              `json:"macs"`
+	Name         string                `json:"name,omitempty"`
+	NameSource   string                `json:"nameSource,omitempty"`
+	Label        string                `json:"label,omitempty"`
+	DeviceType   string                `json:"deviceType,omitempty"`
+	Ports        []int                 `json:"ports,omitempty"`
+	Checked      time.Time             `json:"checked,omitempty"`
+	DiscoveredAt time.Time             `json:"discoveredAt,omitempty"`
+	Fingerprint  discovery.Fingerprint `json:"fingerprint,omitempty"`
+	LastSeen     time.Time             `json:"lastSeen"`
+}
+type DNSBinding struct {
+	ClientIP string    `json:"clientIp"`
+	Address  string    `json:"address"`
+	Name     string    `json:"name"`
+	Seen     time.Time `json:"seen"`
+	Expires  time.Time `json:"expires"`
+}
+type State struct {
+	Session    *Session            `json:"session"`
+	Candidates []Profile           `json:"candidates"`
+	Versions   []Version           `json:"versions"`
+	Coverage   []Coverage          `json:"coverage"`
+	Identities map[string]Identity `json:"identities"`
+	Aliases    map[string]string   `json:"aliases"`
+	DNS        []DNSBinding        `json:"dns"`
+}
+type Status struct {
+	UntrainedDevices []string               `json:"untrainedDevices"`
+	Enabled          bool                   `json:"enabled"`
+	Phase            string                 `json:"phase"`
+	Session          *Session               `json:"session"`
+	Profiles         []Profile              `json:"profiles"`
+	Versions         []Version              `json:"versions"`
+	CoveredSeconds   float64                `json:"coveredSeconds"`
+	CaptureHealthy   bool                   `json:"captureHealthy"`
+	Identities       map[string]Identity    `json:"identities"`
+	Aliases          map[string]string      `json:"aliases"`
+	DNS              []DNSBinding           `json:"dns"`
+	Discovery        discovery.EngineStatus `json:"discovery"`
+}
+
+type Service struct {
+	mu              sync.Mutex
+	state           State
+	repo            *repository
+	observations    core.ObservationStore
+	baselines       core.BaselineStore
+	lastHeartbeat   time.Time
+	runID           string
+	discoveryStatus discovery.EngineStatus
+}
+
+func New(ctx context.Context, path string, observations core.ObservationStore, baselines core.BaselineStore) (*Service, error) {
+	r, err := openRepository(ctx, path)
+	if err != nil {
+		return nil, err
+	}
+	state, err := r.load(ctx)
+	if err != nil {
+		r.close()
+		return nil, err
+	}
+	if state.Identities == nil {
+		state.Identities = map[string]Identity{}
+	}
+	if state.Aliases == nil {
+		state.Aliases = map[string]string{}
+	}
+	return &Service{state: state, repo: r, observations: observations, baselines: baselines}, nil
+}
+func (s *Service) Close() error { return s.repo.close() }
+func clone[T any](value T) T {
+	raw, _ := json.Marshal(value)
+	var result T
+	_ = json.Unmarshal(raw, &result)
+	return result
+}
+func (s *Service) persist(ctx context.Context, next State, b *core.BaselineSnapshot) error {
+	if err := s.repo.save(ctx, next, b, s.baselines); err != nil {
+		return err
+	}
+	s.state = next
+	return nil
+}
+
+// Heartbeat is emitted by the launcher only while its capture child is alive.
+// A restart, changed run ID, or missed heartbeat breaks coverage continuity.
+func (s *Service) Heartbeat(ctx context.Context, runID string, now time.Time) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if runID == "" || len(runID) > 128 {
+		return invalid("invalid capture run identifier")
+	}
+	now = now.UTC()
+	next := clone(s.state)
+	if !s.lastHeartbeat.IsZero() && !now.After(s.lastHeartbeat) {
+		return invalid("capture clock did not advance")
+	}
+	if runID == s.runID && !s.lastHeartbeat.IsZero() && now.Sub(s.lastHeartbeat) <= 6*time.Second && len(next.Coverage) > 0 {
+		next.Coverage[len(next.Coverage)-1].End = now
+	} else {
+		next.Coverage = append(next.Coverage, Coverage{now, now, runID})
+	}
+	// Keep a month of raw coverage; frozen profile metadata remains in versions.
+	cut := now.Add(-30 * 24 * time.Hour)
+	kept := next.Coverage[:0]
+	for _, c := range next.Coverage {
+		if c.End.After(cut) {
+			kept = append(kept, c)
+		}
+	}
+	next.Coverage = kept
+	if err := s.persist(ctx, next, nil); err != nil {
+		return err
+	}
+	s.lastHeartbeat = now
+	s.runID = runID
+	return nil
+}
+
+func (s *Service) Start(ctx context.Context, mode string, now time.Time) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if mode != "demo" && mode != "standard" {
+		return invalid("mode must be demo or standard")
+	}
+	if s.state.Session != nil && s.state.Session.Phase == "learning" {
+		return ErrConflict
+	}
+	if s.lastHeartbeat.IsZero() || now.Sub(s.lastHeartbeat) > 6*time.Second {
+		return fmt.Errorf("%w: capture heartbeat is missing; run start.cmd and wait for capture readiness", ErrConflict)
+	}
+	next := clone(s.state)
+	next.Session = &Session{ID: fmt.Sprintf("learning-%d", now.UnixNano()), Start: now.UTC(), Mode: mode, Phase: "learning"}
+	next.Candidates = nil
+	return s.persist(ctx, next, nil)
+}
+func (s *Service) Review(ctx context.Context, now time.Time) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.state.Session == nil || s.state.Session.Phase != "learning" {
+		return ErrConflict
+	}
+	profiles, err := s.build(ctx, s.state, now)
+	if err != nil {
+		return err
+	}
+	eligible := false
+	for _, p := range profiles {
+		eligible = eligible || p.Eligible
+	}
+	if !eligible {
+		return ErrInsufficient
+	}
+	next := clone(s.state)
+	next.Session.End = now.UTC()
+	next.Session.Phase = "review"
+	next.Candidates = profiles
+	return s.persist(ctx, next, nil)
+}
+func (s *Service) Approve(ctx context.Context, deviceID string, now time.Time) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.state.Session == nil || (s.state.Session.Phase != "review" && s.state.Session.Phase != "monitoring") {
+		return ErrConflict
+	}
+	next := clone(s.state)
+	for i := range next.Candidates {
+		p := &next.Candidates[i]
+		if p.DeviceID != deviceID {
+			continue
+		}
+		if !p.Eligible {
+			return ErrInsufficient
+		}
+		if p.Approved {
+			return nil
+		}
+		p.Approved = true
+		next.Session.Phase = "monitoring"
+		next.Versions = append(next.Versions, Version{clone(p.Snapshot), now.UTC(), next.Session.ID})
+		return s.persist(ctx, next, &p.Snapshot)
+	}
+	return invalid("candidate device was not found")
+}
+func (s *Service) Cancel(ctx context.Context) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	next := clone(s.state)
+	if next.Session != nil {
+		next.Session.Phase = "monitoring"
+	}
+	if len(next.Versions) == 0 {
+		next.Session = nil
+	}
+	next.Candidates = nil
+	return s.persist(ctx, next, nil)
+}
+func (s *Service) Status(ctx context.Context, now time.Time) (Status, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	state := clone(s.state)
+	phase := "untrained"
+	if len(state.Versions) > 0 {
+		phase = "monitoring"
+	}
+	profiles := state.Candidates
+	if state.Session != nil {
+		phase = state.Session.Phase
+		if phase == "learning" {
+			var err error
+			profiles, err = s.build(ctx, state, now)
+			if err != nil {
+				return Status{}, err
+			}
+		}
+	}
+	if profiles == nil {
+		profiles = []Profile{}
+	}
+	if state.Versions == nil {
+		state.Versions = []Version{}
+	}
+	var seconds float64
+	for _, c := range state.Coverage {
+		start, end := c.Start, c.End
+		if state.Session != nil {
+			if start.Before(state.Session.Start) {
+				start = state.Session.Start
+			}
+			if !state.Session.End.IsZero() && end.After(state.Session.End) {
+				end = state.Session.End
+			}
+		}
+		if end.After(start) {
+			seconds += end.Sub(start).Seconds()
+		}
+	}
+	devices, err := s.observations.ListDevices(ctx)
+	if err != nil {
+		return Status{}, err
+	}
+	untrained := []string{}
+	seen := map[string]bool{}
+	for _, device := range devices {
+		id := canonical(state, device.DeviceID)
+		if seen[id] {
+			continue
+		}
+		seen[id] = true
+		_, err := s.baselines.GetCurrent(ctx, id)
+		if errors.Is(err, core.ErrBaselineNotFound) {
+			untrained = append(untrained, id)
+		} else if err != nil {
+			return Status{}, err
+		}
+	}
+	return Status{UntrainedDevices: untrained, Enabled: true, Phase: phase, Session: state.Session, Profiles: profiles, Versions: state.Versions, CoveredSeconds: seconds, CaptureHealthy: !s.lastHeartbeat.IsZero() && now.Sub(s.lastHeartbeat) <= 6*time.Second, Identities: state.Identities, Aliases: state.Aliases, DNS: state.DNS}, ctx.Err()
+}
+func (s *Service) Canonical(id string) string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return canonical(s.state, id)
+}
+func canonical(state State, id string) string {
+	for i := 0; i < 16; i++ {
+		next := state.Aliases[id]
+		if next == "" || next == id {
+			return id
+		}
+		id = next
+	}
+	return id
+}
+
+// Alias changes require observed shared MAC evidence and explicit operator review.
+// Old records remain unchanged; window queries include the approved aliases.
+func (s *Service) Link(ctx context.Context, ip, target string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if ip == target || ip == "" || target == "" {
+		return invalid("choose two different observed IP identities")
+	}
+	target = canonical(s.state, target)
+	if canonical(s.state, target) == ip {
+		return invalid("identity link would form a cycle")
+	}
+	a, b := s.state.Identities[ip], s.state.Identities[target]
+	shared := false
+	for _, x := range a.MACs {
+		for _, y := range b.MACs {
+			shared = shared || x == y
+		}
+	}
+	if !shared {
+		return invalid("identities have no shared observed MAC; refusing an unsupported merge")
+	}
+	if len(a.MACs) != 1 || len(b.MACs) != 1 {
+		return invalid("ambiguous MAC evidence requires investigation; identities remain separate")
+	}
+	if s.state.Session != nil && s.state.Session.Phase == "learning" {
+		return fmt.Errorf("%w: finish or cancel learning before changing identity links", ErrConflict)
+	}
+	next := clone(s.state)
+	next.Aliases[ip] = target
+	return s.persist(ctx, next, nil)
+}
+func (s *Service) Identity(ip, mac string, at time.Time) {
+	if ip == "" || mac == "" {
+		return
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if len(s.state.Identities) >= 4096 && s.state.Identities[ip].IP == "" {
+		return
+	}
+	id := s.state.Identities[ip]
+	id.IP = ip
+	id.LastSeen = at.UTC()
+	found := false
+	for _, m := range id.MACs {
+		found = found || m == mac
+	}
+	if !found && len(id.MACs) < 4 {
+		id.MACs = append(id.MACs, mac)
+	}
+	s.state.Identities[ip] = id
+}
+
+// DeviceIdentity returns captured metadata without changing stable device IDs.
+func (s *Service) DeviceIdentity(ip string) (string, []string, string) {
+	if s == nil {
+		return "", nil, ""
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	id := s.state.Identities[ip]
+	if id.Label != "" {
+		return id.Label, append([]string(nil), id.MACs...), "manual"
+	}
+	return id.Name, append([]string(nil), id.MACs...), id.NameSource
+}
+
+func (s *Service) DeviceProfile(ip string) Identity {
+	if s == nil {
+		return Identity{}
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return clone(s.state.Identities[ip])
+}
+func (s *Service) Enrich(ctx context.Context, e discovery.Evidence) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if len(s.state.Identities) >= 4096 && s.state.Identities[e.IP].IP == "" {
+		return nil
+	}
+	next := clone(s.state)
+	id := next.Identities[e.IP]
+	id.IP = e.IP
+	if e.Name != "" && (e.Source == "local-host" || id.Name == "" || id.NameSource == "reverse-dns" || id.NameSource == "mdns-query") {
+		id.Name, id.NameSource = e.Name, e.Source
+	}
+	if e.Fingerprint.Engine != "" || e.Ports != nil {
+		id.Ports, id.DeviceType, id.Checked = e.Ports, e.Label, e.Checked
+	}
+	if e.Reachable {
+		id.DiscoveredAt = e.Checked
+	}
+	if e.Fingerprint.Engine != "" {
+		// A silent or partial probe does not invalidate previously observed metadata.
+		previous := id.Fingerprint
+		id.Fingerprint = e.Fingerprint
+		if previous.Engine == e.Fingerprint.Engine {
+			if id.Fingerprint.Model == "" {
+				id.Fingerprint.Model = previous.Model
+			}
+			if id.Fingerprint.Manufacturer == "" {
+				id.Fingerprint.Manufacturer = previous.Manufacturer
+			}
+			if id.Fingerprint.LocalCategory == "" {
+				id.Fingerprint.LocalCategory = previous.LocalCategory
+			}
+			if len(id.Fingerprint.Advertisements) == 0 {
+				id.Fingerprint.Advertisements = previous.Advertisements
+			}
+			if len(id.Fingerprint.Services) == 0 {
+				id.Fingerprint.Services = previous.Services
+			}
+		}
+	}
+	next.Identities[e.IP] = id
+	return s.persist(ctx, next, nil)
+}
+
+func (s *Service) DiscoveryState(status discovery.EngineStatus) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.discoveryStatus = status
+}
+func (s *Service) DiscoveryReport() discovery.EngineStatus {
+	if s == nil {
+		return discovery.EngineStatus{Stage: "disabled"}
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return clone(s.discoveryStatus)
+}
+func (s *Service) DeviceProfiles() map[string]Identity {
+	if s == nil {
+		return nil
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return clone(s.state.Identities)
+}
+func (s *Service) DiscoveredDevices() []string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	var result []string
+	for ip, id := range s.state.Identities {
+		if !id.DiscoveredAt.IsZero() {
+			result = append(result, ip)
+		}
+	}
+	return result
+}
+func (s *Service) Label(ctx context.Context, ip, label string) error {
+	if len(label) > 100 || strings.ContainsAny(label, "\r\n\x00") {
+		return invalid("label must be at most 100 characters on one line")
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	next := clone(s.state)
+	id, ok := next.Identities[ip]
+	if !ok {
+		return invalid("device identity not observed")
+	}
+	id.Label = strings.TrimSpace(label)
+	next.Identities[ip] = id
+	return s.persist(ctx, next, nil)
+}
+
+func (s *Service) Hostname(ip, name, source string, at time.Time) {
+	if ip == "" || name == "" || len(name) > 253 {
+		return
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if len(s.state.Identities) >= 4096 && s.state.Identities[ip].IP == "" {
+		return
+	}
+	id := s.state.Identities[ip]
+	if id.NameSource == "local-host" || (at.Before(id.LastSeen) && id.Name != "") {
+		return
+	}
+	id.IP, id.Name, id.NameSource, id.LastSeen = ip, name, source, at.UTC()
+	s.state.Identities[ip] = id
+}
+func (s *Service) DNS(binding DNSBinding) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if len(s.state.DNS) >= 10000 {
+		s.state.DNS = append([]DNSBinding(nil), s.state.DNS[1000:]...)
+	}
+	s.state.DNS = append(s.state.DNS, binding)
+}
+func (s *Service) Domain(device, address string, at time.Time) string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return domain(s.state, device, address, at)
+}
+func domain(state State, device, address string, at time.Time) string {
+	name := ""
+	var seen time.Time
+	for _, b := range state.DNS {
+		if canonical(state, b.ClientIP) == device && b.Address == address && !at.Before(b.Seen) && at.Before(b.Expires) && b.Seen.After(seen) {
+			name, seen = b.Name, b.Seen
+		}
+	}
+	return name
+}
+func (s *Service) Window(ctx context.Context, id string, start, end time.Time) ([]core.Observation, error) {
+	s.mu.Lock()
+	state := clone(s.state)
+	s.mu.Unlock()
+	return s.window(ctx, state, id, start, end)
+}
+func (s *Service) window(ctx context.Context, state State, id string, start, end time.Time) ([]core.Observation, error) {
+	devices, err := s.observations.ListDevices(ctx)
+	if err != nil {
+		return nil, err
+	}
+	var items []core.Observation
+	for _, d := range devices {
+		if canonical(state, d.DeviceID) != id {
+			continue
+		}
+		obs, err := s.observations.ListObservations(ctx, d.DeviceID, start, end)
+		if err != nil {
+			return nil, err
+		}
+		for _, o := range obs {
+			o.DeviceID = id
+			items = append(items, o)
+		}
+	}
+	return items, ctx.Err()
+}
+func (s *Service) CanAnalyze(ctx context.Context, id string) (bool, error) {
+	_, err := s.baselines.GetCurrent(ctx, id)
+	if errors.Is(err, core.ErrBaselineNotFound) {
+		s.mu.Lock()
+		defer s.mu.Unlock()
+		if s.state.Session == nil || s.state.Session.Phase != "monitoring" || len(s.state.Versions) == 0 {
+			return false, nil
+		}
+		for _, p := range s.state.Candidates {
+			if p.DeviceID == id && !p.Approved {
+				return false, nil
+			}
+		}
+		return true, nil
+	}
+	return err == nil, err
+}
+
+func (s *Service) UntrainedWindow() time.Duration {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.state.Session != nil && s.state.Session.Mode == "demo" {
+		return 10 * time.Second
+	}
+	return time.Minute
+}
+
+func (s *Service) MonitorEpoch() string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.state.Session != nil {
+		return s.state.Session.ID
+	}
+	return "initial"
+}
+
+func covered(state State, start, end time.Time) bool {
+	for _, c := range state.Coverage {
+		if !c.Start.After(start) && !c.End.Before(end) {
+			return true
+		}
+	}
+	return false
+}
+func (s *Service) Covered(start, end time.Time) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return covered(s.state, start, end)
+}
+func percentile(values []int64, p float64) int64 {
+	if len(values) == 0 {
+		return 0
+	}
+	v := append([]int64(nil), values...)
+	sort.Slice(v, func(i, j int) bool { return v[i] < v[j] })
+	i := int(math.Ceil(p*float64(len(v)))) - 1
+	if i < 0 {
+		i = 0
+	}
+	return v[i]
+}
+func keys(m map[string]bool) []string {
+	v := make([]string, 0, len(m))
+	for key := range m {
+		v = append(v, key)
+	}
+	sort.Strings(v)
+	return v
+}
+func (s *Service) build(ctx context.Context, state State, now time.Time) ([]Profile, error) {
+	session := state.Session
+	if session == nil {
+		return []Profile{}, nil
+	}
+	// Allow pending capture flushes to reach storage before freezing a bucket.
+	end := now.UTC().Add(-10 * time.Second)
+	if !session.End.IsZero() {
+		end = session.End.Add(-10 * time.Second)
+	}
+	duration, minWindows := time.Minute, 30
+	if session.Mode == "demo" {
+		duration, minWindows = 10*time.Second, 6
+	}
+	start := session.Start.Truncate(duration)
+	if start.Before(session.Start) {
+		start = start.Add(duration)
+	}
+	end = end.Truncate(duration)
+	devices, err := s.observations.ListDevices(ctx)
+	if err != nil {
+		return nil, err
+	}
+	ids := map[string]bool{}
+	for _, d := range devices {
+		ids[canonical(state, d.DeviceID)] = true
+	}
+	profiles := []Profile{}
+	for _, id := range keys(ids) {
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
+		p := Profile{DeviceID: id, Reason: "Waiting for complete covered measurement windows"}
+		if !end.After(start) {
+			profiles = append(profiles, p)
+			continue
+		}
+		items, err := s.window(ctx, state, id, start, end)
+		if err != nil {
+			return nil, err
+		}
+		if len(items) == 0 {
+			continue
+		}
+		first := end
+		for _, o := range items {
+			if o.ObservedAt.Before(first) {
+				first = o.ObservedAt
+			}
+		}
+		buckets := map[time.Time][]core.Observation{}
+		for _, o := range items {
+			key := o.ObservedAt.UTC().Truncate(duration)
+			buckets[key] = append(buckets[key], o)
+		}
+		volumes := []int64{}
+		activeVolumes, activeConnections := []int64{}, []int64{}
+		activeWindows := 0
+		destinations, protocols, domains := map[string]bool{}, map[string]bool{}, map[string]bool{}
+		hours := map[int]bool{}
+		for bucket := first.Truncate(duration); !bucket.Add(duration).After(end); bucket = bucket.Add(duration) {
+			if bucket.Before(start) || !covered(state, bucket, bucket.Add(duration)) {
+				continue
+			}
+			var bytes, conns int64
+			for _, o := range buckets[bucket] {
+				if o.Bytes > math.MaxInt64-bytes {
+					return nil, errors.New("training traffic total overflow")
+				}
+				bytes += o.Bytes
+				if int64(o.Connections) > math.MaxInt64-conns {
+					return nil, errors.New("training connection total overflow")
+				}
+				conns += int64(o.Connections)
+				destinations[o.Destination] = true
+				protocols[o.Protocol] = true
+				hours[o.ObservedAt.UTC().Hour()] = true
+				if name := domain(state, id, o.Destination, o.ObservedAt); name != "" {
+					domains[name] = true
+				}
+			}
+			volumes = append(volumes, bytes)
+			if len(buckets[bucket]) > 0 {
+				activeWindows++
+				activeVolumes = append(activeVolumes, bytes)
+				activeConnections = append(activeConnections, conns)
+			}
+		}
+		// Model burst size from active windows separately from covered idle time.
+		// Otherwise a mostly idle IoT device could have P95=0 and alert on every
+		// legitimate scheduled transmission.
+		median, p95 := percentile(activeVolumes, .5), percentile(activeVolumes, .95)
+		deviations := []int64{}
+		for _, v := range activeVolumes {
+			diff := v - median
+			if diff < 0 {
+				diff = -diff
+			}
+			deviations = append(deviations, diff)
+		}
+		quality := "provisional"
+		var coverage time.Duration
+		for _, c := range state.Coverage {
+			a, b := c.Start, c.End
+			if a.Before(first) {
+				a = first
+			}
+			if b.After(end) {
+				b = end
+			}
+			if b.After(a) {
+				coverage += b.Sub(a)
+			}
+		}
+		timingReady := end.Sub(first) >= 7*24*time.Hour && coverage >= 6*24*time.Hour
+		activity := []core.DailyActivityWindow{{Start: 0, End: 24 * time.Hour}}
+		if timingReady {
+			quality = "extended history"
+			activity = nil
+			for h := 0; h < 24; h++ {
+				if hours[h] {
+					activity = append(activity, core.DailyActivityWindow{Start: time.Duration(h) * time.Hour, End: time.Duration(h+1) * time.Hour})
+				}
+			}
+		}
+		b := core.BaselineSnapshot{DeviceID: id, LearnedFrom: start, LearnedUntil: end, BuiltAt: now.UTC(), MeasurementWindow: duration, NormalVolume: core.ByteRange{Min: 0, Max: p95}, NormalConnections: core.ConnectionRange{Min: 0, Max: int(percentile(activeConnections, .95))}, NormalDestinations: keys(destinations), NormalProtocols: keys(protocols), NormalDomains: keys(domains), NormalActivity: activity, SampleWindows: len(volumes), Quality: quality, TimingReady: timingReady, MedianBytes: median, P95Bytes: p95, MADBytes: percentile(deviations, .5)}
+		p.Snapshot = b
+		p.Snapshot.ActiveWindows = activeWindows
+		minActive := 5
+		if session.Mode == "demo" {
+			minActive = 3
+		}
+		p.Eligible = len(volumes) >= minWindows && activeWindows >= minActive && len(destinations) > 0
+		if p.Eligible {
+			p.Reason = "Ready for explicit review; observed behavior is not automatically trusted"
+		} else {
+			p.Reason = fmt.Sprintf("%d / %d complete covered windows; %d / %d windows with device activity", len(volumes), minWindows, activeWindows, minActive)
+		}
+		// Version identity excludes the changing candidate render time.
+		versioned := p.Snapshot
+		versioned.BuiltAt = time.Time{}
+		raw, _ := json.Marshal(versioned)
+		hash := sha256.Sum256(append([]byte(session.ID), raw...))
+		p.Snapshot.Version = fmt.Sprintf("baseline-%x", hash[:12])
+		profiles = append(profiles, p)
+	}
+	return profiles, nil
+}

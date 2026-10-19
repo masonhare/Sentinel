@@ -58,6 +58,8 @@ func (s *BaselineMemoryStore) GetCurrent(ctx context.Context, deviceID string) (
 }
 
 func copyBaselineSnapshot(snap core.BaselineSnapshot) core.BaselineSnapshot {
+	snap.NormalProtocols = append([]string(nil), snap.NormalProtocols...)
+	snap.NormalDomains = append([]string(nil), snap.NormalDomains...)
 	snap.NormalDestinations = append([]string(nil), snap.NormalDestinations...)
 	snap.NormalActivity = append([]core.DailyActivityWindow(nil), snap.NormalActivity...)
 	return snap

@@ -59,13 +59,19 @@ func (d *Detector) Detect(ctx context.Context, observations []core.Observation, 
 		sortEvidence(evidence)
 	}
 	changes := make([]core.BehavioralChange, 0)
+	var detectedBaseline *core.BaselineSnapshot
 	emit := func(rule, device, detail, summary string, evidence []core.Observation) error {
 		// JSON encodes each key part unambiguously. IDs are stable for a rule,
 		// device, window, and destination, so retries can replace the same finding.
-		key, _ := json.Marshal([]string{rule, device, start.UTC().Format(time.RFC3339Nano), end.UTC().Format(time.RFC3339Nano), detail})
+		keyParts := []string{rule, device, start.UTC().Format(time.RFC3339Nano), end.UTC().Format(time.RFC3339Nano), detail}
+		if detectedBaseline != nil && detectedBaseline.Version != "" {
+			keyParts = append(keyParts, detectedBaseline.Version)
+		}
+		key, _ := json.Marshal(keyParts)
 		hash := sha256.Sum256(key)
 		change := core.BehavioralChange{
-			ID: fmt.Sprintf("%s-%x", rule, hash), DeviceID: device, Summary: summary,
+			DetectedBaseline: detectedBaseline,
+			ID:               fmt.Sprintf("%s-%x", rule, hash), DeviceID: device, Summary: summary,
 			Evidence: append([]core.Observation(nil), evidence...), Risk: core.RiskMedium,
 			Status: core.StatusDetected, CreatedAt: now.UTC(), UpdatedAt: now.UTC(),
 		}
@@ -76,6 +82,7 @@ func (d *Detector) Detect(ctx context.Context, observations []core.Observation, 
 		return nil
 	}
 	for _, f := range features {
+		detectedBaseline = nil
 		if err := ctx.Err(); err != nil {
 			return nil, err
 		}
@@ -96,6 +103,14 @@ func (d *Detector) Detect(ctx context.Context, observations []core.Observation, 
 		if b.DeviceID != f.DeviceID {
 			return nil, errors.New("baseline reader returned a different device")
 		}
+		// A value copy and independently owned slices preserve the exact profile
+		// used by this detection even if the active profile is later replaced.
+		copyBaseline := b
+		copyBaseline.NormalDestinations = append([]string(nil), b.NormalDestinations...)
+		copyBaseline.NormalActivity = append([]core.DailyActivityWindow(nil), b.NormalActivity...)
+		copyBaseline.NormalDomains = append([]string(nil), b.NormalDomains...)
+		copyBaseline.NormalProtocols = append([]string(nil), b.NormalProtocols...)
+		detectedBaseline = &copyBaseline
 		if b.MeasurementWindow != end.Sub(start) {
 			return nil, fmt.Errorf("measurement duration differs from baseline for %q", f.DeviceID)
 		}

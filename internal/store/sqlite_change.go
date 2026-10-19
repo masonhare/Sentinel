@@ -3,7 +3,6 @@ package store
 import (
 	"context"
 	"database/sql"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"strings"
@@ -35,9 +34,7 @@ func OpenSQLiteChangeStore(ctx context.Context, path string) (*SQLiteChangeStore
 	if err != nil {
 		return nil, fmt.Errorf("open change database: %w", err)
 	}
-	db.SetMaxOpenConns(1)
-	db.SetMaxIdleConns(1)
-	if _, err = db.ExecContext(ctx, `PRAGMA busy_timeout = 5000`); err == nil {
+	if err = configureSQLite(ctx, db); err == nil {
 		_, err = db.ExecContext(ctx, `CREATE TABLE IF NOT EXISTS behavioral_changes (
 			id TEXT PRIMARY KEY NOT NULL,
 			device_id TEXT NOT NULL,
@@ -84,7 +81,7 @@ func (s *SQLiteChangeStore) Save(ctx context.Context, change core.BehavioralChan
 	if err := change.Validate(); err != nil {
 		return fmt.Errorf("%w: %v", core.ErrInvalidChange, err)
 	}
-	evidenceJSON, err := json.Marshal(change.Evidence)
+	evidenceJSON, err := encodeFindingEvidence(change)
 	if err != nil {
 		return fmt.Errorf("encode evidence: %w", err)
 	}
@@ -153,7 +150,7 @@ func (s *SQLiteChangeStore) Get(ctx context.Context, id string) (core.Behavioral
 	c.Status = core.ChangeStatus(statusStr)
 	c.CreatedAt = time.Unix(0, createdAtNano).UTC()
 	c.UpdatedAt = time.Unix(0, updatedAtNano).UTC()
-	if err := json.Unmarshal([]byte(evidenceStr), &c.Evidence); err != nil {
+	if err := decodeFindingEvidence(evidenceStr, &c); err != nil {
 		return core.BehavioralChange{}, fmt.Errorf("decode stored evidence: %w", err)
 	}
 	for i := range c.Evidence {
@@ -207,7 +204,7 @@ func (s *SQLiteChangeStore) List(ctx context.Context) ([]core.BehavioralChange, 
 		c.Status = core.ChangeStatus(statusStr)
 		c.CreatedAt = time.Unix(0, createdAtNano).UTC()
 		c.UpdatedAt = time.Unix(0, updatedAtNano).UTC()
-		if err := json.Unmarshal([]byte(evidenceStr), &c.Evidence); err != nil {
+		if err := decodeFindingEvidence(evidenceStr, &c); err != nil {
 			return nil, fmt.Errorf("decode stored evidence: %w", err)
 		}
 		for i := range c.Evidence {
@@ -276,7 +273,7 @@ func (s *SQLiteChangeStore) UpdateReview(ctx context.Context, id string, update 
 	if annotated != 0 {
 		c.NotesUpdatedAt = time.Unix(0, annotated).UTC()
 	}
-	if err := json.Unmarshal([]byte(evidence), &c.Evidence); err != nil {
+	if err := decodeFindingEvidence(evidence, &c); err != nil {
 		return c, err
 	}
 	for i := range c.Evidence {

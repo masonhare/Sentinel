@@ -1,15 +1,14 @@
+import { useViewState, useViewRestoration } from "./viewState";
 import { useEffect, useState } from "react";
 import type {
   ApiChange,
   ApiDevice,
-  EvaluationReport,
   HealthResponse,
   RuntimeConfig,
 } from "./api/types";
 import {
   getChanges,
   getDevices,
-  getEvaluation,
   getHealth,
   getRuntime,
   updateChange,
@@ -49,22 +48,27 @@ const pageTitles: Record<Page, string> = {
 };
 
 export default function App() {
-  const [page, setPage] = useState<Page>("Dashboard");
-  const [preview, setPreview] = useState(false);
+  const [storedPage, setPage] = useViewState<Page>("app.page", "Dashboard");
+  const page = Object.hasOwn(pageTitles, storedPage) ? storedPage : "Dashboard";
+  const [preview, setPreview] = useViewState("app.preview", false);
   const [devices, setDevices] = useState<ApiDevice[]>([]);
   const [changes, setChanges] = useState<ApiChange[]>([]);
   const [sampleChanges, setSampleChanges] = useState(previewChanges);
   const [health, setHealth] = useState<HealthResponse>();
-  const [evaluation, setEvaluation] = useState<EvaluationReport>();
-  const [evaluationError, setEvaluationError] = useState("");
   const [runtime, setRuntime] = useState<RuntimeConfig>();
   const [runtimeError, setRuntimeError] = useState("");
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(true);
-  const [autoRefresh, setAutoRefresh] = useState(false);
+  const [autoRefresh, setAutoRefresh] = useViewState("app.autoRefresh", false);
   const [refresh, setRefresh] = useState(0);
-  const [search, setSearch] = useState("");
-  const [selected, setSelected] = useState("laptop-a");
+  const [search, setSearch] = useViewState(`app.search.${page}`, "");
+  const [selected, setSelected] = useViewState("app.device", "laptop-a");
+  useViewRestoration(`${preview}.${page}.${page === "Device Detail" || page === "Behavioral Analysis" ? selected : ""}`);
+  useEffect(() => {
+    const reload = () => setRefresh(value => value + 1);
+    window.addEventListener("sentinel-device-updated", reload);
+    return () => window.removeEventListener("sentinel-device-updated", reload);
+  }, []);
   useEffect(() => {
     if (preview) return;
     const controller = new AbortController();
@@ -105,20 +109,6 @@ export default function App() {
           );
         }
       });
-    getEvaluation(controller.signal)
-      .then((r) => {
-        if (controller.signal.aborted) return;
-        setEvaluation(r);
-        setEvaluationError("");
-      })
-      .catch((e) => {
-        if (!controller.signal.aborted) {
-          setEvaluation(undefined);
-          setEvaluationError(
-            e instanceof Error ? e.message : "Evaluation unavailable",
-          );
-        }
-      });
     return () => controller.abort();
   }, [preview, refresh]);
   useEffect(() => {
@@ -135,8 +125,6 @@ export default function App() {
     shownDevices.find((d) => d.deviceId === selected) || shownDevices[0];
   function navigate(next: Page) {
     setPage(next);
-    setSearch("");
-    window.scrollTo({ top: 0, behavior: "instant" });
   }
   function openDevice(id: string) {
     setSelected(id);
@@ -322,7 +310,6 @@ export default function App() {
               health={health}
               runtime={runtime}
               apiError={error}
-              evaluation={evaluation}
               refresh={refresh}
               search={search}
               onDevice={openDevice}
@@ -376,8 +363,6 @@ export default function App() {
               devices={shownDevices}
               changes={shownChanges}
               preview={preview}
-              evaluation={evaluation}
-              evaluationError={evaluationError}
               onSelect={setSelected}
             />
           )}

@@ -1,3 +1,4 @@
+import { useViewState } from "./viewState";
 import { useState } from "react";
 import type { ReactNode } from "react";
 import { Badge, Icon } from "./ui";
@@ -73,7 +74,7 @@ function SettingsCard({
 }
 export default function Settings() {
   const [saved, setSaved] = useState(readSettings);
-  const [draft, setDraft] = useState(saved);
+  const [draft, setDraft] = useViewState("settings.preview.draft", saved);
   const [message, setMessage] = useState("");
   const dirty = Object.keys(defaults).filter(
     (k) => draft[k as keyof Preferences] !== saved[k as keyof Preferences],

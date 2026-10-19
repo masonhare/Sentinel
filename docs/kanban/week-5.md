@@ -17,6 +17,20 @@ detections, introducing an optional decoupled AI/LLM explanation component for t
 evidence into plain language, establishing continuous streaming collection, and expanding
 frontend review and audit capabilities.
 
+### Current semester scope
+
+The current demonstration follows the desktop pipeline: collect traffic visible to
+its capture source, show observed-device inventory, learn and approve baselines,
+detect changes, and investigate findings. Passive inventory does not establish
+visibility of every device's internet traffic. Keep W5-10 through W5-13 as core or
+supporting work. W5-14 restores this focused desktop experience.
+
+Docker packaging is planned for the end of the semester, with host-specific capture
+permissions and platform validation. Docker portability does not itself provide
+whole-network visibility. Mobile collection belongs to next semester. Router-based
+whole-network integration was withdrawn and removed; it is
+not a prerequisite for demonstrating the desktop behavioral-analysis pipeline.
+
 ## Prioritization Rationale
 
 - **Highest — W5-01 (Multi-Day Baseline Evaluation and Comparative Experiment):**
@@ -53,6 +67,10 @@ notes UI) build upon core backend primitives (such as change store schema update
 | W5-07 | Medium | Enhance frontend triage UX with notes, baseline comparison, and explanations | The dashboard review experience provides an inline notes editor, baseline-vs-observed metric comparisons, reuse of the W5-04 explanation card in review workflows, and visual notification status indicators. |
 | W5-08 | Low | Draft Week 6 Implementation Plan | `docs/kanban/week-6.md` defines the next milestone: production packaging (containerization/systemd), access control/authentication boundaries, high-throughput capture benchmarking, and final release readiness. |
 
+## Withdrawn
+
+Router discovery and source-switching setup was removed at the user's request. W5-14 covers the completed cleanup.
+
 ## Ready
 
 None
@@ -65,11 +83,23 @@ None
 
 | ID | Priority | Task | Outcome |
 | --- | --- | --- | --- |
+| W5-18 | High | Add built-in local subnet discovery | Native ICMP/Windows ARP sweep, separate discovered inventory and built-in HTTP/SSH/UPnP evidence, with scope/phase diagnostics. No external scanner dependency. |
+| W5-19 | High | identify device categories/models from native evidence | Read IPP printer models, mDNS service/TXT model advertisements and local hardware/chassis information; classify product-family hostnames with evidence, display model/category/confidence, and connect Laptop/IoT filters to the classifications. |
+| W5-20 | High | Audit duplicate address identities and identification provenance | Group probable IPv4/IPv6 pairs using endpoint MAC evidence, flag shared bridge/proxy MACs and ambiguous IPv4 matches, preserve address histories, and expose identification sources. |
+| W5-16 | High | Enrich observed device identity with local discovery and manual labels | Bounded on-link neighbor, reverse-DNS, mDNS-PTR, UPnP and service checks; offline IEEE manufacturer lookup; persistent labels and clearly qualified device-type hints. |
+| W5-17 | High | Restore website view state after refresh and navigation | Persist active page/device, filters, time window, searches, open detail sections, explanation selection, query forms and scroll positions without replaying actions. |
+| W5-14 | High | Remove unfinished setup and fixture reports from operational screens | Desktop startup/dashboard cleanup plus removal of fixture evaluation UI and automatic evaluation requests; controlled scoring remains a developer regression tool and is not presented as live accuracy. |
+| W5-15 | High | Connect baseline devices to detail pages and expose observed network identity | Baseline card and history names open the matching device detail page. Inventory and detail APIs expose captured MAC evidence and hostnames advertised through DHCP, mDNS, or LLMNR, with persistent identity evidence and IP fallback when no name is observed. |
+| W5-10 | High | Add website-controlled live baseline learning and approval | Durable learning, candidate review, explicit approval, monitoring, and controlled relearning; per-device sufficiency and progress shown on the dashboard. |
+| W5-11 | High | Track capture coverage and comparable robust baseline measurements | Fixed time buckets, recorded capture coverage, exclusion of incomplete/unobserved windows, percentile-based volume profiles, and provisional timing detection. |
+| W5-12 | High | Preserve baseline versions and finding provenance | Immutable approved profiles and exact detection-baseline context remain available after retraining and restart. |
+| W5-13 | Medium | Add conservative device identity and destination context | Observed MAC/IP associations and DNS evidence support reviewable device aliases and domain-aware destination comparisons without silently trusting unrelated endpoints. |
 | W5-01 | Highest | Implement multi-day evaluation suite and comparative experiment | Delivered automated multi-day simulation suite, baseline drift tolerance, scaling benchmark across 1/7/14/30-day horizons, and comparative experiment contrasting raw monitoring against behavioral analysis with CLI (`cmd/evaluate-benchmark`) and JSON artifacts. |
 | W5-02 | High | Add analyst investigation notes and review annotations | Implemented atomic partial status/notes/reviewer updates, camelCase API fields, backward-compatible SQLite annotation migration and persistence, replay preservation, and memory/SQLite/API regression coverage. |
 | W5-03 | High | Implement operational alerting and webhook notification dispatcher | Implemented thread-safe operational alert dispatcher supporting stdout structured JSON logs and outbound HTTP webhooks, minimum risk filtering (`SENTINEL_ALERT_MIN_RISK`), deduplication cooldown (`SENTINEL_ALERT_COOLDOWN`), escalation bypass, status reopening bypass, and non-blocking timeout resilience (`SENTINEL_ALERT_TIMEOUT`). |
 | W5-04 | Medium | Add optional AI natural language explanation service | Implemented per-finding explanation API, deterministic evidence templates, optional configured chat-completions adapter with bounded prompts and deadlines, labeled local fallback, connected Behavioral Analysis explanation card, and provider/API/configuration regression tests. |
 | W5-05 | Medium | Implement continuous streaming collection pipeline | Delivered continuous streaming packet collection (named pipes/FIFOs, live readers, file tailing) and live NetFlow v5 UDP listener daemon with bounded in-memory aggregation buffers, cadence flushes, and graceful cancellation draining. |
+| W5-09 | High | Complete growing-PCAP capture integration on Windows | Added automatic active Wi-Fi/Ethernet selection and a dumpcap capture script, wired streaming regular files to tail mode, preserved partial PCAP writes, prevented duplicate scheduled persistence, and accumulated stored measurement-window evidence for ongoing detection. Added adapter-selection, memory/SQLite, and partial-write/cancellation tests plus Windows demo commands. |
 
 ---
 
@@ -226,3 +256,209 @@ Acceptance criteria:
 Files expected:
 
 - `internal/report/summary.go`
+
+### W5-09 task details
+
+Description: Complete the growing-PCAP application path introduced by W5-05 so a Windows operator can leave dumpcap capturing while Sentinel stores and analyzes new activity.
+
+Acceptance criteria (implemented):
+
+- `SENTINEL_PCAP_STREAM=true` enables append-only file tailing for regular PCAP files; non-regular inputs retain stream semantics.
+- Temporary EOF inside global headers, packet headers, and payloads waits for remaining bytes without losing parsing state. Cancellation also works while waiting for the first header.
+- Scheduled PCAP analysis does not save already persisted flush batches again; affected baseline windows are evaluated from stored observations across flushes.
+- Collector read failures can reach scheduled analysis instead of silently leaving the application idle.
+- Regression tests exercise delayed appends, split writes, cancellation, cumulative volume detection, and traffic totals in both memory and SQLite.
+- `docs/demo.md` includes separate Windows terminals for dumpcap, Go, and Vite. The adapter guide explains flush/analysis timing and limitations.
+- `scripts/start-live-capture.ps1` automatically chooses a capture-capable active physical Wi-Fi/Ethernet adapter using default-route metrics and GUID matching. Overrides, listing, and a no-capture `-CheckOnly` option are available. New capture filenames are unique and existing files are not overwritten.
+- `start.cmd` starts capture, the compiled Go backend, and Vite from one terminal, automatically supplies the capture path and database, checks service readiness before opening the website, rejects occupied ports, and stops only its owned processes on Ctrl+C. First-run frontend installation is automatic when Vite is missing. Logs/captures/binaries go in ignored `.sentinel/` run folders.
+- Live mode defaults to `.sentinel/live.db`, ignores old database environment settings and demo databases, and only changes databases with an explicit `--database` argument. Baselines are explicitly trained from the normal live observation history. Runtime metadata and the dashboard distinguish streaming capture from static PCAP import.
+- SQLite stores use a shared WAL initialization policy plus bounded busy waiting, allowing capture writes, baseline lookups, finding writes, and dashboard readers to coexist. Regression tests hold an active writer during baseline reads and an active reader during observation/finding commits.
+
+Validation: full `go test -timeout 90s ./...` and `go build ./...` passed. Collection/application regression suites also passed five consecutive runs. PowerShell guide blocks parsed successfully. Growing-file tests use simulated packet writes. A launcher smoke attempt started real capture and Go using a separate ignored test database; an existing Vite prevented the new frontend from binding. The corrected preflight now rejects that IPv6 loopback port conflict before capture starts.
+
+Additional validation: adapter-selection tests passed with synthetic metadata for routing preference, GUID matching, disconnected/virtual exclusion, IPv6, ambiguous/missing routes, and overrides. `-CheckOnly` selected Wi-Fi against the actual Windows/Npcap inventory without starting a capture.
+
+Launcher tests cover configuration isolation, argument validation, occupied-port refusal, HTTP readiness, canceled waits, and cleanup that leaves unrelated processes running. No actual network capture is required by these tests.
+
+After the WAL fix, a separate live smoke database completed six scheduled analysis cycles and eight successful dashboard API samples while recorded traffic increased. The launcher test was then stopped and its listeners were confirmed closed. Full backend tests and build passed again; the user's live database was not modified by that smoke test.
+
+Scope: the operator runs `start.cmd`, which selects an adapter and invokes external dumpcap alongside Go and Vite; the capture-only script remains available for troubleshooting. This does not implement capture-file rotation/truncation, persisted restart offsets, or automatic baseline training. Fresh capture filenames are recommended: restarting on an old file rereads it and different aggregation boundaries can duplicate history. Existing W5-06 and W5-07 work remains separate.
+
+### W5-10: Website-controlled live learning and approval
+
+- Added durable live sessions, per-device sufficiency, candidate review, explicit
+  approval, monitoring, cancellation, and relearning through the dashboard/API.
+- Live capture continues throughout. Initial missing baselines stay in learning;
+  old approved profiles remain active while replacements are prepared.
+- Dedicated `.sentinel/live.db`; no demo import or manual timestamp entry required.
+- Validation: memory/SQLite lifecycle, rejection before sufficient history,
+  idempotent approval, retraining, restart, request validation and private heartbeat.
+  Real Wi-Fi capture exercised learning, review, approval, monitoring, and restart
+  in a separate ignored test database.
+
+### W5-11: Coverage and comparable robust measurements
+
+- Launcher-authenticated heartbeats record capture-process coverage; restart/gaps
+  break continuity. Per-second ingestion preserves fixed measurement boundaries.
+- Demo: six complete 10-second windows and three active. Standard: thirty complete
+  minute windows and five active. A ten-second allowance settles pending flushes.
+- Covered idle time is distinct from missing capture. Active-window median, P95,
+  and MAD model bursts; the current rule uses three times active-window P95.
+- Timing alerts require seven days of per-device history and six covered days.
+  Short profiles remain provisional. These minimums are test gates, not a claim
+  of production accuracy or representative network coverage.
+- Validation covers gaps, partial buckets, idle IoT bursts, timing maturity,
+  the last active bucket after traffic stops, persistence failures, and live capture.
+
+### W5-12: Version history and exact finding provenance
+
+- Approval saves immutable versioned profiles with training period, sample counts,
+  and approval time/session. SQLite approval and active-profile replacement are atomic.
+- Findings preserve the exact detection snapshot; versioned IDs distinguish retraining.
+  Review annotations and SQLite reopen retain provenance. Explanations prefer this
+  historical snapshot, with qualified current-profile fallback for older findings.
+- Validation covers second approval/history preservation, independent snapshot copies,
+  memory/SQLite review updates and reopen, detection version IDs, and legacy contracts.
+
+### W5-13: Conservative identity and destination evidence
+
+- Passive Ethernet/IP and DHCP evidence appears in the dashboard. Explicit identity
+  links require shared unambiguous MAC evidence; cycle/unsupported/ambiguous links
+  are rejected. Old observations remain intact; analysis includes approved aliases.
+- Matching observed plaintext UDP DNS queries/responses provide bounded per-client,
+  TTL-scoped exact domain context. Known service domain/IP changes can avoid noisy
+  destination findings; unknown addresses retain the original rule behavior.
+- Validation covers DHCP, matched/unmatched/expired DNS, unrelated client/port,
+  malformed compression, explicit identity linking, repeated domain addresses, and
+  new destinations with preserved baseline provenance.
+- Limits: MAC/DHCP evidence is not authenticated identity. No TCP/encrypted DNS or
+  IPv6 extension-chain DNS support, no broad domain trust, and no automatic baseline
+  adaptation. Visibility depends on the capture point. Raw coverage retains thirty
+  days; passive identity/DNS context is bounded. See `docs/demo.md` for the workflow.
+Validation for W5-10 through W5-13: full Go regression suite and command builds, frontend lint and production build, nine launcher tests, adapter-selection checks, and live Wi-Fi learning/approval/restart smoke passed. Only the existing frontend chunk-size advisory remains. Test captures used a separate ignored database; no demo or user live database was imported or replaced.
+
+### Withdrawn router integration
+
+Removed the unfinished gateway-discovery/setup API, website source selection,
+router startup mode, and associated setup instructions at the user's request.
+The desktop launcher no longer consults old router preferences. Actual databases
+and captures are retained. W5-05 standalone flow collectors are separate working code.
+
+### W5-14: Desktop dashboard and fixture-report cleanup
+
+Removed unfinished router setup from the product interface. Desktop capture is the
+single launcher workflow. The dashboard shows recorded bytes instead of a fixture
+benchmark, a compact capture-visibility summary, and meaningful inactive-source
+messaging for an older standalone flow service. Baseline learning, approvals,
+version history, explanations, and saved review data remain available.
+W5-14 validation: complete backend regression suite, nine launcher tests, frontend lint/build, and browser verification of removed router controls passed. Existing running binaries need a normal launcher restart to use desktop capture. No databases or captures were deleted.
+
+Removed the Fixture Evaluation & Export panel from Behavioral Analysis and removed
+automatic evaluation requests and unused frontend evaluation types. Controlled
+evaluation remains available through the backend diagnostic API and evaluation
+commands for developer regression checks. It is not a per-device report or a live
+accuracy measurement. Live FP/FN scoring requires independently labeled outcomes.
+Updated the demo guide and API contract to explain this separation. Browser
+verification confirmed the device analysis page ends with protocol evidence and
+explanation controls, without fixture scores. Frontend lint and production build passed.
+
+### W5-15: Device navigation and observed network identity
+
+Baseline card names, approved-history names, and identity-context names open the
+matching device detail page using the stable device ID. Existing captured MAC
+evidence is now returned by the inventory API and displayed in inventory, details,
+and baseline cards. Multiple MACs remain visible as evidence; no definitive MAC
+is chosen when the observed addresses conflict.
+
+The live collector extracts DHCP option 12 hostnames and mDNS/LLMNR host-address
+answers matching the sender IP. It does not turn website DNS queries or service
+instance labels into device names. Names and source labels persist with the
+existing learning identity state in SQLite; metadata is also available in memory.
+Devices without captured announcements retain their IP name. Network-advertised
+names are not authenticated identity, and existing capture visibility limits remain.
+
+Validation: full Go regression suite passed with local test networking enabled;
+frontend lint/build passed. Tests cover hostname extraction, truncated/malformed
+packets, unrelated-address rejection, metadata persistence, ambiguous MACs, and API
+fallback. Browser verification confirmed a baseline-card click opens its matching
+device page. Restart the launcher to load the updated backend; no database reset
+or retraining is required.
+
+### W5-16: Multi-source local identification
+
+The live service checks observed on-link devices automatically with four concurrent
+workers, bounded timeouts and five-minute retry spacing. It combines passive names
+and MACs with host neighbor records, local/reverse DNS, mDNS reverse-PTR, UPnP
+friendly names and seven selected TCP service checks. The offline IEEE MA-L snapshot
+contains 40,347 prefixes. Randomized/private addresses are identified as such;
+ambiguous MAC histories do not receive a definitive manufacturer attribution.
+Manual device labels override discovered names, persist in SQLite, and can be removed.
+Device IDs and baseline/history references stay unchanged. Service profiles are
+qualified hints; silent devices may still lack names. This is not an exhaustive
+OS/model fingerprint database or a guarantee of whole-network visibility.
+
+Validation: registry/scope/neighbor/parser tests, bounded-description URL checks,
+manual-label persistence/restart and API regressions passed. Full Go suite and
+build passed. Discovery shutdown waits for owned workers before closing stores.
+No user's labels, baselines or captured history were replaced during testing.
+
+### W5-17: Browser view restoration
+
+Added resilient browser-local choice storage, independent per-page filters and
+searches, selected device/finding retention, persistent expanded details and query
+forms, and same-tab page/region scroll restoration after asynchronous panels mount.
+Generated explanations can be redisplayed without calling the provider again.
+Loading flags and in-flight actions are not restored. Browser storage removal resets
+view preferences; server records remain intact. The preview map/settings preserve
+choices separately from live workflow data.
+
+Validation: frontend lint and production build passed. Browser reload retained the
+latest-activity dashboard window and restored the Devices page with its search,
+sorting and expanded filter panel. Returning to Dashboard retained its independent
+window. Existing frontend bundle-size advisory remains.
+
+### W5-18: Built-in subnet discovery
+
+Native ICMP/Windows SendARP subnet sweeps create separate discovery inventory,
+with bounded native HTTP/SSH/UPnP evidence and scope/phase diagnostics. The launcher
+confines normal discovery to the selected capture interface. The previously added
+external scanner adapter and its installation requirement were removed under W5-19.
+A live native sweep found nine responding hosts; no synthetic traffic was saved.
+
+### W5-19: Native device categories and advertised models
+
+Removed the external scanner process, path/environment lookup, XML adapter, related
+UI warnings and installation instructions. Added metadata-only IPP printer queries,
+correlated DNS-SD model/service advertisements, local hardware/chassis identification,
+and evidence-based categories. Model/category/confidence appear in device inventory
+and details, with Laptop/IoT filters using the classification groups. NIC vendor is
+separate from product manufacturer. Hostname-only inferences are labeled and do not
+invent model names. Existing user records, labels and baselines remain intact.
+
+Live read-only identification returned HP ENVY Photo 6200 series for the printer
+and ASUS ROG Zephyrus G14 GA402RJ for the local laptop. The Android device exposed
+only its generic hostname and remains Android device without an invented model.
+These checks wrote no database records. Protocol regression checks cover truncated
+or unrelated DNS-SD/IPP responses, metadata-only printer operations, category
+precedence and rejection of manufacturer/port-only overclassification.
+Full Go tests/build and frontend lint/build passed. An isolated website check
+displayed the actual printer/laptop models and Android category from read-only
+queries. Missing MAC evidence now displays safely without crashing learning UI.
+
+### W5-20: Address identity audit and provenance
+
+Inventory groups probable IPv4/IPv6 pairs only when they share one endpoint MAC
+after excluding broadly shared bridge/proxy evidence. Matching names alone never
+merge devices. Multiple IPv4 addresses with one MAC remain review candidates.
+The grouping checkbox persists and exposes individual addresses on demand. It
+does not rewrite observations, baselines, findings, or manual identity links.
+Unspecified addresses are omitted from device inventory presentation; IPv6
+addresses display directly. Shared MACs and name sources are visible. Existing
+classification rules infer categories, while exact models must come from device
+advertisements or local operating-system hardware metadata. Partial probes retain
+previously obtained native model/category evidence.
+
+Validation: focused Go API/discovery/learning tests, frontend lint/build, and
+Node inventory grouping tests passed. A read-only snapshot website check grouped
+49 address records into 28 probable-device rows, including one ASUS row with its
+IPv6 history accessible. No live records were deleted, merged or relabeled.
