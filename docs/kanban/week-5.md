@@ -64,7 +64,6 @@ notes UI) build upon core backend primitives (such as change store schema update
 | ID | Priority | Task | Outcome |
 | --- | --- | --- | --- |
 | W5-07 | Medium | Enhance frontend triage UX with notes, baseline comparison, and explanations | The dashboard review experience provides an inline notes editor, baseline-vs-observed metric comparisons, reuse of the W5-04 explanation card in review workflows, and visual notification status indicators. |
-| W5-08 | Low | Draft Week 6 Implementation Plan | `docs/kanban/week-6.md` defines the next milestone: production packaging (containerization/systemd), access control/authentication boundaries, high-throughput capture benchmarking, and final release readiness. |
 
 ## Withdrawn
 
@@ -82,6 +81,7 @@ None
 
 | ID | Priority | Task | Outcome |
 | --- | --- | --- | --- |
+| W5-08 | Low | Draft Week 6 Implementation Plan | docs/kanban/week-6.md defines the next milestone: production packaging (containerization/systemd), access control/authentication boundaries, high-throughput capture benchmarking, and final release readiness. |
 | W5-06 | Medium | Build network behavioral audit and summary report generator | `GET /api/reports/summary` and `cmd/report-summary` export Markdown/JSON for explicit historical periods or the last 24 hours, covering observed inventory, comparable current-baseline drift, finding risk/status, and current review outcomes. |
 | W5-18 | High | Add built-in local subnet discovery | Native ICMP/Windows ARP sweep, separate discovered inventory and built-in HTTP/SSH/UPnP evidence, with scope/phase diagnostics. No external scanner dependency. |
 | W5-19 | High | identify device categories/models from native evidence | Read IPP printer models, mDNS service/TXT model advertisements and local hardware/chassis information; classify product-family hostnames with evidence, display model/category/confidence, and connect Laptop/IoT filters to the classifications. |
@@ -477,3 +477,21 @@ partial measurement buckets, failed reads/cancellation, Markdown escaping, CLI
 API export, malformed arguments, and failure without creating an export.
 
 Validation completed: full Go regression suite, backend/report CLI builds, CLI help smoke check, and whitespace checks passed.
+
+### W5-08 task details
+
+Description: Draft Week 6 Implementation Plan (docs/kanban/week-6.md) detailing the transition from local capture validation to production deployment packaging, API access control, high-throughput stress benchmarking, rolling retention, and final release readiness.
+
+Acceptance criteria:
+
+- Defines Week 6 milestone scope and priorities aligning with overall project goals.
+- Specifies tasks W6-01 through W6-07 covering containerization (Docker & docker-compose), systemd service unit, API authentication and token protection, 10k-100k pkts/sec capture stress testing, rolling retention pruning, frontend review polish, and release distribution verification.
+- Includes clear file paths, acceptance criteria, and dependency chains for each planned task.
+- Distinguishes core semester demonstration requirements from deferred / multi-semester aspirations (e.g. router integration withdrawal, mobile capture deferral).
+
+Files created/updated:
+
+- docs/kanban/week-6.md
+- docs/kanban/week-5.md
+
+Implementation notes: Completed docs/kanban/week-6.md specifying tasks W6-01 through W6-07 with comprehensive rationale, acceptance criteria, expected files, and week-level acceptance criteria. Updated docs/kanban/week-5.md to move W5-08 to Done.
