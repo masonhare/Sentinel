@@ -524,3 +524,39 @@ shared MACs and conflicting IPv4 identities are not automatically grouped. The
 Devices view hides unspecified addresses, can toggle grouped/raw rows, retains
 address links, and exposes name sources. Group counts are probable devices;
 stored observation/baseline/finding IDs and dashboard address totals are unchanged.
+
+### W5-06 — Behavioral summary reports
+
+`GET /api/reports/summary` reads current configured stores without modifying them.
+Parameters: optional paired `start`/`end` RFC3339 timestamps (inclusive/exclusive),
+and `format=json|markdown` (JSON default). Omit both dates for the last 24 hours.
+Invalid, duplicate or unknown query parameters and periods longer than 366 days
+return 400. Other methods return 405. Failed store reads return 500; cancellation
+returns 503. Reports are `Cache-Control: no-store`. Markdown uses UTF-8 and an
+attachment filename; network/analyst text is escaped for Markdown.
+
+JSON schema version 1 contains `generatedAt`, `start`, `end`, `executiveSummary`,
+`totals`, `resolution`, `inventory`, `findings`, and `limitations`. Totals count
+observed address identities, bytes, observations, collector-reported connections,
+current-baseline coverage and findings by risk. Resolution counts current detected,
+reviewing, explained, dismissed and annotated findings in the creation-time cohort;
+closedPercent is explained+dismissed divided by cohort size (0 for an empty cohort).
+It is not a count of transitions that occurred during that period.
+
+Inventory contains identities with observations in the requested period, current
+name/source when available, first/last observation, protocols, destinations and
+optional baseline/drift. Baseline references include version, build/training times,
+measurement duration, quality, normal upper byte volume and `builtAfterPeriod`.
+Drift lists exact destinations/protocols absent from the current baseline and the
+highest recorded byte total in complete UTC-aligned measurement buckets within
+the selected period. Protocol comparison is unavailable for old profiles without
+protocol metadata. A ratio is omitted if no comparable bucket exists or baseline
+upper volume is zero. No unobserved bucket is counted as zero, capture coverage is
+not established, and destination differences do not rerun domain-aware detection.
+Findings retain current notes/reviewer and detection-baseline version if recorded.
+
+The CLI `go run ./cmd/report-summary` queries this API and renders the same JSON
+schema as Markdown or formatted JSON. It supports `-url`, `-start`, `-end`,
+`-format`, `-out`, and `-timeout`. Reports use the service's active store, so no
+separate CLI database is created. API or validation failure does not create an export file; existing
+files are not overwritten. Large exports are capped at 64 MiB by the CLI.

@@ -63,7 +63,6 @@ notes UI) build upon core backend primitives (such as change store schema update
 
 | ID | Priority | Task | Outcome |
 | --- | --- | --- | --- |
-| W5-06 | Medium | Build network behavioral audit and summary report generator | A CLI command and API endpoint (`GET /api/reports/summary`) generate executive behavioral audit reports (Markdown/JSON) across configurable historical periods, detailing active inventory, baseline drift, detected deviations, and resolution metrics. |
 | W5-07 | Medium | Enhance frontend triage UX with notes, baseline comparison, and explanations | The dashboard review experience provides an inline notes editor, baseline-vs-observed metric comparisons, reuse of the W5-04 explanation card in review workflows, and visual notification status indicators. |
 | W5-08 | Low | Draft Week 6 Implementation Plan | `docs/kanban/week-6.md` defines the next milestone: production packaging (containerization/systemd), access control/authentication boundaries, high-throughput capture benchmarking, and final release readiness. |
 
@@ -83,6 +82,7 @@ None
 
 | ID | Priority | Task | Outcome |
 | --- | --- | --- | --- |
+| W5-06 | Medium | Build network behavioral audit and summary report generator | `GET /api/reports/summary` and `cmd/report-summary` export Markdown/JSON for explicit historical periods or the last 24 hours, covering observed inventory, comparable current-baseline drift, finding risk/status, and current review outcomes. |
 | W5-18 | High | Add built-in local subnet discovery | Native ICMP/Windows ARP sweep, separate discovered inventory and built-in HTTP/SSH/UPnP evidence, with scope/phase diagnostics. No external scanner dependency. |
 | W5-19 | High | identify device categories/models from native evidence | Read IPP printer models, mDNS service/TXT model advertisements and local hardware/chassis information; classify product-family hostnames with evidence, display model/category/confidence, and connect Laptop/IoT filters to the classifications. |
 | W5-20 | High | Audit duplicate address identities and identification provenance | Group probable IPv4/IPv6 pairs using endpoint MAC evidence, flag shared bridge/proxy MACs and ambiguous IPv4 matches, preserve address histories, and expose identification sources. |
@@ -462,3 +462,18 @@ Validation: focused Go API/discovery/learning tests, frontend lint/build, and
 Node inventory grouping tests passed. A read-only snapshot website check grouped
 49 address records into 28 probable-device rows, including one ASUS row with its
 IPv6 history accessible. No live records were deleted, merged or relabeled.
+
+### W5-06: Behavioral audit and summary report generator
+
+Added the read-only summary API and report-summary CLI, with Markdown/JSON output,
+paired historical timestamps and a last-24-hours default. Reports cover observed
+inventory and traffic, comparable current-baseline drift, finding risk/status,
+annotations and current closure metrics. Historical-state and capture limitations
+are explicit. No detection, baseline training or AI requests occur on export.
+CLI output uses the active backend and refuses to overwrite an existing file.
+Memory/SQLite integration tests cover half-open periods, post-period review state,
+missing baselines, saved detection context and empty reports. Other tests cover
+partial measurement buckets, failed reads/cancellation, Markdown escaping, CLI
+API export, malformed arguments, and failure without creating an export.
+
+Validation completed: full Go regression suite, backend/report CLI builds, CLI help smoke check, and whitespace checks passed.

@@ -569,3 +569,23 @@ and clears the prior result. Generate again makes a new request. Text is rendere
 as plain text, and captured/generated HTML is never executed. Design preview
 remains sample-only. W5-07 still covers notes editing, richer baseline comparison,
 and notification settings; basic explanation display is delivered in W5-04.
+
+### Behavioral audit reports (W5-06)
+
+With Sentinel running, export a Markdown audit with:
+
+```powershell
+go run ./cmd/report-summary -out audit.md
+```
+
+Use `-format json` for JSON, or `-start` and `-end` with RFC3339 timestamps for a
+historical period. The default is the last 24 hours. `-url` selects the running
+service (default `http://localhost:8080`), so both SQLite and memory modes use the
+same report logic. Existing export files are not overwritten. The matching API is
+`GET /api/reports/summary?start=...&end=...&format=json` (or `markdown`).
+
+Reports include observed address inventory, recorded traffic, differences from
+current saved baselines, findings created in the period, and current review/notes
+metrics. They explain capture limitations and do not claim whole-network coverage,
+attack confirmation, detection accuracy, or historical review-state reconstruction.
+See `docs/demo.md` for the test commands.

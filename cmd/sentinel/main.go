@@ -70,6 +70,7 @@ func runWithConfig(ctx context.Context, cancel context.CancelFunc, cfg config.Co
 	server.RegisterDevices(sentinel.ObservationStore(), sentinel.ChangeStore(), sentinel.Learning())
 	server.RegisterEvaluation()
 	server.RegisterOverview(sentinel.ObservationStore(), sentinel.BaselineStore(), sentinel.ChangeStore())
+	server.RegisterReports(sentinel.ObservationStore(), sentinel.BaselineStore(), sentinel.ChangeStore(), sentinel.Learning())
 	server.RegisterRuntime(cfg)
 	server.RegisterLearning(sentinel.Learning(), cfg.CaptureToken)
 	if err := sentinel.Run(ctx, output); err != nil {

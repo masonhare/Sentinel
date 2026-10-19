@@ -356,3 +356,32 @@ W5-19: Open **Devices** after identification finishes, then click **Refresh** (o
 3. Search for a device name. Expand **Related addresses** to open its individual address history.
 4. Uncheck grouping to inspect individual records. Shared bridge/proxy MAC evidence stays separate.
 5. Check **Name source**, model, and classification evidence in device details. Categories inferred from hostnames are not verified models.
+
+## W5-06 — Behavioral audit reports
+
+1. Restart `.\start.cmd` after updating the code. Keep it running.
+2. In another PowerShell terminal, from the project folder, export the last 24 hours:
+
+```powershell
+go run ./cmd/report-summary -out audit.md
+go run ./cmd/report-summary -format json -out audit.json
+```
+
+3. To choose a historical period (UTC), replace the dates:
+
+```powershell
+go run ./cmd/report-summary -start "2026-10-19T00:00:00Z" -end "2026-10-20T00:00:00Z" -out historical-audit.md
+```
+
+4. Read the same data directly from the API:
+
+```powershell
+Invoke-RestMethod "http://localhost:8080/api/reports/summary" | ConvertTo-Json -Depth 12
+Invoke-WebRequest -UseBasicParsing "http://localhost:8080/api/reports/summary?start=2026-10-19T00:00:00Z&end=2026-10-20T00:00:00Z&format=markdown" -OutFile api-audit.md
+```
+
+Use a new filename for each CLI export; it refuses to overwrite an existing file.
+Reports use the running backend's real stores; no additional capture or demo import
+is started. Periods are start-inclusive/end-exclusive, up to 366 days. Review
+outcomes and baseline comparisons use current saved state, not historical state
+reconstructed as of the report's end. Missing observations do not prove inactivity.
