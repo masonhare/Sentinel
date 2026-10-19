@@ -23,17 +23,19 @@ type observationResponse struct {
 }
 
 type changeResponse struct {
-	Notes          string                `json:"notes"`
-	ReviewedBy     string                `json:"reviewedBy"`
-	NotesUpdatedAt *time.Time            `json:"notesUpdatedAt"`
-	ID             string                `json:"id"`
-	DeviceID       string                `json:"deviceId"`
-	Summary        string                `json:"summary"`
-	Evidence       []observationResponse `json:"evidence"`
-	Risk           core.RiskLevel        `json:"risk"`
-	Status         core.ChangeStatus     `json:"status"`
-	CreatedAt      time.Time             `json:"createdAt"`
-	UpdatedAt      time.Time             `json:"updatedAt"`
+	BaselineVersion  string                `json:"baselineVersion,omitempty"`
+	DetectedBaseline *baselineResponse     `json:"detectedBaseline,omitempty"`
+	Notes            string                `json:"notes"`
+	ReviewedBy       string                `json:"reviewedBy"`
+	NotesUpdatedAt   *time.Time            `json:"notesUpdatedAt"`
+	ID               string                `json:"id"`
+	DeviceID         string                `json:"deviceId"`
+	Summary          string                `json:"summary"`
+	Evidence         []observationResponse `json:"evidence"`
+	Risk             core.RiskLevel        `json:"risk"`
+	Status           core.ChangeStatus     `json:"status"`
+	CreatedAt        time.Time             `json:"createdAt"`
+	UpdatedAt        time.Time             `json:"updatedAt"`
 }
 
 func changeJSON(c core.BehavioralChange) changeResponse {
@@ -46,7 +48,13 @@ func changeJSON(c core.BehavioralChange) changeResponse {
 		stamp := c.NotesUpdatedAt.UTC()
 		annotated = &stamp
 	}
-	return changeResponse{Notes: c.Notes, ReviewedBy: c.ReviewedBy, NotesUpdatedAt: annotated, ID: c.ID, DeviceID: c.DeviceID, Summary: c.Summary, Evidence: evidence, Risk: c.Risk, Status: c.Status, CreatedAt: c.CreatedAt.UTC(), UpdatedAt: c.UpdatedAt.UTC()}
+	response := changeResponse{Notes: c.Notes, ReviewedBy: c.ReviewedBy, NotesUpdatedAt: annotated, ID: c.ID, DeviceID: c.DeviceID, Summary: c.Summary, Evidence: evidence, Risk: c.Risk, Status: c.Status, CreatedAt: c.CreatedAt.UTC(), UpdatedAt: c.UpdatedAt.UTC()}
+	if c.DetectedBaseline != nil {
+		snapshot := baselineJSON(*c.DetectedBaseline)
+		response.DetectedBaseline = &snapshot
+		response.BaselineVersion = c.DetectedBaseline.Version
+	}
+	return response
 }
 
 func writeJSON(w http.ResponseWriter, status int, value any) {

@@ -31,9 +31,7 @@ func OpenSQLiteObservationStore(ctx context.Context, path string) (*SQLiteObserv
 	if err != nil {
 		return nil, fmt.Errorf("open observation database: %w", err)
 	}
-	db.SetMaxOpenConns(1)
-	db.SetMaxIdleConns(1)
-	if _, err = db.ExecContext(ctx, `PRAGMA busy_timeout = 5000`); err == nil {
+	if err = configureSQLite(ctx, db); err == nil {
 		_, err = db.ExecContext(ctx, `CREATE TABLE IF NOT EXISTS observations (
 			id INTEGER PRIMARY KEY AUTOINCREMENT,
 			device_id TEXT NOT NULL,

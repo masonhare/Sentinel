@@ -16,6 +16,40 @@ import (
 	"project-sentinel/internal/store"
 )
 
+func TestExplanationUsesDetectionSnapshotAfterRetraining(t *testing.T) {
+	ctx := context.Background()
+	now := time.Now().UTC()
+	b := core.BaselineSnapshot{DeviceID: "sensor", Version: "approved-original", LearnedFrom: now.Add(-time.Hour), LearnedUntil: now, BuiltAt: now, MeasurementWindow: time.Minute, NormalVolume: core.ByteRange{Max: 100}}
+	c, err := core.NewBehavioralChange("new-destination-versioned", "sensor", "New destination recorded", core.RiskMedium, []core.Observation{{DeviceID: "sensor", Destination: "example.net", Protocol: "https", Bytes: 50, ObservedAt: now}}, now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	c.DetectedBaseline = &b
+	changes := store.NewChangeMemoryStore()
+	if err := changes.Save(ctx, c); err != nil {
+		t.Fatal(err)
+	}
+	current := b
+	current.Version = "approved-replacement"
+	current.NormalVolume.Max = 999999
+	baselines := store.NewBaselineMemoryStore()
+	if err := baselines.Save(ctx, current); err != nil {
+		t.Fatal(err)
+	}
+	engine, _ := explain.New(explain.Config{})
+	s, _ := New(8080, time.Second, nil)
+	s.RegisterExplanations(changes, baselines, engine)
+	w := httptest.NewRecorder()
+	s.Handler().ServeHTTP(w, httptest.NewRequest("GET", "/api/changes/"+c.ID+"/explanation", nil))
+	if w.Code != 200 || !strings.Contains(w.Body.String(), "approved-original") || strings.Contains(w.Body.String(), "999999") || strings.Contains(w.Body.String(), "may differ") {
+		t.Fatalf("wrong historical context: %d %s", w.Code, w.Body.String())
+	}
+	prompt, err := explain.EvidencePrompt(c, &b)
+	if err != nil || !strings.Contains(prompt, "detectionBaseline") || strings.Contains(prompt, "currentBaseline") {
+		t.Fatalf("ambiguous provider context: %s %v", prompt, err)
+	}
+}
+
 func TestExplanationAPIReadOnlyAndCurrentBaseline(t *testing.T) {
 	for _, target := range createTestChangeStores(t) {
 		t.Run(target.name, func(t *testing.T) {

@@ -1,3 +1,4 @@
+import { useViewState } from "./viewState";
 import { useEffect, useRef, useState } from "react";
 import type { ApiChange, ApiExplanation } from "./api/types";
 import { getExplanation } from "./api/client";
@@ -19,7 +20,7 @@ const failureMessages: Record<string, string> = {
 };
 
 export default function ExplanationCard({ findings }: { findings: ApiChange[] }) {
-  const [selectedId, setSelectedId] = useState("");
+  const [selectedId, setSelectedId] = useViewState(`explanation.selected.${findings[0]?.deviceId || "none"}`, "");
   const selected = findings.find((finding) => finding.id === selectedId) || findings[0];
 
   return (
@@ -51,7 +52,7 @@ export default function ExplanationCard({ findings }: { findings: ApiChange[] })
 }
 
 function FindingExplanation({ finding }: { finding: ApiChange }) {
-  const [result, setResult] = useState<ApiExplanation>();
+  const [result, setResult] = useViewState<ApiExplanation | null>(`explanation.result.${finding.id}.${finding.updatedAt}`, null);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const request = useRef<AbortController | null>(null);
@@ -62,7 +63,7 @@ function FindingExplanation({ finding }: { finding: ApiChange }) {
     request.current?.abort();
     const controller = new AbortController();
     request.current = controller;
-    setResult(undefined);
+    setResult(null);
     setError("");
     setBusy(true);
     try {
@@ -111,7 +112,7 @@ function FindingExplanation({ finding }: { finding: ApiChange }) {
           )}
           <p className="explanation-text">{result.text}</p>
           <small>
-            Current baseline: {result.baselineAvailable ? "available" : "not available"}.
+            Baseline context: {result.baselineAvailable ? "available" : "not available"}.
             {" "}This explains one recorded finding, not all device activity. Check the text against its evidence; it does not establish an attack.
           </small>
         </div>

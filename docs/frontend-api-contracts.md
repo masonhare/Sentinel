@@ -382,7 +382,7 @@ No provider diagnostics or credentials are exposed. Responses are JSON/no-store.
 
 HTTP 404 means the finding is missing; 405 means unsupported method; 500 means
 storage/invalid baseline context failure; 503 means request cancellation. The
-normal outer service timeout still applies. Current baseline context may differ
+normal outer service timeout still applies. Legacy current baseline context may differ
 from the detection-time baseline; finding creation time is not packet time.
 
 Explanations are on-demand, not added to list/detail responses, and not persisted.
@@ -415,3 +415,112 @@ endpoint URL, or key is returned.
 | `provider_unavailable` | Network/transport failure or unclassified provider failure. |
 
 Restart the Go process after code changes before testing these categories.
+
+## Live baseline lifecycle (W5-10 through W5-13)
+
+Available with the live capture launcher (`start.cmd`). Other backend modes return
+`{"enabled":false,"phase":"unavailable"}` from `GET /api/live/learning`.
+The existing PCAP import/training CLI and fixture evaluation remain independent.
+
+| Route | Body | Result |
+| --- | --- | --- |
+| `GET /api/live/learning` | None | Phase, session, candidate profiles, immutable approved history, covered seconds, capture health, untrained identities, MAC evidence, aliases, and DNS context. |
+| `POST /api/live/learning/start` | `{"mode":"demo"}` or `{"mode":"standard"}` | Starts/restarts an explicit learning period; existing active baselines remain active. |
+| `POST /api/live/learning/review` | `{}` | Freezes the candidate period when at least one device is eligible. |
+| `POST /api/live/learning/approve` | `{"deviceId":"192.168.1.10"}` | Approves one eligible frozen candidate; idempotent for the same candidate. |
+| `POST /api/live/learning/cancel` | `{}` | Discards candidates, preserving approved profiles and history. |
+| `POST /api/live/learning/link` | `{"deviceId":"192.168.1.11","target":"192.168.1.10"}` | Explicitly correlates identities with shared unambiguous observed MAC evidence. Forbidden during learning; records are retained. |
+| `POST /api/live/learning/heartbeat` | `{"runId":"launcher-run"}` | Launcher-only capture coverage; requires private `X-Sentinel-Capture` token. |
+
+Mutations return `{"ok":true}`. JSON is required, unknown fields/trailing objects
+are rejected, and bodies are limited to 2048 bytes. Invalid input is 400; invalid
+phase, missing capture coverage, or insufficient history is 409; unauthorized
+heartbeat is 403; internal storage failure is sanitized 500; cancellation is 503.
+The capture token is fresh for each launcher run and excluded from runtime APIs.
+This uses the prototype's existing API access boundary; it does not add user authentication.
+
+The learning state is durable in `live_learning_state`; approval updates the active
+`baseline_snapshots` entry and version history in one SQLite transaction. Memory
+mode provides the same service lifecycle for tests. `phase` is `untrained`,
+`learning`, `review`, or `monitoring`; `profiles` can retain pending candidates after
+other devices are approved. Status polling does not approve or retrain anything.
+
+Snapshot objects in candidate/history and finding provenance use the core model's
+existing PascalCase keys; durations are nanoseconds. Additional metadata includes
+`Version`, `SampleWindows`, `ActiveWindows`, `Quality`, `TimingReady`, `MedianBytes`,
+`P95Bytes`, `MADBytes`, `NormalDomains`, and `NormalProtocols`. Snapshots include
+training bounds, measurement duration, destination addresses, UTC activity windows,
+and volume/connection ranges. Short profiles are provisional. Timing maturity is
+per device: seven days since observed activity and six days of capture coverage.
+
+`GET /api/changes` and finding detail may include `baselineVersion` and
+`detectedBaseline`. The latter is the exact saved baseline used for that finding;
+retraining never changes it. New versioned profiles also contribute to finding IDs.
+Explanation requests use this saved snapshot before consulting the current store;
+legacy findings without a snapshot retain the existing explicitly qualified fallback.
+New-device findings have no detection baseline. Review/notes updates preserve provenance.
+
+Coverage is inferred from launcher capture-process heartbeats (not guaranteed packet
+completeness), splits on restart or gaps, and is retained for thirty days. Only
+fully covered, settled, equal-duration buckets are compared. The final active
+bucket remains queued for analysis if traffic then goes idle. Candidate learning
+tracks covered idle intervals separately; active intervals supply median/P95/MAD.
+The volume rule remains `observed > 3 * active-window P95`.
+
+MAC/DHCP evidence supports explicit identity links, not authenticated identity or
+silent automatic merging. Correlated plaintext UDP DNS A/AAAA responses may map a
+new address to an exact approved domain only for the same client during its TTL.
+Matching resolver, client port, transaction ID, question, and time are required;
+unsolicited, expired, unrelated, or malformed answers are ignored. No broad domain
+wildcards, TCP/encrypted DNS, or IPv6 extension-chain DNS parsing are implemented.
+Passive context is bounded (4096 IP identities, four MACs per identity, 10000 DNS
+bindings); observations and approved history persist independently.
+## Removed unfinished integration
+
+The withdrawn router setup and source-selection API have been removed. Desktop startup no longer reads router-source preferences. Existing standalone flow collection is unchanged.
+
+## W5-14: Evaluation UI removed
+
+The operational website does not render the controlled fixture report and does not automatically call GET /api/evaluation. This endpoint and the evaluation CLI remain developer regression tools. Device views use stored observations, baselines, and findings; no unlabeled live traffic is presented as detection accuracy.
+
+## W5-15: Observed device identity
+
+`GET /api/devices` now uses persisted live identity evidence for `name` (IP fallback), optional `nameSource`, `mac` (only one observed address), and `macAddresses` (all retained observed addresses). Device IDs and IP addresses are unchanged. No hostnames or MAC addresses are guessed. Hostnames come from DHCP option 12 and mDNS/LLMNR address answers matching the sender's IP, not queried website names. This metadata is available when the desktop live metadata collector is active; imported history without identity evidence retains its fallback values.
+
+## W5-16: Local identity enrichment
+
+`GET /api/devices` additionally returns optional `vendor`, `openPorts`, and
+`identificationChecked`. `type` may contain a qualified service-derived profile.
+`nameSource` can be `local-host`, `reverse-dns`, `mdns-query`, `upnp` or `manual`,
+in addition to passive sources. An empty/unknown name still falls back to the IP.
+`POST /api/live/learning/label` accepts `{ "deviceId": "192.168.1.55", "name": "Office printer" }`;
+an empty name removes the override. Labels require an observed identity and persist
+in the live learning state. They never change the stable device ID or baseline keys.
+Offline IEEE MA-L lookup is omitted for ambiguous MAC evidence; private/randomized
+addresses have an explicit marker. Manufacturer and service hints are not models.
+
+## W5-17: Browser view persistence
+
+Page, selected device, filters, searches, windows, draft queries, selected findings,
+expanded sections and explicitly generated explanations use browser-local view storage.
+Scroll positions use session storage. Loading/error flags and running requests are not
+restored. Explicit actions are never automatically replayed by a browser refresh.
+
+## W5-18: Separate local discovery inventory
+
+`GET /api/discovery` reports built-in `engine`, `available`, `stage`, `error`, `hosts`, and `scope`. `GET /api/devices` merges active-discovery identities without creating observation rows, bytes, or connection counts. Discovery-only devices carry `inventorySource: "active discovery"`; their timestamp reflects discovery, not a captured packet. Old discovery-only records become `unknown` after 15 minutes without a successful rescan.
+
+## W5-19: Native device identification
+
+An optional `identification` object exposes `category`, `group`, `manufacturer`, `model`, `confidence`, and an `evidence` array. Confidence labels describe the source: `local system`, `advertised`, `corroborated`, `hostname inference`, `service inference`, or `unknown`. Generic legacy inventory remains compatible; unknown metadata does not become an invented product.
+
+The `fingerprint` metadata object now contains native HTTP/SSH services, UPnP/IPP model/manufacturer, DNS-SD advertisements, local hardware category and evidence. External scanner execution, OS-match estimates, CPE matching and installation prompts have been removed. Raw interface vendor remains the separate `vendor` field. Device IDs, manual labels, saved observations, baseline versions and findings are retained. Frontend Laptop/IoT filters use `identification.group`.
+### W5-20 — Address grouping hints
+
+`GET /api/devices` preserves address-specific rows and adds optional `identityGroup`,
+`relatedAddresses`, and `sharedMacAddresses`. Grouping is a display hint based on
+endpoint MAC evidence, not an identity merge or physical-device guarantee. Broadly
+shared MACs and conflicting IPv4 identities are not automatically grouped. The
+Devices view hides unspecified addresses, can toggle grouped/raw rows, retains
+address links, and exposes name sources. Group counts are probable devices;
+stored observation/baseline/finding IDs and dashboard address totals are unchanged.

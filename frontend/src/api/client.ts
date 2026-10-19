@@ -5,7 +5,6 @@ import type {
   ApiDevice,
   ApiError,
   ApiObservation,
-  EvaluationReport,
   HealthResponse,
   ApiOverview,
   RuntimeConfig,
@@ -74,8 +73,6 @@ export function getChange(id: string, signal?: AbortSignal) {
 
 export const getBaseline = (id: string, signal?: AbortSignal) =>
   getJson<ApiBaseline>(`/api/baselines/${encodeURIComponent(id)}`, { signal });
-export const getEvaluation = (signal?: AbortSignal) =>
-  getJson<EvaluationReport>("/api/evaluation", { signal });
 export function getObservations(
   id: string,
   start: string,

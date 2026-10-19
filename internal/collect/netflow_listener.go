@@ -15,6 +15,28 @@ import (
 // NetFlowOption configures a NetFlowListener.
 type NetFlowOption func(*NetFlowListener)
 
+// WithNetFlowExporter restricts reception to an explicitly selected exporter.
+func WithNetFlowExporter(ip string) NetFlowOption {
+	return func(l *NetFlowListener) { l.exporter = ip }
+}
+
+// WithNetFlowNotifications makes Collect drain already-persisted activity only.
+func WithNetFlowNotifications() NetFlowOption {
+	return func(l *NetFlowListener) { l.notifications = true }
+}
+
+type NetFlowStatus struct {
+	Listening         bool      `json:"listening"`
+	Exporter          string    `json:"exporter"`
+	ValidDatagrams    uint64    `json:"validDatagrams"`
+	Records           uint64    `json:"records"`
+	RejectedDatagrams uint64    `json:"rejectedDatagrams"`
+	LastReceived      time.Time `json:"lastReceived"`
+	LastPersisted     time.Time `json:"lastPersisted"`
+	PersistenceError  bool      `json:"persistenceError"`
+	Sampling          uint16    `json:"samplingInterval"`
+}
+
 // WithNetFlowInterval sets the buffer flush interval for the NetFlow listener.
 func WithNetFlowInterval(d time.Duration) NetFlowOption {
 	return func(l *NetFlowListener) {
@@ -60,19 +82,64 @@ func WithNetFlowPacketConn(conn net.PacketConn) NetFlowOption {
 // NetFlowListener listens on a UDP port for live NetFlow v5 datagrams, aggregates
 // flow records into bounded measurement intervals, and periodically flushes them.
 type NetFlowListener struct {
-	addr       string
-	conn       net.PacketConn
-	ownsConn   bool
-	mapper     *DeviceMapper
-	interval   time.Duration
-	maxEntries int
-	flush      func(context.Context, []core.Observation) error
-	buffer     *StreamingBuffer
+	addr          string
+	conn          net.PacketConn
+	ownsConn      bool
+	mapper        *DeviceMapper
+	interval      time.Duration
+	maxEntries    int
+	flush         func(context.Context, []core.Observation) error
+	buffer        *StreamingBuffer
+	exporter      string
+	notifications bool
+	pending       []core.Observation
+	status        NetFlowStatus
 
 	mu      sync.Mutex
 	running bool
 	cancel  context.CancelFunc
 	done    chan struct{}
+}
+
+func (l *NetFlowListener) Status() NetFlowStatus {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	s := l.status
+	s.Listening = l.running
+	s.Exporter = l.exporter
+	return s
+}
+func (l *NetFlowListener) persisted(ctx context.Context, batch []core.Observation) error {
+	if len(batch) == 0 {
+		return nil
+	}
+	var err error
+	if l.flush != nil {
+		err = l.flush(ctx, batch)
+	}
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if err != nil {
+		l.status.PersistenceError = true
+	}
+	if err == nil {
+		l.status.LastPersisted = time.Now().UTC()
+		if l.notifications {
+			// Retain activity keys; analysis loads full persisted window totals.
+			seen := map[string]bool{}
+			for _, o := range l.pending {
+				seen[o.DeviceID+o.ObservedAt.Truncate(time.Second).String()] = true
+			}
+			for _, o := range batch {
+				key := o.DeviceID + o.ObservedAt.Truncate(time.Second).String()
+				if !seen[key] && len(l.pending) < 10000 {
+					l.pending = append(l.pending, o)
+					seen[key] = true
+				}
+			}
+		}
+	}
+	return err
 }
 
 // NewNetFlowListener constructs a new NetFlow v5 UDP listener.
@@ -94,6 +161,9 @@ func NewNetFlowListener(listenAddr string, opts ...NetFlowOption) (*NetFlowListe
 	}
 
 	l.buffer = NewStreamingBuffer(l.maxEntries)
+	if l.notifications {
+		l.buffer.bucketWidth = time.Second
+	}
 	return l, nil
 }
 
@@ -140,10 +210,7 @@ func (l *NetFlowListener) Start(ctx context.Context) error {
 		if len(batch) == 0 {
 			return nil
 		}
-		if l.flush != nil {
-			return l.flush(flushCtx, batch)
-		}
-		return nil
+		return l.persisted(flushCtx, batch)
 	}
 
 	stopFlusher := make(chan struct{})
@@ -183,7 +250,7 @@ func (l *NetFlowListener) Start(ctx context.Context) error {
 			}
 
 			_ = conn.SetReadDeadline(time.Now().Add(300 * time.Millisecond))
-			n, _, err := conn.ReadFrom(buf)
+			n, from, err := conn.ReadFrom(buf)
 			if err != nil {
 				if errors.Is(err, net.ErrClosed) {
 					return
@@ -200,15 +267,41 @@ func (l *NetFlowListener) Start(ctx context.Context) error {
 				}
 			}
 
-			if n < 24 {
+			if l.exporter != "" {
+				source, _, err := net.SplitHostPort(from.String())
+				if err != nil || !net.ParseIP(source).Equal(net.ParseIP(l.exporter)) {
+					l.mu.Lock()
+					l.status.RejectedDatagrams++
+					l.mu.Unlock()
+					continue
+				}
+			}
+			if !validNetFlow5(buf[:n]) {
+				l.mu.Lock()
+				l.status.RejectedDatagrams++
+				l.mu.Unlock()
 				continue
 			}
+			l.mu.Lock()
+			l.status.ValidDatagrams++
+			l.status.Records += uint64(binary.BigEndian.Uint16(buf[2:4]))
+			l.status.LastReceived = time.Now().UTC()
+			l.status.Sampling = binary.BigEndian.Uint16(buf[22:24]) & 0x3fff
+			l.mu.Unlock()
 
 			l.processDatagram(listenCtx, buf[:n], doFlush)
 		}
 	}()
 
 	return nil
+}
+
+func validNetFlow5(data []byte) bool {
+	if len(data) < 24 || binary.BigEndian.Uint16(data[:2]) != 5 {
+		return false
+	}
+	count := int(binary.BigEndian.Uint16(data[2:4]))
+	return count > 0 && count <= 30 && len(data) == 24+48*count && binary.BigEndian.Uint32(data[12:16]) < 1e9
 }
 
 // StartStreaming implements the StreamStarter interface.
@@ -284,6 +377,19 @@ func (l *NetFlowListener) Collect(ctx context.Context) ([]core.Observation, erro
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
+	if l.notifications {
+		l.mu.Lock()
+		defer l.mu.Unlock()
+		if l.status.PersistenceError {
+			return nil, errors.New("router flow persistence failed; inspect storage")
+		}
+		items := l.pending
+		l.pending = nil
+		if len(items) == 0 {
+			return nil, ErrNoObservations
+		}
+		return items, nil
+	}
 	obs := l.buffer.Drain()
 	if len(obs) == 0 {
 		return nil, ErrNoObservations
@@ -300,10 +406,7 @@ func (l *NetFlowListener) Flush(ctx context.Context) error {
 	if len(obs) == 0 {
 		return nil
 	}
-	if l.flush != nil {
-		return l.flush(ctx, obs)
-	}
-	return nil
+	return l.persisted(ctx, obs)
 }
 
 // Close gracefully stops the listener, closes UDP sockets promptly,

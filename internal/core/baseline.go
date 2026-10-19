@@ -36,6 +36,16 @@ type DailyActivityWindow struct {
 // or activity list means none recorded, not an unrestricted wildcard.
 // How normal ranges/windows are learned is the baseline builder's responsibility.
 type BaselineSnapshot struct {
+	Version            string   `json:",omitempty"`
+	SampleWindows      int      `json:",omitempty"`
+	ActiveWindows      int      `json:",omitempty"`
+	Quality            string   `json:",omitempty"`
+	TimingReady        bool     `json:",omitempty"`
+	NormalProtocols    []string `json:",omitempty"`
+	NormalDomains      []string `json:",omitempty"`
+	MedianBytes        int64    `json:",omitempty"`
+	P95Bytes           int64    `json:",omitempty"`
+	MADBytes           int64    `json:",omitempty"`
 	DeviceID           string
 	LearnedFrom        time.Time
 	LearnedUntil       time.Time

@@ -7,6 +7,7 @@ import (
 	"io"
 	"os"
 	"strings"
+	"sync"
 	"time"
 
 	"project-sentinel/internal/alert"
@@ -17,6 +18,7 @@ import (
 	"project-sentinel/internal/detect"
 	"project-sentinel/internal/health"
 	"project-sentinel/internal/ingest"
+	"project-sentinel/internal/learning"
 	"project-sentinel/internal/store"
 )
 
@@ -29,16 +31,20 @@ var ErrNoDetector = errors.New("no detector configured")
 // App coordinates health checks, metadata ingestion, storage, baseline models,
 // and change detection through core interfaces.
 type App struct {
-	config           config.Config
-	health           health.Checker
-	collector        collect.Collector
-	observationStore core.ObservationStore
-	baselineStore    core.BaselineStore
-	changeStore      core.ChangeStore
-	detector         *detect.Detector
-	ingestService    *ingest.Service
-	alertDispatcher  *alert.Dispatcher
-	ownedStores      []io.Closer
+	cycleMu           sync.Mutex
+	pendingLive       map[detectionWindow]bool
+	liveLearning      *learning.Service
+	config            config.Config
+	health            health.Checker
+	collector         collect.Collector
+	observationStore  core.ObservationStore
+	baselineStore     core.BaselineStore
+	changeStore       core.ChangeStore
+	detector          *detect.Detector
+	ingestService     *ingest.Service
+	alertDispatcher   *alert.Dispatcher
+	ownedStores       []io.Closer
+	streamingPersists bool
 }
 
 // Option configures an App instance.
@@ -194,6 +200,27 @@ func New(cfg config.Config, opts ...Option) (*App, error) {
 	if a.collector != nil && a.observationStore != nil {
 		a.ingestService, _ = ingest.New(a.collector, a.observationStore)
 	}
+	if cfg.PCAPStream && cfg.CaptureToken != "" {
+		live, err := learning.New(context.Background(), cfg.DatabasePath, a.observationStore, a.baselineStore)
+		if err != nil {
+			return nil, errors.Join(err, a.Close())
+		}
+		a.liveLearning = live
+		a.ownedStores = append(a.ownedStores, live)
+		if collector, ok := a.collector.(*collect.StreamingPacketCollector); ok {
+			collector.EnableLiveMetadata(func(p collect.PacketContext) {
+				for _, host := range p.Hostnames {
+					live.Hostname(host.IP, host.Name, host.Source, p.At)
+				}
+				for _, identity := range p.Identities {
+					live.Identity(identity.IP, identity.MAC, p.At)
+				}
+				for _, b := range p.DNS {
+					live.DNS(learning.DNSBinding{ClientIP: b.ClientIP, Address: b.Address, Name: b.Name, Seen: p.At, Expires: p.At.Add(b.TTL)})
+				}
+			})
+		}
+	}
 
 	return a, nil
 }
@@ -245,6 +272,7 @@ func wireCollector(a *App, cfg config.Config) error {
 		if cfg.PCAPStream {
 			streamCollector, err := collect.NewStreamingPacketCollector(
 				collect.WithStreamingPacketFile(pcapPath),
+				collect.WithStreamingTail(info.Mode().IsRegular()),
 				collect.WithStreamingInterval(cfg.StreamFlushInterval),
 				collect.WithStreamingFlush(func(fCtx context.Context, obs []core.Observation) error {
 					if a.ingestService != nil {
@@ -258,6 +286,7 @@ func wireCollector(a *App, cfg config.Config) error {
 				return fmt.Errorf("create streaming packet collector: %w", err)
 			}
 			a.collector = streamCollector
+			a.streamingPersists = true
 			a.ownedStores = append(a.ownedStores, streamCollector)
 			return nil
 		}
@@ -304,6 +333,8 @@ func wireNetFlowListener(a *App, cfg config.Config) error {
 		return errors.New("netflow collector source requires SENTINEL_NETFLOW_LISTEN_ADDR")
 	}
 	listener, err := collect.NewNetFlowListener(addr,
+		collect.WithNetFlowExporter(cfg.NetFlowExporterIP),
+		collect.WithNetFlowNotifications(),
 		collect.WithNetFlowInterval(cfg.StreamFlushInterval),
 		collect.WithNetFlowFlush(func(fCtx context.Context, obs []core.Observation) error {
 			if a.ingestService != nil {
@@ -317,6 +348,7 @@ func wireNetFlowListener(a *App, cfg config.Config) error {
 		return fmt.Errorf("create netflow listener on %q: %w", addr, err)
 	}
 	a.collector = listener
+	a.streamingPersists = true
 	a.ownedStores = append(a.ownedStores, listener)
 	return nil
 }
@@ -404,6 +436,8 @@ func (a *App) Collector() collect.Collector {
 	return a.collector
 }
 
+func (a *App) Learning() *learning.Service { return a.liveLearning }
+
 // Detector returns the configured change detector.
 func (a *App) Detector() *detect.Detector {
 	return a.detector
@@ -437,6 +471,17 @@ func (a *App) Ingest(ctx context.Context) ([]core.Observation, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
+	if a.streamingPersists {
+		// Flush callbacks have already saved these batches. Collect only marks
+		// affected windows for analysis; saving again can double-count traffic.
+		items, err := a.collector.Collect(ctx)
+		if a.liveLearning != nil {
+			for i := range items {
+				items[i].DeviceID = a.liveLearning.Canonical(items[i].DeviceID)
+			}
+		}
+		return items, err
+	}
 	if a.ingestService == nil {
 		if a.collector == nil {
 			return nil, ErrNoCollector
@@ -459,7 +504,13 @@ func (a *App) DetectChanges(ctx context.Context, observations []core.Observation
 	if a.detector == nil {
 		return nil, ErrNoDetector
 	}
-	changes, err := a.detector.Detect(ctx, observations, start, end, now)
+	var changes []core.BehavioralChange
+	var err error
+	if a.liveLearning != nil {
+		changes, err = a.liveDetect(ctx, observations, start, end, now)
+	} else {
+		changes, err = a.detector.Detect(ctx, observations, start, end, now)
+	}
 	if err != nil {
 		return nil, err
 	}
@@ -477,14 +528,19 @@ func (a *App) DetectChanges(ctx context.Context, observations []core.Observation
 // detected changes through core types. If window start or end is zero, the window
 // is inferred per device from its baseline duration (one hour without a baseline).
 func (a *App) RunCycle(ctx context.Context, start, end, now time.Time) ([]core.BehavioralChange, error) {
+	a.cycleMu.Lock()
+	defer a.cycleMu.Unlock()
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
 	observations, err := a.Ingest(ctx)
+	if a.liveLearning != nil && errors.Is(err, collect.ErrNoObservations) {
+		err = nil
+	}
 	if err != nil {
 		return nil, err
 	}
-	if len(observations) == 0 {
+	if len(observations) == 0 && a.liveLearning == nil {
 		return nil, nil
 	}
 	if start.IsZero() || end.IsZero() {

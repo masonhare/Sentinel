@@ -30,6 +30,25 @@ export type ApiDevice = {
   id: string;
   deviceId: string;
   name: string;
+  mac?: string;
+  macAddresses?: string[];
+  nameSource?: string;
+  vendor?: string;
+  openPorts?: number[];
+  identificationChecked?: string;
+  inventorySource?: string;
+  fingerprint?: {
+    engine: string;
+    manufacturer?: string;
+    model?: string;
+    error?: string;
+    evidence?: string[];
+    services?: { port: number; protocol: string; name: string; product?: string; version?: string; extra?: string; method?: string }[];
+  };
+  identification?: { category: string; group: string; manufacturer?: string; model?: string; confidence: string; evidence: string[] };
+  identityGroup?: string;
+  relatedAddresses?: string[];
+  sharedMacAddresses?: string[];
   ipAddress: string;
   type: string;
   status: string;
@@ -54,25 +73,6 @@ export type ApiBaseline = {
   normalConnections: { min: number; max: number };
   normalActivity: { start: string; end: string }[];
 };
-export type EvaluationMetrics = {
-  expectedChanges: number;
-  detectedChanges: number;
-  truePositives: number;
-  falsePositives: number;
-  falseNegatives: number;
-};
-export type EvaluationReport = {
-  totals: EvaluationMetrics;
-  latencyDefinition: string;
-  scenarios: {
-    name: string;
-    metrics: EvaluationMetrics;
-    detectionLatencyNs: number;
-    expected: { rule: string; deviceId: string; destination?: string }[];
-    detected: { rule: string; deviceId: string; destination?: string }[];
-  }[];
-};
-
 export type ApiOverview = {
   start: string;
   end: string;
@@ -96,6 +96,7 @@ export type RuntimeConfig = {
   baselineStorage: string;
   findingStorage: string;
   collector: string;
+  pcapStreaming?: boolean;
   fixtureScenario: string;
   corsOrigins: string[];
 };

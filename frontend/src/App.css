@@ -2,6 +2,15 @@
   display: flex;
   min-height: 100vh;
 }
+.learning-panel { margin: 18px 0; }
+.learning-controls { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; margin: 12px 0; }
+.learning-controls label { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.learning-controls select { max-width: 100%; }
+.learning-profiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 300px), 1fr)); gap: 14px; margin: 16px 0; max-height: 480px; overflow-y: auto; scrollbar-gutter: stable; }
+.learning-profile { border: 1px solid var(--border); border-radius: 10px; padding: 16px; overflow-wrap: anywhere; }
+.learning-panel details { margin-top: 12px; overflow-wrap: anywhere; }
+.learning-panel summary { cursor: pointer; }
+.learning-error { color: var(--orange); }
 .sidebar {
   width: 240px;
   flex-shrink: 0;
@@ -1737,3 +1746,5 @@ input:focus-visible, select:focus-visible {
 .explanation .explanation-text { white-space: pre-wrap; overflow-wrap: anywhere; line-height: 1.65; }
 .explanation .explanation-finding { overflow-wrap: anywhere; }
 .explanation .explanation-disclosure { font-size: 0.8rem; line-height: 1.5; opacity: 0.85; margin-top: 18px; }
+
+.capture-summary { display: flex; gap: 12px; align-items: center; flex-wrap: wrap; margin-bottom: 18px; color: var(--muted); font-size: .9rem; }

@@ -6,6 +6,44 @@ The project focuses on metadata and behavior rather than encrypted payload inspe
 
 ## Core Workflow
 
+### Current desktop milestone
+
+The current workflow is desktop capture, observed-device inventory, baseline
+learning and approval, change detection, and investigation through the website.
+Docker packaging and platform-specific capture validation are planned for the end
+of the semester. Mobile collection belongs to next semester.
+
+Desktop capture sees this computer's traffic and some local announcements; it
+cannot establish visibility of other devices' downloads. The unfinished router
+setup/source-switching feature has been removed. `start.cmd` always starts desktop
+capture and ignores old router-selection settings. Existing PCAP import and
+configured flow collectors remain available independently of this launcher.
+
+### Windows live demo: one terminal
+
+Install Go, Node/npm, and Wireshark with Npcap. Stop any old backend/frontend
+processes, then run from the project folder:
+
+```powershell
+.\start.cmd
+```
+
+The launcher selects active Wi-Fi/Ethernet, starts dumpcap, builds/starts Go,
+starts Vite, waits for readiness, and opens the website. Ctrl+C stops its processes.
+It uses the dedicated `.sentinel/live.db` database, independent of demo files and
+old database environment settings. On the dashboard choose **Start baseline learning**,
+review the proposed device profiles, then **Approve this baseline** for each device.
+Capture continues throughout. Approved profiles remain fixed; **Relearn baseline**
+creates a new review period and preserves the old versions. No manual timestamps
+are needed. Demo mode needs six complete 10-second windows and three active windows;
+standard mode needs thirty complete minute windows and five active windows.
+Both are provisional; timing alerts require seven days of history with six days
+of capture coverage. Use `start.cmd --database PATH` to explicitly choose a different live database. Local captures/logs and the
+compiled backend stay in ignored `.sentinel/` folders. See [the demo guide](docs/demo.md)
+for baseline training, AI setup, and feature checks.
+
+### Analysis flow
+
 1. Collect network device and traffic metadata.
 2. Extract features such as device activity, destinations, protocols, volume, timing, and connection frequency.
 3. Store historical observations.

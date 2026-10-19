@@ -49,7 +49,7 @@ export default function ServiceSettings({
           {runtime ? (
             <dl className="runtime-fields">
               <dt>Configured collector</dt>
-              <dd>{collectorLabel(runtime.collector)}</dd>
+              <dd>{collectorLabel(runtime.collector, runtime.pcapStreaming)}</dd>
               <dt>Fixture scenario</dt>
               <dd>{runtime.fixtureScenario || "None"}</dd>
               <dt>Scheduled analysis</dt>

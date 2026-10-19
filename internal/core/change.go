@@ -46,17 +46,18 @@ type Observation struct {
 
 // BehavioralChange describes a detected deviation in a device's behavior.
 type BehavioralChange struct {
-	Notes          string
-	ReviewedBy     string
-	NotesUpdatedAt time.Time
-	ID             string
-	DeviceID       string
-	Summary        string
-	Evidence       []Observation
-	Risk           RiskLevel
-	Status         ChangeStatus
-	CreatedAt      time.Time
-	UpdatedAt      time.Time
+	DetectedBaseline *BaselineSnapshot
+	Notes            string
+	ReviewedBy       string
+	NotesUpdatedAt   time.Time
+	ID               string
+	DeviceID         string
+	Summary          string
+	Evidence         []Observation
+	Risk             RiskLevel
+	Status           ChangeStatus
+	CreatedAt        time.Time
+	UpdatedAt        time.Time
 }
 
 // NewBehavioralChange normalizes caller input and returns only valid changes.
@@ -80,6 +81,9 @@ func NewBehavioralChange(id string, deviceID string, summary string, risk RiskLe
 
 // Validate enforces the minimum data required to store or process a change.
 func (c BehavioralChange) Validate() error {
+	if c.DetectedBaseline != nil && (c.DetectedBaseline.DeviceID != c.DeviceID || c.DetectedBaseline.Validate() != nil) {
+		return errors.New("invalid detection baseline context")
+	}
 	if err := ValidateAnnotations(c.Notes, c.ReviewedBy); err != nil {
 		return err
 	}

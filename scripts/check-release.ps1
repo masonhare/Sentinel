@@ -12,6 +12,8 @@ function Invoke-ReleaseCheck {
 
 Push-Location (Split-Path -Parent $PSScriptRoot)
 try {
+	Invoke-ReleaseCheck -Program 'powershell' -CommandArguments @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', (Join-Path $PSScriptRoot 'test-live-capture.ps1'))
+    Invoke-ReleaseCheck -Program 'node' -CommandArguments @('--test', (Join-Path $PSScriptRoot 'start-dev.test.mjs'))
     Invoke-ReleaseCheck -Program 'go' -CommandArguments @('build', './cmd/...')
     Invoke-ReleaseCheck -Program 'go' -CommandArguments @('test', '-count=1', '-timeout', '5m', './internal/...', './cmd/...')
     Push-Location frontend

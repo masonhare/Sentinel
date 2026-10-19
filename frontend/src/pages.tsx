@@ -1,3 +1,7 @@
+import { useViewState } from "./viewState";
+import { inventoryRows } from "./deviceInventory";
+import { RememberDetails } from "./RememberDetails";
+import DeviceIdentity from "./DeviceIdentity";
 import { useEffect, useState } from "react";
 import { ReferenceAnalysis, ReferenceMap } from "./ReferenceViews";
 import type {
@@ -5,7 +9,6 @@ import type {
   ApiChange,
   ApiDevice,
   ApiObservation,
-  EvaluationReport,
 } from "./api/types";
 import {
   getBaseline,
@@ -231,18 +234,20 @@ export function Devices({
   search: string;
   onDevice: (id: string) => void;
 }) {
-  const [filter, setFilter] = useState("All Devices");
-  const [sort, setSort] = useState(false);
-  const [showFilters, setShowFilters] = useState(false);
-  const [status, setStatus] = useState("all");
-  const filtered = devices.filter(
+  const [filter, setFilter] = useViewState(`devices.${preview}.filter`, "All Devices");
+  const [sort, setSort] = useViewState(`devices.${preview}.sort`, false);
+  const [showFilters, setShowFilters] = useViewState(`devices.${preview}.showFilters`, false);
+  const [status, setStatus] = useViewState(`devices.${preview}.status`, "all");
+  const [groupAddresses, setGroupAddresses] = useViewState(`devices.${preview}.groupAddresses`, true);
+  const inventory = preview ? devices : inventoryRows(devices, groupAddresses);
+  const filtered = inventory.filter(
     (d) =>
-      `${d.name} ${d.ipAddress} ${d.deviceId}`
+      `${d.name} ${d.ipAddress} ${d.deviceId} ${d.relatedAddresses?.join(" ") || ""} ${d.identification?.model || ""}`
         .toLowerCase()
         .includes(search.toLowerCase()) &&
       (filter === "All Devices" ||
-        (filter === "Laptops" && d.type === "Laptop") ||
-        (filter === "IoT" && d.type === "IoT") ||
+        (filter === "Laptops" && (d.identification?.group === "Laptops" || d.type === "Laptop")) ||
+        (filter === "IoT" && (d.identification?.group === "IoT" || d.type === "IoT")) ||
         (filter === "Anomalous" &&
           (preview ? (d.score ?? 100) < 85 : d.openChangeCount > 0))) &&
       (status === "all" || d.status === status),
@@ -265,12 +270,12 @@ export function Devices({
             >
               {name} (
               {name === "All Devices"
-                ? devices.length
-                : devices.filter((d) =>
+                ? inventory.length
+                : inventory.filter((d) =>
                     name === "Laptops"
-                      ? d.type === "Laptop"
+                      ? d.identification?.group === "Laptops" || d.type === "Laptop"
                       : name === "IoT"
-                        ? d.type === "IoT"
+                        ? d.identification?.group === "IoT" || d.type === "IoT"
                         : preview
                           ? (d.score ?? 100) < 85
                           : d.openChangeCount > 0,
@@ -292,6 +297,7 @@ export function Devices({
           </button>
         </div>
       </div>
+      {!preview && <p><label><input type="checkbox" checked={groupAddresses} onChange={e => setGroupAddresses(e.target.checked)} /> Group IPv4/IPv6 addresses with matching endpoint MAC evidence</label><br /><small>Groups are probable devices, not verified physical-device counts. Shared bridge/proxy MACs and conflicting IPv4 identities remain separate. Address histories are preserved; 0.0.0.0 and :: are not device identities.</small></p>}
       {showFilters && (
         <div className="filterbar">
           <label>
@@ -343,14 +349,14 @@ export function Devices({
                   >
                     {d.name}
                   </button>
+                  {!preview && <><br /><small>Name source: {d.nameSource || "IP address fallback"}</small></>}
                 </td>
                 <td className="mono">
-                  {d.ipAddress === d.deviceId && !/^\d+\./.test(d.ipAddress)
-                    ? "Not recorded"
-                    : d.ipAddress}
+                  {d.ipAddress || d.deviceId}
+                  {!!d.relatedAddresses?.length && <RememberDetails stateKey={`device.addresses.${d.deviceId}`}><summary>{groupAddresses ? "Related addresses" : "Possible matching addresses"}</summary>{d.relatedAddresses.map(address => <div key={address}><button className="text-button" onClick={() => onDevice(address)}>{address}</button></div>)}</RememberDetails>}
                 </td>
-                <td className="mono faint">{d.mac || "Not recorded"}</td>
-                <td>{d.type}</td>
+                <td className="mono faint">{d.macAddresses?.length ? d.macAddresses.filter(mac => !d.sharedMacAddresses?.includes(mac)).join(", ") || "Endpoint not established" : d.mac || "Not observed"}{!!d.sharedMacAddresses?.length && <><br /><small>Shared bridge/proxy evidence: {d.sharedMacAddresses.join(", ")}</small></>}</td>
+                <td><strong>{d.identification?.category || (d.type === "Device" ? "Unknown device" : d.type)}</strong>{d.identification?.model && <><br /><span>{d.identification.model}</span></>}{d.identification && <><br /><small>{d.identification.confidence}</small></>}{d.vendor && <><br /><small>Interface: {d.vendor}</small></>}</td>
                 <td>
                   <span
                     className={`dot ${d.status === "online" ? "green" : "muted"}`}
@@ -388,9 +394,9 @@ export function Devices({
       </div>
       {!preview && (
         <p className="footnote">
-          Device names, types, and online status currently use backend
-          placeholders. Behavioral scores and MAC addresses are not supplied by
-          the API.
+          Names and MACs use observed or locally discovered evidence; names fall
+          back to IP addresses when unavailable. Manufacturer and service profiles
+          are identification hints. Online status is not a reachability test.
         </p>
       )}
     </>
@@ -536,8 +542,9 @@ export function DeviceDetail({
           </h2>
           <p className="mono">
             IP: {ipAddress(device.ipAddress)} MAC:{" "}
-            {(device as DisplayDevice).mac || "Not recorded"}
+            {device.macAddresses?.length ? device.macAddresses.join(", ") : (device as DisplayDevice).mac || "Not observed"}
           </p>
+          {device.nameSource && <small>Name source: {device.nameSource}. Network names and MACs are observed evidence.</small>}
         </div>
         <span className="push">
           <span
@@ -546,6 +553,7 @@ export function DeviceDetail({
           {device.status.toUpperCase()}
         </span>
       </div>
+      {!preview && <DeviceIdentity device={device} />}
       {loading && (
         <div role="status" className="notice">
           Loading baseline and seven days of recorded observations…
@@ -676,12 +684,12 @@ export function Alerts({
   onDevice: (id: string) => void;
   preview: boolean;
 }) {
-  const [risk, setRisk] = useState("all");
-  const [status, setStatus] = useState("all");
-  const [selected, setSelected] = useState<ApiChange>();
+  const [risk, setRisk] = useViewState(`alerts.${preview}.risk`, "all");
+  const [status, setStatus] = useViewState(`alerts.${preview}.status`, "all");
+  const [selected, setSelected] = useViewState<ApiChange | null>(`alerts.${preview}.selected`, null);
   const [error, setError] = useState("");
   const [saving, setSaving] = useState(false);
-  const [deviceFilter, setDeviceFilter] = useState("");
+  const [deviceFilter, setDeviceFilter] = useViewState(`alerts.${preview}.device`, "");
   const [queried, setQueried] = useState<ApiChange[]>();
   const [queryError, setQueryError] = useState("");
   useEffect(() => {
@@ -844,7 +852,7 @@ export function Alerts({
                   ? `${c.evidence.length} supporting observation(s). Inspect the evidence before deciding whether to investigate.`
                   : "A behavioral change was detected. Review available context."}
             </p>
-            <details open={i === 0}>
+            <RememberDetails stateKey={`alerts.${preview}.evidence.${c.id}`} open={i === 0}>
               <summary>Evidence Snippet</summary>
               <div className="evidence-grid">
                 {c.evidence.map((o, n) => (
@@ -864,7 +872,7 @@ export function Alerts({
                   </p>
                 </div>
               </div>
-            </details>
+            </RememberDetails>
             <button className="review-button" onClick={() => inspect(c)}>
               Inspect & review →
             </button>
@@ -873,7 +881,7 @@ export function Alerts({
         {!filtered.length && <Empty>No findings match these filters.</Empty>}
       </div>
       {selected && (
-        <ReviewDialog saving={saving} onClose={() => setSelected(undefined)}>
+        <ReviewDialog saving={saving} onClose={() => setSelected(null)}>
           <h2>{selected.summary}</h2>
           <p>
             {selected.deviceId} · {selected.risk} · {selected.status}
@@ -1046,16 +1054,12 @@ export function Analysis({
   devices,
   changes,
   preview,
-  evaluation,
-  evaluationError,
   onSelect,
 }: {
   device?: ApiDevice;
   devices: ApiDevice[];
   changes: ApiChange[];
   preview: boolean;
-  evaluation?: EvaluationReport;
-  evaluationError: string;
   onSelect: (id: string) => void;
 }) {
   const { baseline, observations, error, baselineError, loading } =
@@ -1195,65 +1199,7 @@ export function Analysis({
         </Panel>
         <ExplanationCard key={device?.deviceId || "none"} findings={findings} />
       </div>
-      <Panel title="Fixture Evaluation & Export">
-        <p>
-          Controlled regression scores and detector execution time. These are
-          separate from this device’s network activity.
-        </p>
-        {evaluation ? (
-          <>
-            <div className="evaluation-totals">
-              <span>{evaluation.totals.truePositives} true positives</span>
-              <span>{evaluation.totals.falsePositives} false positives</span>
-              <span>{evaluation.totals.falseNegatives} false negatives</span>
-            </div>
-            <div className="table-wrap">
-              <table>
-                <thead>
-                  <tr>
-                    <th>Scenario</th>
-                    <th>Expected</th>
-                    <th>Detected</th>
-                    <th>Execution time (ns)</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {evaluation.scenarios.map((s) => (
-                    <tr key={s.name}>
-                      <td>{s.name}</td>
-                      <td>{s.metrics.expectedChanges}</td>
-                      <td>{s.metrics.detectedChanges}</td>
-                      <td>{s.detectionLatencyNs}</td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-            <small>{evaluation.latencyDefinition}</small>
-            <details className="full-report">
-              <summary>
-                Full expected findings, detections, and scoring report
-              </summary>
-              <pre>{JSON.stringify(evaluation, null, 2)}</pre>
-            </details>
-            <a
-              className="button"
-              href="/api/evaluation"
-              download="evaluation-report.json"
-            >
-              Export JSON report
-            </a>
-          </>
-        ) : (
-          <Empty>
-            {preview
-              ? "Switch to Live API to run and export the real fixture report."
-              : evaluationError
-                ? `Evaluation unavailable: ${evaluationError}`
-                : "Loading fixture report…"}
-          </Empty>
-        )}
-      </Panel>
+
     </>
   );
 }

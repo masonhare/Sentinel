@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useViewState } from "./viewState";
 import { Badge, Icon, Panel } from "./ui";
 
 // Values in these views come from the design reference, not network telemetry.
@@ -37,7 +37,7 @@ const mapNodes = [
 ];
 
 export function ReferenceMap({ search }: { search: string }) {
-  const [selected, setSelected] = useState(mapNodes[0]);
+  const [selected, setSelected] = useViewState("preview.map.selected", mapNodes[0]);
   return (
     <div className="reference-map">
       <section className="reference-map-main">
