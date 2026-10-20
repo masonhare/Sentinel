@@ -2,6 +2,7 @@ import { useViewState } from "./viewState";
 import { useEffect, useState } from "react";
 import LearningPanel from "./LearningPanel";
 import DiscoveryPanel from "./DiscoveryPanel";
+import { inventoryRows } from "./deviceInventory";
 import type {
   ApiChange,
   ApiDevice,
@@ -71,13 +72,13 @@ export default function LiveDashboard({
   const awaitingTraffic = inactiveSource && report?.knownDevices === 0;
   const metrics = [
     [
-      "Observed / Known Devices",
-      report && !awaitingTraffic ? `${report.observedDevices} / ${devices.length}` : "—",
-      awaitingTraffic ? "Waiting for a working traffic source" : "Recorded activity in the selected 24 hours",
+      "Observed / Known Addresses",
+      report && !awaitingTraffic ? `${report.observedDevices} / ${report.knownDevices}` : "—",
+      awaitingTraffic ? "Waiting for a working traffic source" : "Address identities with activity in this window / all stored traffic identities",
       awaitingTraffic ? "yellow" : "blue",
     ],
     [
-      "Changes in Window",
+      "Findings in window",
       report && !awaitingTraffic ? String(report.changesInWindow) : "—",
       report
         ? `${report.openChanges} open findings across all dates`
@@ -85,9 +86,9 @@ export default function LiveDashboard({
       "yellow",
     ],
     [
-      "Baseline Coverage",
-      report && !awaitingTraffic ? `${report.devicesWithBaseline} / ${devices.length}` : "—",
-      "Known devices with a saved baseline",
+      "Address Baseline Coverage",
+      report && !awaitingTraffic ? `${report.devicesWithBaseline} / ${report.knownDevices}` : "—",
+      "Stored traffic identities with a saved baseline",
       "blue",
     ],
     [
@@ -177,6 +178,7 @@ export default function LiveDashboard({
           </Panel>
         ))}
       </div>
+      <p><strong>{inventoryRows(devices, true).length} probable device groups</strong> in inventory from {inventoryRows(devices, false).length} non-unspecified address identities. The Devices page groups matching IPv4/IPv6 addresses; dashboard traffic and baseline totals count stored address identities.</p>
       {runtime?.collector === "pcap" && runtime.pcapStreaming && <DiscoveryPanel />}
       <LearningPanel devices={devices} onDevice={onDevice} />
       <div className="dashboard-grid">
@@ -261,7 +263,7 @@ export default function LiveDashboard({
               </Empty>
             )}
           </Panel>
-          <Panel title="Device Status">
+          <Panel title="Address Status">
             {apiError ? (
               <Empty>Device status unavailable. The backend could not be reached.</Empty>
             ) : !devices.length ? (
@@ -270,7 +272,7 @@ export default function LiveDashboard({
               <>
                 <div className="donut-wrap">
                   <div><strong className="mono">{devices.length}</strong><small>TOTAL</small></div>
-                  <DeviceStatusWheel online={online} anomalous={flagged} offline={offline} />
+                  <DeviceStatusWheel online={online} anomalous={flagged} offline={offline} unit="address identities" />
                 </div>
                 <div className="legend-row">
                   <span className="dot green" />
@@ -281,11 +283,10 @@ export default function LiveDashboard({
                   <span className="dot orange" />
                   Anomalous<strong className="push">{flagged}</strong>
                 </div>
-                <div className="legend-row"><span className="dot muted" />Offline / unknown<strong className="push">{offline}</strong></div>
+                <div className="legend-row"><span className="dot muted" />Not recent / unverified<strong className="push">{offline}</strong></div>
                 <small>
                   Anomalous means an open detected/reviewing finding. Other devices
-                  use the backend status, which is currently a placeholder—not a
-                  reachability test. Each device appears in one segment.
+                  use recent source packets or discovery replies (six minutes). Silence does not prove a device is offline. Each address identity appears in one segment.
                 </small>
               </>
             )}

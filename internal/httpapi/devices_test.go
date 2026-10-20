@@ -200,7 +200,7 @@ func TestDevicesHandler_Populated(t *testing.T) {
 	if cam.Name != "camera-front" || cam.IPAddress != "camera-front" {
 		t.Errorf("expected name/ipAddress camera-front, got %s / %s", cam.Name, cam.IPAddress)
 	}
-	if cam.Type != "Device" || cam.Status != "online" {
+	if cam.Type != "Device" || cam.Status != "unknown" {
 		t.Errorf("expected type Device and status online, got %s / %s", cam.Type, cam.Status)
 	}
 	if !cam.LastSeen.Equal(t1) {

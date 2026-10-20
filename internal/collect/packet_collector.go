@@ -8,6 +8,7 @@ import (
 	"io"
 	"net"
 	"sort"
+	"sync/atomic"
 	"time"
 
 	"project-sentinel/internal/core"
@@ -37,6 +38,7 @@ type PacketCollectorOption func(*PacketCollector)
 // PacketCollector captures network metadata from raw packet streams or PCAP files
 // and aggregates them into normalized core.Observation slices.
 type PacketCollector struct {
+	resetAfter   atomic.Int64
 	dnsQuestions map[string]dnsQuestion
 	observer     func(PacketContext)
 	timeBuckets  bool
@@ -453,6 +455,7 @@ func (c *PacketCollector) attributeEndpoints(srcIP, dstIP, srcMAC, dstMAC string
 		return c.mapper.ResolveDevice(srcIP, srcMAC), c.mapper.ResolveDevice(dstIP, dstMAC)
 	}
 
-	// Neither is local (e.g. transit or unconfigured subnets)
-	return c.mapper.ResolveDevice(srcIP, srcMAC), dstIP
+	// Neither endpoint belongs to the monitored LAN. Never invent a device
+	// identity for an external source or broadcast-only transit record.
+	return "", ""
 }

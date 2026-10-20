@@ -14,28 +14,35 @@ import (
 
 // DeviceResponse represents the JSON contract for a single network device in the inventory.
 type DeviceResponse struct {
-	ID                    string                    `json:"id"`
-	DeviceID              string                    `json:"deviceId"`
-	Name                  string                    `json:"name"`
-	MAC                   string                    `json:"mac,omitempty"`
-	MACAddresses          []string                  `json:"macAddresses,omitempty"`
-	NameSource            string                    `json:"nameSource,omitempty"`
-	Vendor                string                    `json:"vendor,omitempty"`
-	OpenPorts             []int                     `json:"openPorts,omitempty"`
-	IdentificationChecked string                    `json:"identificationChecked,omitempty"`
-	IPAddress             string                    `json:"ipAddress"`
-	Type                  string                    `json:"type"`
-	Status                string                    `json:"status"`
-	LastSeen              time.Time                 `json:"lastSeen"`
-	TotalBytes            int64                     `json:"totalBytes"`
-	TotalConnections      int                       `json:"totalConnections"`
-	OpenChangeCount       int                       `json:"openChangeCount"`
-	Fingerprint           *discovery.Fingerprint    `json:"fingerprint,omitempty"`
-	InventorySource       string                    `json:"inventorySource,omitempty"`
-	Identification        *discovery.Classification `json:"identification,omitempty"`
-	IdentityGroup         string                    `json:"identityGroup,omitempty"`
-	RelatedAddresses      []string                  `json:"relatedAddresses,omitempty"`
-	SharedMACAddresses    []string                  `json:"sharedMacAddresses,omitempty"`
+	ID                     string                    `json:"id"`
+	DeviceID               string                    `json:"deviceId"`
+	Name                   string                    `json:"name"`
+	MAC                    string                    `json:"mac,omitempty"`
+	MACAddresses           []string                  `json:"macAddresses,omitempty"`
+	NameSource             string                    `json:"nameSource,omitempty"`
+	Vendor                 string                    `json:"vendor,omitempty"`
+	OpenPorts              []int                     `json:"openPorts,omitempty"`
+	IdentificationChecked  string                    `json:"identificationChecked,omitempty"`
+	IPAddress              string                    `json:"ipAddress"`
+	Type                   string                    `json:"type"`
+	StatusReason           string                    `json:"statusReason,omitempty"`
+	LastTrafficAt          string                    `json:"lastTrafficAt,omitempty"`
+	LastRespondedAt        string                    `json:"lastRespondedAt,omitempty"`
+	PresenceCheckedAt      string                    `json:"presenceCheckedAt,omitempty"`
+	Status                 string                    `json:"status"`
+	LastSeen               time.Time                 `json:"lastSeen"`
+	TotalBytes             int64                     `json:"totalBytes"`
+	TotalConnections       int                       `json:"totalConnections"`
+	OpenChangeCount        int                       `json:"openChangeCount"`
+	Fingerprint            *discovery.Fingerprint    `json:"fingerprint,omitempty"`
+	InventorySource        string                    `json:"inventorySource,omitempty"`
+	Identification         *discovery.Classification `json:"identification,omitempty"`
+	IdentityGroup          string                    `json:"identityGroup,omitempty"`
+	RelatedAddresses       []string                  `json:"relatedAddresses,omitempty"`
+	SharedMACAddresses     []string                  `json:"sharedMacAddresses,omitempty"`
+	CurrentLocalHost       bool                      `json:"currentLocalHost,omitempty"`
+	HistoricalMACAddresses []string                  `json:"historicalMacAddresses,omitempty"`
+	IdentityWarnings       []string                  `json:"identityWarnings,omitempty"`
 }
 
 // DevicesHandler returns an http.HandlerFunc that lists known devices with
@@ -45,6 +52,9 @@ type DeviceIdentityReader interface {
 }
 
 func DevicesHandler(deviceReader core.DeviceReader, changeReader ChangeReader, identities ...DeviceIdentityReader) http.HandlerFunc {
+	return devicesHandler(deviceReader, changeReader, nil, identities...)
+}
+func devicesHandler(deviceReader core.DeviceReader, changeReader ChangeReader, scope func(string) bool, identities ...DeviceIdentityReader) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		if !readMethod(w, r) {
 			return
@@ -88,7 +98,7 @@ func DevicesHandler(deviceReader core.DeviceReader, changeReader ChangeReader, i
 			}
 		}
 		if changeReader != nil {
-			changes, err := changeReader.List(r.Context())
+			changes, err := core.ListChangeSummaries(r.Context(), changeReader)
 			if err != nil {
 				if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) || r.Context().Err() != nil {
 					writeJSON(w, http.StatusServiceUnavailable, map[string]string{"error": "request canceled"})
@@ -106,6 +116,9 @@ func DevicesHandler(deviceReader core.DeviceReader, changeReader ChangeReader, i
 
 		result := make([]DeviceResponse, 0, len(devices))
 		for _, d := range devices {
+			if scope != nil && !scope(d.DeviceID) {
+				continue
+			}
 			name, source, mac := d.DeviceID, "", ""
 			vendor, deviceType := "", "Device"
 			var profile learning.Identity
@@ -131,12 +144,9 @@ func DevicesHandler(deviceReader core.DeviceReader, changeReader ChangeReader, i
 			}
 			checked := ""
 			inventorySource := ""
-			deviceStatus := "online"
+			deviceStatus, statusReason := devicePresence(profile, time.Now())
 			if d.TotalConnections == 0 && d.TotalBytes == 0 && !profile.DiscoveredAt.IsZero() {
 				inventorySource = "active discovery"
-				if time.Since(profile.DiscoveredAt) > 15*time.Minute {
-					deviceStatus = "unknown"
-				}
 			}
 			var fingerprint *discovery.Fingerprint
 			if profile.Fingerprint.Engine == "native" {
@@ -151,6 +161,9 @@ func DevicesHandler(deviceReader core.DeviceReader, changeReader ChangeReader, i
 				classificationName = profile.Name
 			}
 			classification := discovery.Classify(classificationName, profile.Fingerprint, profile.Ports, vendor)
+			if classification.Category == "Unknown device" && profile.Checked.IsZero() && profile.Fingerprint.Engine == "" {
+				classification.Reason = "Identification pending: no active identification probe has completed for this address."
+			}
 			var identification *discovery.Classification
 			if profile.IP != "" || source != "" || len(macs) > 0 {
 				identification = &classification
@@ -169,6 +182,10 @@ func DevicesHandler(deviceReader core.DeviceReader, changeReader ChangeReader, i
 				IPAddress:             d.DeviceID,
 				Type:                  deviceType,
 				Status:                deviceStatus,
+				StatusReason:          statusReason,
+				LastTrafficAt:         presenceTime(profile.LastTrafficAt),
+				LastRespondedAt:       presenceTime(profile.DiscoveredAt),
+				PresenceCheckedAt:     presenceTime(profile.PresenceCheckedAt),
 				LastSeen:              d.LastSeen.UTC(),
 				TotalBytes:            d.TotalBytes,
 				TotalConnections:      d.TotalConnections,
@@ -179,12 +196,12 @@ func DevicesHandler(deviceReader core.DeviceReader, changeReader ChangeReader, i
 			})
 		}
 
-		annotateDeviceAddresses(result)
+		annotateDeviceAddresses(result, discovery.LocalInterfaces())
 		writeJSON(w, http.StatusOK, result)
 	}
 }
 
 // RegisterDevices registers the device inventory endpoint on Server's router.
 func (s *Server) RegisterDevices(deviceReader core.DeviceReader, changeReader ChangeReader, identities ...DeviceIdentityReader) {
-	s.Router.HandleFunc("/api/devices", DevicesHandler(deviceReader, changeReader, identities...))
+	s.Router.HandleFunc("/api/devices", devicesHandler(deviceReader, changeReader, s.localAddress, identities...))
 }

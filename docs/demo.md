@@ -385,3 +385,114 @@ Reports use the running backend's real stores; no additional capture or demo imp
 is started. Periods are start-inclusive/end-exclusive, up to 366 days. Review
 outcomes and baseline comparisons use current saved state, not historical state
 reconstructed as of the report's end. Missing observations do not prove inactivity.
+
+## W5-21 — Counts and fresh network collection
+
+- **Observed / Known Addresses**: traffic identities active in the selected 24 hours / all stored traffic identities.
+- **Address Baseline Coverage**: stored traffic identities with a baseline / all stored traffic identities.
+- **Probable device groups**: the same IPv4/IPv6 grouping shown on Devices, excluding unspecified addresses. It is not a verified physical-device count.
+
+To clear the current network and start fresh:
+
+1. Restart `.\start.cmd` after this update, then open **Settings** in Live API mode.
+2. Select **Reset network data…**.
+3. Read what will be deleted and type **RESET NETWORK**.
+4. Click **Delete network data and start fresh**. The website reloads on Dashboard.
+5. Capture continues from the next whole-second boundary. New records may appear immediately. Start baseline learning again and approve new profiles.
+
+This permanently clears observations/import history, baselines/versions/learning,
+findings/notes/reviews, device identities/labels, MAC associations and DNS context
+from the active database. It does not delete PCAP files, logs, exported reports,
+other databases, credentials or software configuration. It is not secure disk
+erasure. Canceling the confirmation performs no reset. Do not confirm on a
+network history you want to keep; resets cannot be undone through Sentinel.
+
+## W5-22 — Changing addresses and identification history
+
+1. Restart `.\start.cmd` and open **Devices** with address grouping enabled.
+2. Search for this PC's hostname. Its current IPv4 address is preferred; old OS-identified addresses with matching local-interface evidence appear under **Related addresses**.
+3. The MAC from the operating system is marked **Current local interface**. Older associations are shown as **Historical MACs**.
+4. Expand **Identity history** for address-specific warnings. Totals include address history and can include earlier users of a reused IP.
+5. Disable grouping to inspect original records. A previous local assignment is marked **historical-local-host** rather than claiming it is current.
+6. Open an unknown device to read the identification reason and evidence. Pending probes are distinguished from completed probes without supported type/model evidence; no model is invented.
+
+Historical address records are not deleted or silently merged in storage. Shared
+frame MACs or matching hostnames alone do not prove that devices are identical.
+
+## W5-23: Categories and presence
+
+1. Restart `start.cmd` after updating the backend. Open **Devices**.
+2. **Category -> Mobile devices**: Android hosts/phones/tablets belong here, not IoT.
+3. **Category -> Smart home & IoT**: inspect advertised smart-device types. Use
+   **Device type** to narrow the list; unknown devices stay Unknown.
+4. Toggle **Has open findings** independently. Refresh the page: selections persist.
+5. **Filters -> Status**: Online / Not recently seen / Not responding / Unverified.
+   Enable **Refresh every 30s** to watch changes without manual refresh.
+6. Generate traffic from the monitored computer: it remains Online. A remote
+   device's captured source traffic or successful discovery reply also qualifies.
+7. Disconnect a test device. Evidence expires after six minutes; two unsuccessful
+   discovery rounds (roughly ten minutes) can show Not responding. Sleeping devices
+   or firewalls can cause no response, so this is not proof it is powered off.
+8. Open the device page to inspect the presence reason and source/reply/check times.
+
+## W5-24: Faster investigation pages
+
+1. Restart `start.cmd`, then refresh the website.
+2. **Devices**: labels and sorting now say **Open findings**.
+3. **Alerts**: change device/risk/status filters, use Next/Previous (25 per page),
+   refresh, and verify the selected page/filter survives. Global search starts at
+   the first matching page. Inspect a finding to load its evidence. Close without
+   saving if testing against real findings.
+4. **Network Map**: select a device. Inspect compact totals, page/search the top
+   destinations and expand Period and coverage. Opening details remains a separate
+   action; long destination lists stay within the panel.
+5. **Behavioral Analysis**: select an address with history. Verify protocol totals,
+   expand baseline addresses, search findings, and page explanation choices.
+   Generating an explanation remains an explicit action.
+
+```powershell
+# Optional read-only API checks (PowerShell)
+$items = Invoke-RestMethod 'http://localhost:8080/api/changes?view=summary'
+$items | Select-Object -First 5 id, deviceId, risk, status
+$item = $items | Select-Object -First 1
+if ($item) {
+    $id = [Uri]::EscapeDataString($item.id)
+    Invoke-RestMethod "http://localhost:8080/api/changes/$id" | Format-List
+}
+```
+
+## W5-25: Local devices versus contacted destinations
+
+1. Restart `start.cmd`; its adapter selection defines the live LAN scope.
+2. **Devices / Network Map** list local host identities. Unknown device type does
+   not mean an address is external.
+3. Open **Contacted destinations**: public Internet addresses may appear here
+   because they are peers contacted by the selected local address. They are not
+   extra devices on your LAN.
+4. Device/finding lists and dashboard counts exclude unrelated source identities.
+   Existing historical records remain intact; no database reset is required.
+
+## W5-26: Capture heartbeat and learning responsiveness
+
+1. Stop an older launcher with **Ctrl+C**, then restart:
+
+```powershell
+.\start.cmd
+```
+
+2. Open **Dashboard**. Confirm **Capture connected** and a loaded device inventory.
+3. Start or continue baseline learning; refresh the dashboard while capture runs.
+   Inventory and learning should respond without heartbeat warnings.
+4. Coverage increases only while capture heartbeats arrive. Previous gaps remain
+   excluded; restarting does not erase saved observations or baselines.
+
+## W5-28: Local-device baseline cards
+
+1. Restart `start.cmd` and refresh **Dashboard**.
+2. Compare a named device with **Devices**: matching IPv4/IPv6 addresses appear
+   in one baseline card. Open an address row to review its measurements.
+3. Review and approve eligible address profiles. A device with only some approved
+   profiles shows **Partially approved**.
+4. Devices without visible traffic wait for traffic; addresses missing from the
+   current session need renewed learning. Internet peers remain destinations,
+   never additional devices to train.

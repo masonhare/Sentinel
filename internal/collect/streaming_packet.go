@@ -234,6 +234,7 @@ func (c *PacketCollector) streamInternal(ctx context.Context, r io.Reader, inter
 	}
 
 	buffer := NewStreamingBuffer(maxEntries)
+	var seenReset int64
 	if c.timeBuckets {
 		buffer.bucketWidth = time.Second
 	}
@@ -321,6 +322,14 @@ func (c *PacketCollector) streamInternal(ctx context.Context, r io.Reader, inter
 		}
 
 		srcIP, dstIP, srcMAC, dstMAC, protocol, bytesTransferred := c.parsePacketPayload(header.linkType, pktData, origLen)
+		cutoff := c.resetAfter.Load()
+		if cutoff != seenReset {
+			c.dnsQuestions = nil
+			seenReset = cutoff
+		}
+		if cutoff != 0 && pktTime.Before(time.Unix(0, cutoff)) {
+			continue
+		}
 		if c.observer != nil {
 			c.observer(c.packetContext(header.linkType, pktData, srcIP, dstIP, srcMAC, dstMAC, pktTime))
 		}
@@ -369,6 +378,16 @@ func (s *StreamingPacketCollector) EnableLiveMetadata(observer func(PacketContex
 	s.collector.observer = observer
 	s.collector.timeBuckets = true
 	s.buffer.bucketWidth = time.Second
+}
+
+// ResetAfter preserves the reader offset and rejects older packets without
+// replaying the growing capture. Live buffers are separated into one-second keys.
+func (s *StreamingPacketCollector) ResetAfter(at time.Time) {
+	if at.IsZero() {
+		return
+	}
+	s.collector.resetAfter.Store(at.UnixNano())
+	s.buffer.Drain()
 }
 
 // WithStreamingPacketFile sets a file path (or named pipe / FIFO) as the stream source.

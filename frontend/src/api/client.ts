@@ -1,5 +1,6 @@
 import type {
   ApiBaseline,
+  ApiActivitySummary,
   ApiExplanation,
   ApiChange,
   ApiDevice,
@@ -104,3 +105,7 @@ export const getRuntime = (signal?: AbortSignal) =>
 
 export const getExplanation = (id: string, signal?: AbortSignal) =>
   getJson<ApiExplanation>(`/api/changes/${encodeURIComponent(id)}/explanation`, { signal });
+
+// List views never fetch raw finding evidence or repeat detection baselines.
+export const getChangeSummaries = (signal?: AbortSignal) => getJson<ApiChange[]>("/api/changes?view=summary", {signal});
+export const getActivitySummary = (id: string, start: string, end: string, signal?: AbortSignal) => getJson<ApiActivitySummary>(`/api/observations/summary?${new URLSearchParams({deviceId:id,start,end})}`, {signal});

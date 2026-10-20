@@ -16,6 +16,7 @@ import (
 	"project-sentinel/internal/config"
 	"project-sentinel/internal/core"
 	"project-sentinel/internal/detect"
+	"project-sentinel/internal/discovery"
 	"project-sentinel/internal/health"
 	"project-sentinel/internal/ingest"
 	"project-sentinel/internal/learning"
@@ -32,6 +33,7 @@ var ErrNoDetector = errors.New("no detector configured")
 // and change detection through core interfaces.
 type App struct {
 	cycleMu           sync.Mutex
+	dataMu            sync.RWMutex
 	pendingLive       map[detectionWindow]bool
 	liveLearning      *learning.Service
 	config            config.Config
@@ -206,9 +208,12 @@ func New(cfg config.Config, opts ...Option) (*App, error) {
 			return nil, errors.Join(err, a.Close())
 		}
 		a.liveLearning = live
+		live.SetLANScope(discovery.CaptureNetworks())
 		a.ownedStores = append(a.ownedStores, live)
 		if collector, ok := a.collector.(*collect.StreamingPacketCollector); ok {
+			collector.ResetAfter(live.ResetAfter())
 			collector.EnableLiveMetadata(func(p collect.PacketContext) {
+				live.ObservedSource(p.SourceIP, p.At)
 				for _, host := range p.Hostnames {
 					live.Hostname(host.IP, host.Name, host.Source, p.At)
 				}
@@ -270,16 +275,17 @@ func wireCollector(a *App, cfg config.Config) error {
 			return fmt.Errorf("pcap path %q is a directory, expected a file", pcapPath)
 		}
 		if cfg.PCAPStream {
+			mapper := collect.NewDeviceMapper()
+			if cfg.CaptureToken != "" {
+				mapper = collect.NewLANDeviceMapper(discovery.CaptureNetworks())
+			}
 			streamCollector, err := collect.NewStreamingPacketCollector(
+				collect.WithStreamingDeviceMapper(mapper),
 				collect.WithStreamingPacketFile(pcapPath),
 				collect.WithStreamingTail(info.Mode().IsRegular()),
 				collect.WithStreamingInterval(cfg.StreamFlushInterval),
 				collect.WithStreamingFlush(func(fCtx context.Context, obs []core.Observation) error {
-					if a.ingestService != nil {
-						_, err := a.ingestService.IngestBatch(fCtx, obs)
-						return err
-					}
-					return nil
+					return a.persistStream(fCtx, obs)
 				}),
 			)
 			if err != nil {
@@ -337,11 +343,7 @@ func wireNetFlowListener(a *App, cfg config.Config) error {
 		collect.WithNetFlowNotifications(),
 		collect.WithNetFlowInterval(cfg.StreamFlushInterval),
 		collect.WithNetFlowFlush(func(fCtx context.Context, obs []core.Observation) error {
-			if a.ingestService != nil {
-				_, err := a.ingestService.IngestBatch(fCtx, obs)
-				return err
-			}
-			return nil
+			return a.persistStream(fCtx, obs)
 		}),
 	)
 	if err != nil {
@@ -475,6 +477,7 @@ func (a *App) Ingest(ctx context.Context) ([]core.Observation, error) {
 		// Flush callbacks have already saved these batches. Collect only marks
 		// affected windows for analysis; saving again can double-count traffic.
 		items, err := a.collector.Collect(ctx)
+		items = a.freshObservations(items)
 		if a.liveLearning != nil {
 			for i := range items {
 				items[i].DeviceID = a.liveLearning.Canonical(items[i].DeviceID)

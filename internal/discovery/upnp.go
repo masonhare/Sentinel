@@ -15,6 +15,7 @@ import (
 // Only fetch a description from the responding device itself. Never follow
 // redirects or fetch arbitrary URLs supplied by multicast responses.
 type UPnPDevice struct {
+	DeviceType   string `xml:"deviceType"`
 	Name         string `xml:"friendlyName"`
 	Manufacturer string `xml:"manufacturer"`
 	Model        string `xml:"modelName"`

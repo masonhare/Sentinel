@@ -106,6 +106,13 @@ type Dispatcher struct {
 	sentAlerts map[string]dispatchedState
 }
 
+// ResetHistory clears in-process notification deduplication for a fresh network.
+func (d *Dispatcher) ResetHistory() {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	d.sentAlerts = map[string]dispatchedState{}
+}
+
 // Option configures a Dispatcher instance.
 type Option func(*Dispatcher)
 

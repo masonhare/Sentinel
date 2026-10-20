@@ -19,6 +19,9 @@ func encodeDNSName(name string) []byte {
 	return append(result, 0)
 }
 func serviceResponse(address [4]byte) []byte {
+	return serviceResponseTXT(address, "_ipp._tcp.local", "ty=HP ENVY Photo 6200 series")
+}
+func serviceResponseTXT(address [4]byte, service, txt string) []byte {
 	body := make([]byte, 12)
 	body[2] = 0x84
 	body[7] = 4
@@ -32,12 +35,11 @@ func serviceResponse(address [4]byte) []byte {
 		body = append(body, header...)
 		body = append(body, value...)
 	}
-	record("_ipp._tcp.local", 12, encodeDNSName("Printer._ipp._tcp.local"))
+	record(service, 12, encodeDNSName("Printer."+service))
 	srv := []byte{0, 0, 0, 0, 2, 119}
 	srv = append(srv, encodeDNSName("printer.local")...)
-	record("Printer._ipp._tcp.local", 33, srv)
-	txt := "ty=HP ENVY Photo 6200 series"
-	record("Printer._ipp._tcp.local", 16, append([]byte{byte(len(txt))}, txt...))
+	record("Printer."+service, 33, srv)
+	record("Printer."+service, 16, append([]byte{byte(len(txt))}, txt...))
 	record("printer.local", 1, address[:])
 	return body
 }
@@ -53,6 +55,22 @@ func TestServiceTXTRequiresDeviceAssociation(t *testing.T) {
 	for i := range body {
 		if len(parseServiceAdvertisements(body[:i], "192.168.1.55", "")) != 0 {
 			t.Fatalf("truncated record accepted at %d", i)
+		}
+	}
+}
+
+func TestHomeKitCategoryHintRequiresAssociatedHomeKitService(t *testing.T) {
+	for _, service := range []string{"_hap._tcp.local", "_ipp._tcp.local"} {
+		ads := parseServiceAdvertisements(serviceResponseTXT([4]byte{192, 168, 1, 55}, service, "ci=10"), "192.168.1.55", "")
+		if len(ads) != 1 {
+			t.Fatalf("no associated advertisement: %+v", ads)
+		}
+		want := ""
+		if service == "_hap._tcp.local" {
+			want = "10"
+		}
+		if ads[0].CategoryHint != want {
+			t.Fatalf("wrong hint from %s: %+v", service, ads)
 		}
 	}
 }

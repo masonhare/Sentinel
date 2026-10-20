@@ -66,9 +66,6 @@ notes UI) build upon core backend primitives (such as change store schema update
 | W5-07 | Medium | Enhance frontend triage UX with notes, baseline comparison, and explanations | The dashboard review experience provides an inline notes editor, baseline-vs-observed metric comparisons, reuse of the W5-04 explanation card in review workflows, and visual notification status indicators. |
 | W5-08 | Low | Draft Week 6 Implementation Plan | `docs/kanban/week-6.md` defines the next milestone: production packaging (containerization/systemd), access control/authentication boundaries, high-throughput capture benchmarking, and final release readiness. |
 
-## Withdrawn
-
-Router discovery and source-switching setup was removed at the user's request. W5-14 covers the completed cleanup.
 
 ## Ready
 
@@ -82,6 +79,14 @@ None
 
 | ID | Priority | Task | Outcome |
 | --- | --- | --- | --- |
+| W5-21 | High | Clarify address/device counts and add confirmed fresh-network reset | Dashboard labels distinguish stored address identities from probable device groups. Settings can clear the active live network database after typed confirmation, with transactional SQLite deletion and a durable packet cutover boundary. |
+| W5-26 | High | Keep capture heartbeats responsive during baseline calculations | Historical profile reads run outside the live metadata lock, reuse inventory reads and index DNS correlation. Concurrent cancel/reset invalidates stale results; capture coverage still requires genuine launcher heartbeats. |
+| W5-27 | High | Allow confirmed network reset through the local website proxy | Trust explicitly configured loopback website origins when the development proxy rewrites the backend Host; retain loopback access, reset header and typed confirmation checks. |
+| W5-28 | High | Organize live baseline learning around local devices | Reuse Devices-page identity groups and names, nest separate IPv4/IPv6 profiles with independent approvals, count local device groups needing training, and enforce the capture LAN boundary during candidate building and approval. |
+| W5-25 | High | Keep live device inventory inside the capture LAN | Scope live attribution, source metadata, device/finding lists and overview counts to selected active interface prefixes. Keep Internet peers as destinations, not local devices, and preserve explicit historical queries. |
+| W5-24 | High | Speed up investigation pages and standardize finding terminology | Load finding metadata instead of full evidence, paginate alerts and explanation choices, aggregate device activity in SQLite, and replace unbounded network details with a compact paged panel. Use Open findings consistently. |
+| W5-23 | High | Device taxonomy and evidence-based presence | Separate computers, mobile devices, infrastructure, printers/scanners, media, storage/servers, IoT and unknowns; filter subtype and findings independently; replace perpetual online status with expiring source-packet/reply evidence and qualified no-response states. |
+| W5-22 | High | Repair DHCP/privacy-address grouping and separate current identity from historical evidence | Use OS-assigned local interfaces to group verified local-host address history, avoid classifying a MAC as a proxy solely because it has many addresses, retain older MAC associations with warnings, and explain unknown device classifications. |
 | W5-06 | Medium | Build network behavioral audit and summary report generator | `GET /api/reports/summary` and `cmd/report-summary` export Markdown/JSON for explicit historical periods or the last 24 hours, covering observed inventory, comparable current-baseline drift, finding risk/status, and current review outcomes. |
 | W5-18 | High | Add built-in local subnet discovery | Native ICMP/Windows ARP sweep, separate discovered inventory and built-in HTTP/SSH/UPnP evidence, with scope/phase diagnostics. No external scanner dependency. |
 | W5-19 | High | identify device categories/models from native evidence | Read IPP printer models, mDNS service/TXT model advertisements and local hardware/chassis information; classify product-family hostnames with evidence, display model/category/confidence, and connect Laptop/IoT filters to the classifications. |
@@ -477,3 +482,181 @@ partial measurement buckets, failed reads/cancellation, Markdown escaping, CLI
 API export, malformed arguments, and failure without creating an export.
 
 Validation completed: full Go regression suite, backend/report CLI builds, CLI help smoke check, and whitespace checks passed.
+
+### W5-21: Count semantics and confirmed active-network reset
+
+Corrected dashboard labels/denominators and exposed probable grouped inventory
+counts beside address totals. Added a local-only, JSON/header/typed-confirmation
+reset endpoint and Settings control. SQLite deletion is atomic and validates that
+all stores use the same physical database. Reset clears network observations,
+imports, baselines/versions, findings/reviews/notes, identities and learning context;
+it retains configuration and external captures/logs/exports. A durable next-second
+boundary rejects pre-reset buffered packets and metadata without rereading the
+capture file. Discovery probe cache and analysis/notification state refresh.
+Tests cover memory/SQLite reset, persistence, stale batches/metadata, raw packet
+cutover, cancellation, SQLite rollback and local/origin/confirmation protections.
+
+Validation: full Go suite, backend build, frontend lint/build passed. The reset confirmation UI was checked against temporary empty memory stores: disabled before the phrase, enabled after the exact phrase, and canceled without deletion. The live user database was not reset.
+
+### W5-22: DHCP identity history repair
+
+Fixed laptop MACs being classified as proxies merely because they appeared under
+multiple historical/privacy addresses. Current OS interface assignments now take
+precedence; old local-host profiles can be grouped with matching interface MAC
+evidence while unrelated historical MACs remain separate. The primary row uses
+the current IPv4 address. History warnings explicitly identify the source address,
+and reused-IP traffic totals remain qualified rather than erased. Added unknown
+classification reasons and pending-probe explanations. No database reset is needed.
+Tests cover the reported local IPv4 change plus IPv6 case, unrelated MAC history,
+many IPv6 addresses, generic ambiguous matches and frontend current-row selection.
+
+Validation: full Go regression suite and backend build passed, targeted grouping tests passed after the final adjustments, and frontend lint/build passed. A separate read-only inventory snapshot displayed one ASUS group at the OS-current IPv4 with its previous IPv4/IPv6 addresses and historical MAC evidence. No live records were deleted or reset.
+
+### W5-23: Device categories and measured presence
+
+Replaced the laptop/IoT/anomalous tabs with persistent category and device-type
+selectors plus an independent open-findings filter. Phones, tablets and Android
+hosts no longer default to IoT. Computers, network equipment, printers/scanners,
+media/entertainment and storage/servers have separate groups. IoT retains
+smart-home accessories, cameras and advertised lights/outlets/sensors/thermostats,
+with HomeKit category hints qualified as advertised roles, not verified products.
+UPnP device descriptions retain advertised roles. Unsupported evidence stays
+unknown; interface vendors and open ports alone never establish an exact product.
+
+Presence now uses live captured **source** packets and positive discovery replies,
+expiring after six minutes to accommodate the five-minute discovery cadence.
+Current OS-assigned interfaces are online. Historical/imported byte totals, cached
+names, destination packets and ARP-cache associations do not prove presence.
+Two recent unsuccessful checks produce **Not responding**, with an explicit
+sleep/firewall caveat; stale positive evidence produces **Not recently seen** and
+no evidence produces **Unverified**. Silence is never called proven power-off.
+The API exposes reasons and last source/reply/check times; grouped rows use a
+recently online member while preserving address histories. Live presence metadata
+persists across restarts and respects network reset cutoffs.
+
+Validation: Go regression suite, backend build, frontend lint/build, inventory
+helper tests and separate browser UI checks. No live database reset or capture
+restart was performed during verification.
+
+### W5-24: Responsive investigation pages
+
+Standardized the UI on **Open findings**, keeping API field names compatible.
+Alerts now renders a compact newest-first table with 25 rows, four risk counts,
+independent filters and persisted paging. Filter changes do not repeat the finding
+request. Only selecting a finding downloads full evidence; the review shows up to
+25 attached rows with an explicit export for the full attachment set. No findings
+or observations are removed. Critical risk no longer asserts an active breach.
+
+Added `GET /api/changes?view=summary`. Memory/SQLite stores supply metadata without
+copying/decoding raw evidence, notes or detection baselines. The default list and
+single-finding endpoints retain full details. Inventory/overview counts also use
+metadata. Initial app requests publish independently as they arrive.
+
+Added `GET /api/observations/summary?deviceId=...&start=...&end=...`. SQL aggregates
+protocol counts/bytes/connections, destination counts and the top 50 destinations
+inside a consistent read transaction over [start,end). The memory fallback produces
+matching totals/order. Behavioral Analysis uses this summary rather than fetching
+all seven-day observations. Its explanation selector shows 50 searchable options
+at a time, and baseline address lists expand inside a bounded area. Raw historical
+observation queries and exports remain available.
+
+The network view uses probable grouped inventory and hides unspecified addresses.
+Selected-device details keep group history metrics separate from address-specific
+activity. Destination rows are paged eight at a time within a bounded panel, with
+search over the top 50 and an explicit coverage/period disclosure.
+
+Validation includes memory/SQLite parity, window boundaries, ranking limits,
+summary/full-detail compatibility, canceled reads, invalid parameters, full Go
+regression, frontend checks and browser checks against a read-only real database.
+A local sample with approximately 7,390 findings measured the full finding list at
+635 ms / 17,255,705 bytes versus 89 ms / 2,840,233 bytes for summaries. One address's
+observation response was 7,507,141 bytes versus 4,976 bytes for its summary. These
+are local samples, not a general performance guarantee. Browser checks verified
+bounded rows, saved pagination, on-demand review, network paging and analysis.
+
+### W5-25: LAN identity scope and Internet peer separation
+
+The real database audit found 51 observation device IDs with zero global Internet
+addresses, alongside 816 public destination addresses out of 894 recorded
+destinations at the time of inspection. Destinations are contacted peers, not
+additional LAN devices. The network detail panel now makes that distinction
+explicit. These counts are a point-in-time audit, not permanent inventory values.
+
+Removed the PCAP attribution fallback that treated an unrecognized external source
+as a device when neither endpoint was local. Live desktop capture now configures
+a strict mapper from the launcher-selected interface's active prefixes. With no
+prefixes, strict collection fails closed rather than accepting every private
+network. It rejects unspecified, multicast, IPv4 network/broadcast, loopback and
+off-LAN host identities while preserving inbound/outbound Internet peers in
+local-device evidence. Metadata follows the same LAN boundary. Local IPv6 is
+identified by the on-link prefix, including globally routable addresses actually
+assigned to the LAN; private ranges on unrelated networks are not automatically
+local.
+
+Live HTTP inventory, finding lists and overview counts use the same scope.
+Explicit historical observation/finding detail queries and audit history remain
+available; no stored records are deleted or rewritten. File/demo imports do not
+inherit the current desktop's subnet scope, although public-only PCAP transit
+records no longer invent a local device.
+
+Validation covers external-to-external traffic, both Internet directions with a
+local endpoint, off-subnet private hosts, IPv4 broadcasts, IPv6 LAN membership,
+empty scope, metadata exclusion, consistent inventory/overview counts and retained
+legacy records. Full regression and frontend checks passed with W5-24.
+
+### W5-26: Capture heartbeat and learning request contention
+
+A persisted session was still learning across several hours of recorded traffic.
+Status and review calculated historical profiles while holding the same mutex
+used by launcher heartbeats, packet metadata and device identity reads. Each
+profile also repeated the full inventory aggregation and linearly searched every
+DNS binding for each observation. Slow status requests could therefore interrupt
+verified coverage and make the inventory time out.
+
+Status and review now take an independent state snapshot, release the metadata
+lock before historical queries, and revalidate the session/reset boundary before
+returning or publishing candidates. Review preserves heartbeats and metadata that
+arrive during its calculation. Training reuses one inventory read for all profiles
+and indexes DNS by canonical client and destination, preserving timestamps, TTLs
+and alias rules. Cancelled requests stop bucket processing. Heartbeat authentication,
+coverage gap rules, eligibility thresholds and saved data remain unchanged.
+
+Regression tests pause historical reads while checking heartbeat, source metadata,
+inventory access and cancellation. Tests also verify no per-device inventory
+rescans and identical indexed DNS results across clients, aliases, expiry and
+overlapping bindings. The full Go suite passed. Concurrent read-only checks of
+the real database measured inventory at 179 ms and learning status at 335 ms;
+these are local samples, not guaranteed response times.
+
+### W5-27: Network reset through the website proxy
+
+The website sends Origin `http://localhost:5173`, while Vite forwards its API
+request with Host `localhost:8080`. The reset endpoint incorrectly required these
+to match even though this is the normal launcher setup. It now also accepts exact,
+explicitly configured loopback website origins. Remote configured CORS origins,
+unconfigured local ports, malformed origins and forwarded-host claims do not gain
+reset access. Local connection/Host checks, JSON, the custom reset header and
+typed confirmation remain required. Regression checks cover the proxy Host/Origin
+combination, IPv4/IPv6 loopback origins and rejected origins using a fake reset
+callback; verification does not clear the user's database.
+
+### W5-28: Local-device baseline training
+
+Live learning now displays one card per probable inventory device, using the
+same address grouping and device name as the Devices page. IPv4/IPv6 profiles
+are nested within that card, with explicit readiness and approval for each
+address. Partial approval stays visible: approving IPv4 never silently approves
+IPv6. Cards link to the inventory device. Discovered devices without captured
+traffic show a waiting state; addresses outside a frozen session require renewed
+learning. Session counts are distinct from previously saved baseline history.
+
+The live learning service receives the capture interface's LAN prefixes before
+startup. Candidate construction, untrained-address status, visible saved
+candidates/history, metadata and approval exclude off-LAN identities. Public
+destinations remain legitimate communication evidence. Empty scope fails closed;
+existing history remains stored. File-based/offline training retains its dataset
+scope. Tests cover local IPv4 and IPv6, external/off-subnet sources, unspecified
+and broadcast addresses, old external candidates, empty LAN scope, grouping,
+partial approval and identity aliases. Full Go tests, frontend lint/build and
+inventory/grouping checks passed. Browser verification showed the Android device
+with its IPv4 and IPv6 profiles under one named card.
