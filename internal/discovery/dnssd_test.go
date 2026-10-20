@@ -59,6 +59,19 @@ func TestServiceTXTRequiresDeviceAssociation(t *testing.T) {
 	}
 }
 
+func TestScannerServiceTXTUsesSameEndpointBindingChecks(t *testing.T) {
+	for _, service := range []string{"_scanner._tcp.local", "_uscan._tcp.local", "_uscans._tcp.local", "_pdl-datastream._tcp.local"} {
+		body := serviceResponseTXT([4]byte{10, 42, 7, 18}, service, "ty=ExampleCo scan device")
+		ads := parseServiceAdvertisements(body, "10.42.7.18", "")
+		if len(ads) != 1 || ads[0].Service != service {
+			t.Fatalf("%s: %+v", service, ads)
+		}
+		if len(parseServiceAdvertisements(body, "10.42.7.19", "")) != 0 {
+			t.Fatal("unrelated endpoint accepted")
+		}
+	}
+}
+
 func TestHomeKitCategoryHintRequiresAssociatedHomeKitService(t *testing.T) {
 	for _, service := range []string{"_hap._tcp.local", "_ipp._tcp.local"} {
 		ads := parseServiceAdvertisements(serviceResponseTXT([4]byte{192, 168, 1, 55}, service, "ci=10"), "192.168.1.55", "")

@@ -83,6 +83,8 @@ None
 | W5-26 | High | Keep capture heartbeats responsive during baseline calculations | Historical profile reads run outside the live metadata lock, reuse inventory reads and index DNS correlation. Concurrent cancel/reset invalidates stale results; capture coverage still requires genuine launcher heartbeats. |
 | W5-27 | High | Allow confirmed network reset through the local website proxy | Trust explicitly configured loopback website origins when the development proxy rewrites the backend Host; retain loopback access, reset header and typed confirmation checks. |
 | W5-28 | High | Organize live baseline learning around local devices | Reuse Devices-page identity groups and names, nest separate IPv4/IPv6 profiles with independent approvals, count local device groups needing training, and enforce the capture LAN boundary during candidate building and approval. |
+| W5-29 | High | Correlate IPv4 and IPv6 endpoints despite mixed frame MACs | Corroborate observed MACs with modified EUI-64 IPv6 interface identifiers, require an unambiguous IPv4 association, retain conflicting histories and reuse a grouped address's discovered hostname. |
+| W5-30 | High | Broaden reusable device classification and rank independent identity evidence | Evaluate advertised roles/models, protocol services, response text and qualified name patterns deterministically; add an embedded fingerprint library, scanner/multifunction categories and retained UPnP friendly-name evidence. |
 | W5-25 | High | Keep live device inventory inside the capture LAN | Scope live attribution, source metadata, device/finding lists and overview counts to selected active interface prefixes. Keep Internet peers as destinations, not local devices, and preserve explicit historical queries. |
 | W5-24 | High | Speed up investigation pages and standardize finding terminology | Load finding metadata instead of full evidence, paginate alerts and explanation choices, aggregate device activity in SQLite, and replace unbounded network details with a compact paged panel. Use Open findings consistently. |
 | W5-23 | High | Device taxonomy and evidence-based presence | Separate computers, mobile devices, infrastructure, printers/scanners, media, storage/servers, IoT and unknowns; filter subtype and findings independently; replace perpetual online status with expiring source-packet/reply evidence and qualified no-response states. |
@@ -660,3 +662,62 @@ and broadcast addresses, old external candidates, empty LAN scope, grouping,
 partial approval and identity aliases. Full Go tests, frontend lint/build and
 inventory/grouping checks passed. Browser verification showed the Android device
 with its IPv4 and IPv6 profiles under one named card.
+
+### W5-29: Evidence-based address grouping across networks
+
+A second network's screenshot showed IPv4 records with endpoint and forwarding
+MAC associations, and separate IPv6 records whose modified EUI-64 identifiers
+matched the endpoint MAC. The previous rule rejected every record with multiple
+MACs, even where this additional address evidence supported a probable pair.
+
+Grouping now checks the standard modified EUI-64 transformation (RFC 4291,
+Appendix A) against an actually observed MAC. An IPv4 record can join that group
+only when exactly one corroborated endpoint MAC is associated with it and that
+MAC occurs at only one IPv4 address in the inventory. Reused IPv4 MACs and multiple
+possible endpoints remain separate. Random/privacy IPv6 addresses do not acquire
+an invented MAC. Existing local-OS and unambiguous matching-MAC grouping still
+apply. Captured frame MACs, observations, baselines and finding histories remain
+stored separately. This groups probable interfaces, not guaranteed physical boxes.
+
+Grouped rows prefer an observed hostname from another member when the primary
+IPv4 name is only its IP fallback. Names do not establish group membership.
+No customer subnet, MAC, gateway address or device name appears in the algorithm.
+Regression fixtures generate 60 different address/MAC layouts across three IPv4
+ranges and link-local, ULA and global IPv6 prefixes, including mixed forwarding
+MACs. Negative cases cover shared IPv4 associations, absent observed-MAC proof,
+invalid interface identifiers and identical names on unrelated devices.
+
+Validation: full Go regression tests and backend build passed; frontend grouping
+tests cover name selection, separate-device preservation and baseline grouping.
+The affected remote network's database was not accessed or modified.
+
+### W5-30: Ranked evidence and a reusable device fingerprint library
+
+Replaced first-match classification with independent ranked candidates. Local
+hardware identity and explicit device roles outrank name hints; generic media
+services cannot hide a more specific reported model. Advertisement order does
+not affect classification. Conflicting strong roles remain in the evidence.
+
+The embedded JSON fingerprint library describes product-family hostname patterns
+and advertised model/service text for consoles, TVs, streaming devices, speakers,
+storage, networking, cameras, printing and smart-home roles. These reusable rules
+do not contain customer IPs, MACs or personal names. Rules classify categories;
+they never synthesize an exact model. Generic names, opaque models, bare port
+numbers and NIC vendors remain insufficient. The library is extendable through
+reviewed rules and positive/negative tests; it is not a crowdsourced database or
+a guarantee that every device can be recognized.
+
+Added scanner and printer-data-stream DNS-SD queries with existing endpoint
+association checks; printing plus scanning roles yield Multifunction printer.
+UPnP friendly names are retained independently of existing mDNS/reverse-DNS names,
+and partial probes retain previously reported roles. New model/name hints report
+their source and inference confidence, keeping stored observations and baselines
+unchanged. Regression checks cover different product families and anonymous model
+examples, misleading names, vendor/port-only negatives, strong-role precedence,
+model versus generic media service, advertisement permutation and scanner binding.
+
+Validation: full Go regression suite and backend build passed. Read-only checks
+of existing identity metadata classified `lgwebostv.local` as Television and
+`XBOX` as Game console with hostname-inference confidence, while `pvs.local`
+remained Unknown. These are validation examples, not customer-specific registry
+entries. New probes can add evidence; classification does not require a reset.

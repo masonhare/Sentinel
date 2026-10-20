@@ -3,6 +3,14 @@ import { test } from 'node:test';
 import { inventoryRows, deviceGroup, presenceLabel } from '../frontend/src/deviceInventory.ts';
 
 const device = (deviceId, extra = {}) => ({id:deviceId,deviceId,ipAddress:deviceId,name:'shared-name',type:'Unknown device',status:'online',lastSeen:'2026-10-19T09:00:00Z',totalBytes:10,totalConnections:1,openChangeCount:2,...extra});
+
+test('group uses an observed IPv6 hostname when the IPv4 name is only an IP fallback',()=>{
+ const rows=inventoryRows([device('10.47.2.1',{name:'10.47.2.1',identityGroup:'endpoint'}),device('fe80::1234',{name:'gateway-advertised.local',nameSource:'multicast-dns',identityGroup:'endpoint'})],true);
+ assert.equal(rows.length,1);
+ assert.equal(rows[0].deviceId,'10.47.2.1');
+ assert.equal(rows[0].name,'gateway-advertised.local');
+ assert.equal(rows[0].nameSource,'multicast-dns');
+});
 test('groups endpoint address pairs without losing address history or model',()=>{
  const devices=[device('192.168.4.20',{identityGroup:'laptop'}),device('fe80::20',{identityGroup:'laptop',identification:{category:'Laptop',confidence:'local system',model:'Reported model'}}),device('192.168.4.27'),device('0.0.0.0')];
  const rows=inventoryRows(devices,true);

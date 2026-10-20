@@ -1,0 +1,17 @@
+[
+  {"id":"xbox","category":"Game console","group":"Media & entertainment","hostname":"(?i)^xbox(?:[._-]|$)","model":"(?i)^xbox(?:[ ._-]|$)","serviceText":"(?i)\\bxbox\\b"},
+  {"id":"playstation","category":"Game console","group":"Media & entertainment","hostname":"(?i)^(?:playstation|ps[345])(?:[._-]|$)","model":"(?i)^playstation(?:[ ._-]|$)"},
+  {"id":"lg-webos","category":"Television","group":"Media & entertainment","hostname":"(?i)^lgwebostv(?:[._-]|$)","model":"(?i)(?:^|[ _-])webos[ -]?tv(?:[ ._-]|$)","serviceText":"(?i)\\bwebos[ -]?tv\\b"},
+  {"id":"television","category":"Television","group":"Media & entertainment","model":"(?i)(?:^|[ _-])(?:smart[ -]?tv|bravia)(?:[ ._-]|$)"},
+  {"id":"roku","category":"TV streaming device","group":"Media & entertainment","hostname":"(?i)^roku(?:[._-]|$)","model":"(?i)^roku(?:[ ._-]|$)"},
+  {"id":"fire-tv","category":"TV streaming device","group":"Media & entertainment","hostname":"(?i)^firetv(?:[._-]|$)","model":"(?i)^(?:amazon[ -])?fire[ -]?tv(?:[ ._-]|$)"},
+  {"id":"chromecast","category":"Casting/media device","group":"Media & entertainment","hostname":"(?i)^chromecast(?:[._-]|$)","model":"(?i)^chromecast(?:[ ._-]|$)"},
+  {"id":"sonos","category":"Smart speaker","group":"Media & entertainment","hostname":"(?i)^sonos(?:[._-]|$)","model":"(?i)^sonos(?:[ ._-]|$)"},
+  {"id":"nas-model","category":"Storage server","group":"Storage & servers","model":"(?i)^(?:synology[ -]|diskstation(?:[ -]|$)|rackstation(?:[ -]|$)|qnap[ -])"},
+  {"id":"router-model","category":"Router","group":"Network equipment","model":"(?i)(?:^|[ _-])(?:wireless[ -])?router(?:[ ._-]|$)"},
+  {"id":"access-point-model","category":"Access point","group":"Network equipment","model":"(?i)(?:^|[ _-])access[ -]point(?:[ ._-]|$)"},
+  {"id":"camera-model","category":"Network camera","group":"IoT","model":"(?i)(?:^|[ _-])(?:network|ip)[ -]camera(?:[ ._-]|$)","serviceText":"(?i)\\b(?:network|ip)[ -]camera\\b"},
+  {"id":"printer-model","category":"Printer","group":"Printers & scanners","model":"(?i)(?:^|[ _-])(?:laserjet|officejet|envy[ -]photo|ecotank|imageclass|workcentre)(?:[ ._-]|$)"},
+  {"id":"smart-outlet","category":"Smart outlet","group":"IoT","model":"(?i)(?:^|[ _-])smart[ -](?:plug|outlet)(?:[ ._-]|$)"},
+  {"id":"thermostat","category":"Thermostat","group":"IoT","model":"(?i)(?:^|[ _-])thermostat(?:[ ._-]|$)"}
+]
