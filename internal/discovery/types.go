@@ -10,12 +10,15 @@ type Service struct {
 	Method   string `json:"method,omitempty"`
 }
 type Advertisement struct {
+	CategoryHint string `json:"categoryHint,omitempty"`
 	Service      string `json:"service"`
 	Model        string `json:"model,omitempty"`
 	Name         string `json:"name,omitempty"`
 	Manufacturer string `json:"manufacturer,omitempty"`
 }
 type Fingerprint struct {
+	DeviceType     string          `json:"deviceType,omitempty"`
+	LocalMAC       string          `json:"localMac,omitempty"`
 	Engine         string          `json:"engine"`
 	Services       []Service       `json:"services,omitempty"`
 	Model          string          `json:"model,omitempty"`
@@ -34,6 +37,7 @@ type EngineStatus struct {
 	Scope     []string `json:"scope"`
 }
 type Classification struct {
+	Reason       string   `json:"reason,omitempty"`
 	Category     string   `json:"category"`
 	Group        string   `json:"group"`
 	Manufacturer string   `json:"manufacturer,omitempty"`

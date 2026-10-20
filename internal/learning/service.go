@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"math"
+	"net"
 	"sort"
 	"strings"
 	"sync"
@@ -48,17 +49,20 @@ type Version struct {
 	SessionID  string                `json:"sessionId"`
 }
 type Identity struct {
-	IP           string                `json:"ip"`
-	MACs         []string              `json:"macs"`
-	Name         string                `json:"name,omitempty"`
-	NameSource   string                `json:"nameSource,omitempty"`
-	Label        string                `json:"label,omitempty"`
-	DeviceType   string                `json:"deviceType,omitempty"`
-	Ports        []int                 `json:"ports,omitempty"`
-	Checked      time.Time             `json:"checked,omitempty"`
-	DiscoveredAt time.Time             `json:"discoveredAt,omitempty"`
-	Fingerprint  discovery.Fingerprint `json:"fingerprint,omitempty"`
-	LastSeen     time.Time             `json:"lastSeen"`
+	IP                string                `json:"ip"`
+	MACs              []string              `json:"macs"`
+	Name              string                `json:"name,omitempty"`
+	NameSource        string                `json:"nameSource,omitempty"`
+	Label             string                `json:"label,omitempty"`
+	DeviceType        string                `json:"deviceType,omitempty"`
+	Ports             []int                 `json:"ports,omitempty"`
+	Checked           time.Time             `json:"checked,omitempty"`
+	DiscoveredAt      time.Time             `json:"discoveredAt,omitempty"`
+	LastTrafficAt     time.Time             `json:"lastTrafficAt,omitempty"`
+	PresenceCheckedAt time.Time             `json:"presenceCheckedAt,omitempty"`
+	PresenceMisses    int                   `json:"presenceMisses,omitempty"`
+	Fingerprint       discovery.Fingerprint `json:"fingerprint,omitempty"`
+	LastSeen          time.Time             `json:"lastSeen"`
 }
 type DNSBinding struct {
 	ClientIP string    `json:"clientIp"`
@@ -68,6 +72,7 @@ type DNSBinding struct {
 	Expires  time.Time `json:"expires"`
 }
 type State struct {
+	ResetAt    time.Time           `json:"resetAt,omitempty"`
 	Session    *Session            `json:"session"`
 	Candidates []Profile           `json:"candidates"`
 	Versions   []Version           `json:"versions"`
@@ -92,6 +97,7 @@ type Status struct {
 }
 
 type Service struct {
+	localAddress    func(string) bool
 	mu              sync.Mutex
 	state           State
 	repo            *repository
@@ -101,6 +107,13 @@ type Service struct {
 	runID           string
 	discoveryStatus discovery.EngineStatus
 }
+
+// Configure before starting capture or serving requests. Old records stay stored,
+// but only hosts on the selected capture LAN can train or approve live profiles.
+func (s *Service) SetLANScope(networks []*net.IPNet) {
+	s.localAddress = func(id string) bool { return core.HostOnLAN(id, networks) }
+}
+func (s *Service) inScope(id string) bool { return s.localAddress == nil || s.localAddress(id) }
 
 func New(ctx context.Context, path string, observations core.ObservationStore, baselines core.BaselineStore) (*Service, error) {
 	r, err := openRepository(ctx, path)
@@ -189,11 +202,13 @@ func (s *Service) Start(ctx context.Context, mode string, now time.Time) error {
 }
 func (s *Service) Review(ctx context.Context, now time.Time) error {
 	s.mu.Lock()
-	defer s.mu.Unlock()
 	if s.state.Session == nil || s.state.Session.Phase != "learning" {
+		s.mu.Unlock()
 		return ErrConflict
 	}
-	profiles, err := s.build(ctx, s.state, now)
+	state := clone(s.state)
+	s.mu.Unlock()
+	profiles, err := s.build(ctx, state, now)
 	if err != nil {
 		return err
 	}
@@ -204,6 +219,13 @@ func (s *Service) Review(ctx context.Context, now time.Time) error {
 	if !eligible {
 		return ErrInsufficient
 	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	// Heartbeats and metadata may advance during the historical query. Preserve
+	// those updates, but never publish candidates from a cancelled/reset session.
+	if s.state.Session == nil || s.state.Session.ID != state.Session.ID || s.state.Session.Phase != "learning" || !s.state.ResetAt.Equal(state.ResetAt) {
+		return ErrConflict
+	}
 	next := clone(s.state)
 	next.Session.End = now.UTC()
 	next.Session.Phase = "review"
@@ -211,6 +233,9 @@ func (s *Service) Review(ctx context.Context, now time.Time) error {
 	return s.persist(ctx, next, nil)
 }
 func (s *Service) Approve(ctx context.Context, deviceID string, now time.Time) error {
+	if !s.inScope(deviceID) {
+		return invalid("baseline approval requires a device on the capture LAN")
+	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.state.Session == nil || (s.state.Session.Phase != "review" && s.state.Session.Phase != "monitoring") {
@@ -250,13 +275,38 @@ func (s *Service) Cancel(ctx context.Context) error {
 }
 func (s *Service) Status(ctx context.Context, now time.Time) (Status, error) {
 	s.mu.Lock()
-	defer s.mu.Unlock()
 	state := clone(s.state)
+	lastHeartbeat := s.lastHeartbeat
+	s.mu.Unlock()
+	// Historical reads and profile calculations must not stop packet metadata,
+	// inventory reads, or the launcher's coverage heartbeat.
 	phase := "untrained"
 	if len(state.Versions) > 0 {
 		phase = "monitoring"
 	}
-	profiles := state.Candidates
+	profiles := []Profile{}
+	for _, p := range state.Candidates {
+		if s.inScope(p.DeviceID) {
+			profiles = append(profiles, p)
+		}
+	}
+	versions := []Version{}
+	for _, v := range state.Versions {
+		if s.inScope(v.Snapshot.DeviceID) {
+			versions = append(versions, v)
+		}
+	}
+	for ip := range state.Identities {
+		if !s.inScope(ip) {
+			delete(state.Identities, ip)
+		}
+	}
+	dns := []DNSBinding{}
+	for _, binding := range state.DNS {
+		if s.inScope(binding.ClientIP) {
+			dns = append(dns, binding)
+		}
+	}
 	if state.Session != nil {
 		phase = state.Session.Phase
 		if phase == "learning" {
@@ -296,6 +346,9 @@ func (s *Service) Status(ctx context.Context, now time.Time) (Status, error) {
 	seen := map[string]bool{}
 	for _, device := range devices {
 		id := canonical(state, device.DeviceID)
+		if !s.inScope(device.DeviceID) || !s.inScope(id) {
+			continue
+		}
 		if seen[id] {
 			continue
 		}
@@ -307,7 +360,20 @@ func (s *Service) Status(ctx context.Context, now time.Time) (Status, error) {
 			return Status{}, err
 		}
 	}
-	return Status{UntrainedDevices: untrained, Enabled: true, Phase: phase, Session: state.Session, Profiles: profiles, Versions: state.Versions, CoveredSeconds: seconds, CaptureHealthy: !s.lastHeartbeat.IsZero() && now.Sub(s.lastHeartbeat) <= 6*time.Second, Identities: state.Identities, Aliases: state.Aliases, DNS: state.DNS}, ctx.Err()
+	s.mu.Lock()
+	lastHeartbeat = s.lastHeartbeat
+	stale := !s.state.ResetAt.Equal(state.ResetAt) || !sameSession(s.state.Session, state.Session)
+	s.mu.Unlock()
+	if stale {
+		return Status{}, ErrConflict
+	}
+	return Status{UntrainedDevices: untrained, Enabled: true, Phase: phase, Session: state.Session, Profiles: profiles, Versions: versions, CoveredSeconds: seconds, CaptureHealthy: !lastHeartbeat.IsZero() && now.Sub(lastHeartbeat) <= 6*time.Second, Identities: state.Identities, Aliases: state.Aliases, DNS: dns}, ctx.Err()
+}
+func sameSession(a, b *Session) bool {
+	if a == nil || b == nil {
+		return a == nil && b == nil
+	}
+	return a.ID == b.ID && a.Phase == b.Phase
 }
 func (s *Service) Canonical(id string) string {
 	s.mu.Lock()
@@ -328,6 +394,9 @@ func canonical(state State, id string) string {
 // Alias changes require observed shared MAC evidence and explicit operator review.
 // Old records remain unchanged; window queries include the approved aliases.
 func (s *Service) Link(ctx context.Context, ip, target string) error {
+	if !s.inScope(ip) || !s.inScope(target) {
+		return invalid("identity links require devices on the capture LAN")
+	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if ip == target || ip == "" || target == "" {
@@ -367,6 +436,9 @@ func (s *Service) Identity(ip, mac string, at time.Time) {
 		return
 	}
 	id := s.state.Identities[ip]
+	if at.Before(s.state.ResetAt) {
+		return
+	}
 	id.IP = ip
 	id.LastSeen = at.UTC()
 	found := false
@@ -409,7 +481,21 @@ func (s *Service) Enrich(ctx context.Context, e discovery.Evidence) error {
 	}
 	next := clone(s.state)
 	id := next.Identities[e.IP]
+	if e.Checked.Before(next.ResetAt) {
+		return nil
+	}
 	id.IP = e.IP
+	if e.MAC != "" {
+		found := false
+		for _, mac := range id.MACs {
+			if mac == e.MAC {
+				found = true
+			}
+		}
+		if !found && len(id.MACs) < 16 {
+			id.MACs = append(id.MACs, e.MAC)
+		}
+	}
 	if e.Name != "" && (e.Source == "local-host" || id.Name == "" || id.NameSource == "reverse-dns" || id.NameSource == "mdns-query") {
 		id.Name, id.NameSource = e.Name, e.Source
 	}
@@ -417,13 +503,29 @@ func (s *Service) Enrich(ctx context.Context, e discovery.Evidence) error {
 		id.Ports, id.DeviceType, id.Checked = e.Ports, e.Label, e.Checked
 	}
 	if e.Reachable {
-		id.DiscoveredAt = e.Checked
+		if e.Checked.After(id.DiscoveredAt) {
+			id.DiscoveredAt = e.Checked
+		}
+	}
+	if e.PresenceChecked && e.Checked.After(id.PresenceCheckedAt) {
+		id.PresenceCheckedAt = e.Checked
+		if e.Reachable {
+			id.PresenceMisses = 0
+		} else {
+			id.PresenceMisses++
+		}
 	}
 	if e.Fingerprint.Engine != "" {
 		// A silent or partial probe does not invalidate previously observed metadata.
 		previous := id.Fingerprint
 		id.Fingerprint = e.Fingerprint
 		if previous.Engine == e.Fingerprint.Engine {
+			if id.Fingerprint.DeviceType == "" {
+				id.Fingerprint.DeviceType = previous.DeviceType
+			}
+			if id.Fingerprint.LocalMAC == "" {
+				id.Fingerprint.LocalMAC = previous.LocalMAC
+			}
 			if id.Fingerprint.Model == "" {
 				id.Fingerprint.Model = previous.Model
 			}
@@ -506,12 +608,18 @@ func (s *Service) Hostname(ip, name, source string, at time.Time) {
 	if id.NameSource == "local-host" || (at.Before(id.LastSeen) && id.Name != "") {
 		return
 	}
+	if at.Before(s.state.ResetAt) {
+		return
+	}
 	id.IP, id.Name, id.NameSource, id.LastSeen = ip, name, source, at.UTC()
 	s.state.Identities[ip] = id
 }
 func (s *Service) DNS(binding DNSBinding) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	if binding.Seen.Before(s.state.ResetAt) {
+		return
+	}
 	if len(s.state.DNS) >= 10000 {
 		s.state.DNS = append([]DNSBinding(nil), s.state.DNS[1000:]...)
 	}
@@ -543,9 +651,12 @@ func (s *Service) window(ctx context.Context, state State, id string, start, end
 	if err != nil {
 		return nil, err
 	}
+	return s.windowForDevices(ctx, state, devices, id, start, end)
+}
+func (s *Service) windowForDevices(ctx context.Context, state State, devices []core.DeviceTraffic, id string, start, end time.Time) ([]core.Observation, error) {
 	var items []core.Observation
 	for _, d := range devices {
-		if canonical(state, d.DeviceID) != id {
+		if !s.inScope(d.DeviceID) || canonical(state, d.DeviceID) != id {
 			continue
 		}
 		obs, err := s.observations.ListObservations(ctx, d.DeviceID, start, end)
@@ -653,9 +764,12 @@ func (s *Service) build(ctx context.Context, state State, now time.Time) ([]Prof
 	}
 	ids := map[string]bool{}
 	for _, d := range devices {
-		ids[canonical(state, d.DeviceID)] = true
+		if s.inScope(d.DeviceID) && s.inScope(canonical(state, d.DeviceID)) {
+			ids[canonical(state, d.DeviceID)] = true
+		}
 	}
 	profiles := []Profile{}
+	resolveDomain := indexedDomains(state)
 	for _, id := range keys(ids) {
 		if err := ctx.Err(); err != nil {
 			return nil, err
@@ -665,7 +779,7 @@ func (s *Service) build(ctx context.Context, state State, now time.Time) ([]Prof
 			profiles = append(profiles, p)
 			continue
 		}
-		items, err := s.window(ctx, state, id, start, end)
+		items, err := s.windowForDevices(ctx, state, devices, id, start, end)
 		if err != nil {
 			return nil, err
 		}
@@ -689,6 +803,9 @@ func (s *Service) build(ctx context.Context, state State, now time.Time) ([]Prof
 		destinations, protocols, domains := map[string]bool{}, map[string]bool{}, map[string]bool{}
 		hours := map[int]bool{}
 		for bucket := first.Truncate(duration); !bucket.Add(duration).After(end); bucket = bucket.Add(duration) {
+			if err := ctx.Err(); err != nil {
+				return nil, err
+			}
 			if bucket.Before(start) || !covered(state, bucket, bucket.Add(duration)) {
 				continue
 			}
@@ -705,7 +822,7 @@ func (s *Service) build(ctx context.Context, state State, now time.Time) ([]Prof
 				destinations[o.Destination] = true
 				protocols[o.Protocol] = true
 				hours[o.ObservedAt.UTC().Hour()] = true
-				if name := domain(state, id, o.Destination, o.ObservedAt); name != "" {
+				if name := resolveDomain(id, o.Destination, o.ObservedAt); name != "" {
 					domains[name] = true
 				}
 			}

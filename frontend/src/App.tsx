@@ -7,7 +7,7 @@ import type {
   RuntimeConfig,
 } from "./api/types";
 import {
-  getChanges,
+  getChangeSummaries,
   getDevices,
   getHealth,
   getRuntime,
@@ -40,7 +40,7 @@ type Page = (typeof navigation)[number][0] | "Device Detail";
 const pageTitles: Record<Page, string> = {
   Dashboard: "Security & Network Dashboard",
   Devices: "Discovered Devices",
-  Alerts: "Alerts & Significant Changes",
+  Alerts: "Alerts & findings",
   "Network Map": "Logical Network Map",
   "Behavioral Analysis": "Deep Behavioral Analysis Engine",
   Settings: "Settings",
@@ -73,9 +73,9 @@ export default function App() {
     if (preview) return;
     const controller = new AbortController();
     Promise.allSettled([
-      getHealth(controller.signal),
-      getDevices(controller.signal),
-      getChanges(controller.signal),
+      getHealth(controller.signal).then(value => {if (!controller.signal.aborted) setHealth(value);return value;}),
+      getDevices(controller.signal).then(value => {if (!controller.signal.aborted) setDevices(value);return value;}),
+      getChangeSummaries(controller.signal).then(value => {if (!controller.signal.aborted) setChanges(value);return value;}),
     ])
       .then(([h, d, c]) => {
         if (controller.signal.aborted) return;
@@ -138,7 +138,7 @@ export default function App() {
       return;
     }
     const saved = await updateChange(id, status);
-    setChanges((current) => current.map((c) => (c.id === id ? saved : c)));
+    setChanges((current) => current.map((c) => (c.id === id ? {...saved, evidence: []} : c)));
     setRefresh((current) => current + 1);
   }
   return (
@@ -347,6 +347,7 @@ export default function App() {
           )}
           {page === "Network Map" && (
             <NetworkMap
+              refresh={refresh}
               devices={shownDevices}
               changes={shownChanges}
               device={device}
@@ -358,6 +359,7 @@ export default function App() {
           )}
           {page === "Behavioral Analysis" && (
             <Analysis
+              refresh={refresh}
               key={`${preview}-${device?.deviceId}`}
               device={device}
               devices={shownDevices}

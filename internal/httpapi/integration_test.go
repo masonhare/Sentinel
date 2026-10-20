@@ -133,8 +133,11 @@ func TestAPIIntegrationWorkflow(t *testing.T) {
 			if len(devices) != 1 {
 				t.Fatalf("expected 1 device in inventory, got %d", len(devices))
 			}
-			devObj := contractObject(t, devices[0], "id", "deviceId", "name", "ipAddress", "type", "status", "lastSeen", "totalBytes", "totalConnections", "openChangeCount")
+			devObj := contractObject(t, devices[0], "id", "deviceId", "name", "ipAddress", "type", "status", "statusReason", "lastSeen", "totalBytes", "totalConnections", "openChangeCount")
 			contractTime(t, devObj["lastSeen"])
+			if string(devObj["status"]) != `"unknown"` {
+				t.Fatal("historical records must not imply online")
+			}
 			if string(devObj["deviceId"]) != `"laptop-a"` {
 				t.Fatalf("expected laptop-a deviceId, got %s", devObj["deviceId"])
 			}
@@ -191,7 +194,7 @@ func TestAPIIntegrationWorkflow(t *testing.T) {
 			if err := json.Unmarshal(request("GET", "/api/devices", "", 200), &devicesAfterDismiss); err != nil {
 				t.Fatal(err)
 			}
-			devAfter := contractObject(t, devicesAfterDismiss[0], "id", "deviceId", "name", "ipAddress", "type", "status", "lastSeen", "totalBytes", "totalConnections", "openChangeCount")
+			devAfter := contractObject(t, devicesAfterDismiss[0], "id", "deviceId", "name", "ipAddress", "type", "status", "statusReason", "lastSeen", "totalBytes", "totalConnections", "openChangeCount")
 			if string(devAfter["openChangeCount"]) != "0" {
 				t.Fatalf("expected 0 openChangeCount after dismissal, got %s", devAfter["openChangeCount"])
 			}

@@ -13,9 +13,11 @@ import (
 // Server exposes a router for later endpoint registration. Configure routes
 // before serving. The same timeout bounds requests and graceful shutdown.
 type Server struct {
-	Router  *http.ServeMux
-	http    *http.Server
-	timeout time.Duration
+	localAddress func(string) bool
+	resetOrigins map[string]bool
+	Router       *http.ServeMux
+	http         *http.Server
+	timeout      time.Duration
 }
 
 func New(port int, timeout time.Duration, origins []string) (*Server, error) {
@@ -32,8 +34,14 @@ func New(port int, timeout time.Duration, origins []string) (*Server, error) {
 		fmt.Fprintln(w, `{"error":"not found"}`)
 	})
 	handler := cors(http.TimeoutHandler(router, timeout, `{"error":"request timed out"}`), origins)
+	resetOrigins := make(map[string]bool)
+	for _, origin := range origins {
+		if _, ok := localResetOrigin(origin); ok {
+			resetOrigins[origin] = true
+		}
+	}
 	return &Server{
-		Router: router, timeout: timeout,
+		Router: router, timeout: timeout, resetOrigins: resetOrigins,
 		http: &http.Server{
 			Addr: fmt.Sprintf(":%d", port), Handler: handler,
 			ReadHeaderTimeout: timeout, ReadTimeout: timeout,

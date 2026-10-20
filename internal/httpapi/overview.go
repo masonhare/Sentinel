@@ -73,6 +73,15 @@ func (s *Server) RegisterOverview(observations core.ObservationStore, baselines 
 			fail(err)
 			return
 		}
+		if s.localAddress != nil {
+			filtered := make([]core.DeviceTraffic, 0, len(devices))
+			for _, d := range devices {
+				if s.inScope(d.DeviceID) {
+					filtered = append(filtered, d)
+				}
+			}
+			devices = filtered
+		}
 		report := overviewResponse{Start: start.UTC(), End: end.UTC(), KnownDevices: len(devices), Activity: make([]activityBucket, 24)}
 		for i := range report.Activity {
 			report.Activity[i].Start = start.Add(time.Duration(i) * time.Hour).UTC()
@@ -105,12 +114,15 @@ func (s *Server) RegisterOverview(observations core.ObservationStore, baselines 
 			}
 		}
 		if changes != nil {
-			changesList, err := changes.List(r.Context())
+			changesList, err := core.ListChangeSummaries(r.Context(), changes)
 			if err != nil {
 				fail(err)
 				return
 			}
 			for _, change := range changesList {
+				if !s.inScope(change.DeviceID) {
+					continue
+				}
 				if change.Status == core.StatusDetected || change.Status == core.StatusReviewing {
 					report.OpenChanges++
 				}

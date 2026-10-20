@@ -42,6 +42,7 @@ type Evidence struct {
 	IP, Name, Source, Label string
 	MAC                     string
 	Reachable               bool
+	PresenceChecked         bool
 	Fingerprint             Fingerprint
 	Ports                   []int
 	Checked                 time.Time
@@ -55,7 +56,18 @@ type Sink interface {
 func Run(ctx context.Context, devices core.DeviceReader, sink Sink) {
 	checked := map[string]time.Time{}
 	lastSweep := time.Time{}
+	resetAt := time.Time{}
 	scan := func() {
+		if reader, ok := sink.(interface{ ResetAfter() time.Time }); ok {
+			if current := reader.ResetAfter(); !current.Equal(resetAt) {
+				checked = map[string]time.Time{}
+				lastSweep = time.Time{}
+				resetAt = current
+			}
+		}
+		if time.Now().Before(resetAt) {
+			return
+		}
 		networks := localNetworks()
 		scopes, scopeError := scanScopes(networks)
 		status := EngineStatus{Available: true, Engine: "native", Stage: "identifying", Scope: scopes, Error: scopeError}
@@ -66,6 +78,7 @@ func Run(ctx context.Context, devices core.DeviceReader, sink Sink) {
 		}
 		publish()
 		if time.Since(lastSweep) > 10*time.Minute {
+			sweepStarted := time.Now().UTC()
 			status.Stage = "discovering"
 			publish()
 			sweepCtx, cancel := context.WithTimeout(ctx, 3*time.Minute)
@@ -78,7 +91,7 @@ func Run(ctx context.Context, devices core.DeviceReader, sink Sink) {
 			status.Hosts = len(found)
 			for _, e := range found {
 				if onLink(e.IP, networks) {
-					e.Checked = time.Now().UTC()
+					e.Checked = sweepStarted
 					if e.MAC != "" {
 						if recorder, ok := sink.(interface {
 							Identity(string, string, time.Time)
@@ -179,35 +192,28 @@ func localNetworks() []*net.IPNet {
 	}
 	return result
 }
-func onLink(address string, networks []*net.IPNet) bool {
-	ip := net.ParseIP(address)
-	if ip == nil || ip.IsUnspecified() || ip.IsMulticast() || ip.IsLoopback() || !(ip.IsPrivate() || ip.IsLinkLocalUnicast()) {
-		return false
-	}
-	for _, n := range networks {
-		if n.Contains(ip) {
-			if v4 := ip.To4(); v4 != nil && len(n.Mask) == 4 {
-				network, broadcast := true, true
-				for i := 0; i < 4; i++ {
-					network = network && (v4[i]&^n.Mask[i] == 0)
-					broadcast = broadcast && (v4[i]|n.Mask[i] == 255)
-				}
-				if network || broadcast {
-					return false
-				}
-			}
-			return true
-		}
-	}
-	return false
-}
+
+// CaptureNetworks snapshots the selected active capture interface's prefixes.
+func CaptureNetworks() []*net.IPNet                     { return localNetworks() }
+func onLink(address string, networks []*net.IPNet) bool { return core.HostOnLAN(address, networks) }
 func probe(ctx context.Context, ip string) Evidence {
 	e := Evidence{IP: ip, Checked: time.Now().UTC(), Fingerprint: Fingerprint{Engine: "native"}}
+	// A positive reply is evidence of presence. Silence is only a failed check,
+	// never proof that a sleeping or firewalled device is powered off.
+	presenceCtx, presenceCancel := context.WithTimeout(ctx, time.Second)
+	e.Reachable = ping(presenceCtx, ip)
+	presenceCancel()
+	e.PresenceChecked = ctx.Err() == nil
+	if local, ok := LocalInterfaces()[net.ParseIP(ip).String()]; ok {
+		e.MAC = local.MAC
+		e.Reachable = true
+	}
 	for _, network := range localNetworks() {
 		if network.IP.Equal(net.ParseIP(ip)) {
 			if name, err := os.Hostname(); err == nil && validName(name) {
 				e.Name, e.Source = name, "local-host"
 				e.Fingerprint = localProfile(ctx)
+				e.Fingerprint.LocalMAC = e.MAC
 			}
 		}
 	}
@@ -224,10 +230,15 @@ func probe(ctx context.Context, ip string) Evidence {
 		e.Name = multicastPTR(ctx, ip)
 		if e.Name != "" {
 			e.Source = "mdns-query"
+			e.Reachable = true
 		}
 	}
 	{
 		profile := upnpProfile(ctx, ip)
+		if profile.Name != "" || profile.Model != "" || profile.DeviceType != "" {
+			e.Reachable = true
+		}
+		e.Fingerprint.DeviceType = cleanEvidence(profile.DeviceType)
 		if profile.Model != "" {
 			e.Fingerprint.Model = cleanEvidence(profile.Model)
 		}
@@ -240,6 +251,9 @@ func probe(ctx context.Context, ip string) Evidence {
 		}
 	}
 	e.Fingerprint.Advertisements = advertisedServices(ctx, ip, e.Name)
+	if len(e.Fingerprint.Advertisements) > 0 {
+		e.Reachable = true
+	}
 	for _, ad := range e.Fingerprint.Advertisements {
 		if e.Fingerprint.Model == "" {
 			e.Fingerprint.Model = ad.Model
@@ -254,6 +268,7 @@ func probe(ctx context.Context, ip string) Evidence {
 		}
 		c, err := (&net.Dialer{Timeout: 180 * time.Millisecond}).DialContext(ctx, "tcp", net.JoinHostPort(ip, strconv.Itoa(port)))
 		if err == nil {
+			e.Reachable = true
 			e.Ports = append(e.Ports, port)
 			c.Close()
 			if service := inspectService(ctx, ip, port); service != nil {

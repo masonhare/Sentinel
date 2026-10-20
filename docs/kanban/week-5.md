@@ -65,9 +65,6 @@ notes UI) build upon core backend primitives (such as change store schema update
 | --- | --- | --- | --- |
 | W5-07 | Medium | Enhance frontend triage UX with notes, baseline comparison, and explanations | The dashboard review experience provides an inline notes editor, baseline-vs-observed metric comparisons, reuse of the W5-04 explanation card in review workflows, and visual notification status indicators. |
 
-## Withdrawn
-
-Router discovery and source-switching setup was removed at the user's request. W5-14 covers the completed cleanup.
 
 ## Ready
 

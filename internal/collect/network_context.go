@@ -15,6 +15,7 @@ type ObservedDNS struct {
 	TTL                     time.Duration
 }
 type PacketContext struct {
+	SourceIP   string
 	At         time.Time
 	Identities []ObservedIdentity
 	DNS        []ObservedDNS
@@ -36,12 +37,20 @@ func validMAC(mac string) bool {
 	}
 	return mac != "00:00:00:00:00:00"
 }
-func (c *PacketCollector) packetContext(link uint32, data []byte, src, dst, srcMAC, dstMAC string, at time.Time) PacketContext {
-	p := PacketContext{At: at}
-	if localIP(src) && validMAC(srcMAC) {
+func (c *PacketCollector) packetContext(link uint32, data []byte, src, dst, srcMAC, dstMAC string, at time.Time) (p PacketContext) {
+	p = PacketContext{At: at}
+	defer func() {
+		if c.mapper != nil && c.mapper.strictLAN {
+			p = c.lanContext(p)
+		}
+	}()
+	if c.metadataLocal(src) {
+		p.SourceIP = src
+	}
+	if c.metadataLocal(src) && validMAC(srcMAC) {
 		p.Identities = append(p.Identities, ObservedIdentity{src, srcMAC})
 	}
-	if localIP(dst) && validMAC(dstMAC) {
+	if c.metadataLocal(dst) && validMAC(dstMAC) {
 		p.Identities = append(p.Identities, ObservedIdentity{dst, dstMAC})
 	}
 	offset := 0
@@ -88,7 +97,7 @@ func (c *PacketCollector) packetContext(link uint32, data []byte, src, dst, srcM
 	}
 	payload := udp[8:size]
 	sport, dport := binary.BigEndian.Uint16(udp[:2]), binary.BigEndian.Uint16(udp[2:4])
-	if (sport == 5353 || sport == 5355) && localIP(src) {
+	if (sport == 5353 || sport == 5355) && c.metadataLocal(src) {
 		hosts := advertisedHostnames(payload, src)
 		if sport == 5355 {
 			for i := range hosts {
@@ -101,7 +110,7 @@ func (c *PacketCollector) packetContext(link uint32, data []byte, src, dst, srcM
 	if sport == 67 && dport == 68 && len(payload) >= 240 && payload[0] == 2 && payload[1] == 1 && payload[2] == 6 && binary.BigEndian.Uint32(payload[236:240]) == 0x63825363 {
 		address := net.IP(payload[16:20]).String()
 		mac := net.HardwareAddr(payload[28:34]).String()
-		if localIP(address) && validMAC(mac) {
+		if c.metadataLocal(address) && validMAC(mac) {
 			p.Identities = append(p.Identities, ObservedIdentity{address, mac})
 		}
 	}
@@ -110,7 +119,7 @@ func (c *PacketCollector) packetContext(link uint32, data []byte, src, dst, srcM
 		if payload[0] == 2 {
 			address = net.IP(payload[16:20]).String()
 		}
-		if localIP(address) {
+		if c.metadataLocal(address) {
 			if name := dhcpHostname(payload[240:]); name != "" {
 				p.Hostnames = append(p.Hostnames, ObservedHostname{address, name, "dhcp"})
 			}
@@ -130,7 +139,7 @@ func (c *PacketCollector) packetContext(link uint32, data []byte, src, dst, srcM
 	pos += 4
 	id := binary.BigEndian.Uint16(payload[:2])
 	response := payload[2]&0x80 != 0
-	if !response && dport == 53 && localIP(src) {
+	if !response && dport == 53 && c.metadataLocal(src) {
 		if c.dnsQuestions == nil || len(c.dnsQuestions) > 4096 {
 			c.dnsQuestions = map[string]dnsQuestion{}
 		}
@@ -229,4 +238,38 @@ func dnsName(data []byte, start int) (string, int, bool) {
 		pos += n
 	}
 	return "", 0, false
+}
+
+func (c *PacketCollector) metadataLocal(ip string) bool {
+	if c.mapper != nil && c.mapper.strictLAN {
+		return c.mapper.IsLocal(ip)
+	}
+	return localIP(ip)
+}
+func (c *PacketCollector) lanContext(p PacketContext) PacketContext {
+	if !c.mapper.IsLocal(p.SourceIP) {
+		p.SourceIP = ""
+	}
+	identities := p.Identities[:0]
+	for _, i := range p.Identities {
+		if c.mapper.IsLocal(i.IP) {
+			identities = append(identities, i)
+		}
+	}
+	p.Identities = identities
+	names := p.Hostnames[:0]
+	for _, n := range p.Hostnames {
+		if c.mapper.IsLocal(n.IP) {
+			names = append(names, n)
+		}
+	}
+	p.Hostnames = names
+	bindings := p.DNS[:0]
+	for _, b := range p.DNS {
+		if c.mapper.IsLocal(b.ClientIP) {
+			bindings = append(bindings, b)
+		}
+	}
+	p.DNS = bindings
+	return p
 }

@@ -2,6 +2,7 @@ package collect
 
 import (
 	"net"
+	"project-sentinel/internal/core"
 	"strings"
 )
 
@@ -11,6 +12,7 @@ type DeviceMapper struct {
 	namesByIP  map[string]string
 	namesByMAC map[string]string
 	subnets    []*net.IPNet
+	strictLAN  bool
 }
 
 // NewDeviceMapper creates a device mapper with optional static mappings and subnets.
@@ -20,6 +22,14 @@ func NewDeviceMapper() *DeviceMapper {
 		namesByMAC: make(map[string]string),
 		subnets:    make([]*net.IPNet, 0),
 	}
+}
+
+// NewLANDeviceMapper is fail-closed when no active interface prefixes exist.
+func NewLANDeviceMapper(networks []*net.IPNet) *DeviceMapper {
+	m := NewDeviceMapper()
+	m.strictLAN = true
+	m.subnets = networks
+	return m
 }
 
 // AddLocalSubnet registers a CIDR range as local network space (e.g. "192.168.1.0/24").
@@ -78,6 +88,9 @@ func (m *DeviceMapper) ResolveDevice(ip string, mac string) string {
 // If no subnets have been configured, standard private IP blocks (RFC 1918 & RFC 4193)
 // and loopback addresses are treated as local by default.
 func (m *DeviceMapper) IsLocal(ipStr string) bool {
+	if m.strictLAN {
+		return core.HostOnLAN(strings.TrimSpace(ipStr), m.subnets)
+	}
 	ip := net.ParseIP(strings.TrimSpace(ipStr))
 	if ip == nil {
 		return false

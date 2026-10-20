@@ -21,10 +21,15 @@ const failureMessages: Record<string, string> = {
 
 export default function ExplanationCard({ findings }: { findings: ApiChange[] }) {
   const [selectedId, setSelectedId] = useViewState(`explanation.selected.${findings[0]?.deviceId || "none"}`, "");
-  const selected = findings.find((finding) => finding.id === selectedId) || findings[0];
+  const [search,setSearch]=useViewState(`explanation.search.${findings[0]?.deviceId||"none"}`,"");
+  const filtered=findings.filter(f=>`${f.summary} ${f.id}`.toLowerCase().includes(search.toLowerCase()));
+  const selected=filtered.find(f=>f.id===selectedId)||filtered[0];
+  const index=Math.max(0,filtered.findIndex(f=>f.id===selected?.id));
+  const page=Math.floor(index/50), visible=filtered.slice(page*50,page*50+50);
 
   return (
     <Panel title="Behavioral explanation" className="explanation">
+      <label className="explanation-selector">Search findings <input value={search} onChange={e=>setSearch(e.target.value)} placeholder="Destination, description or finding ID" /></label>
       {selected ? (
         <>
           <label className="explanation-selector">
@@ -33,19 +38,20 @@ export default function ExplanationCard({ findings }: { findings: ApiChange[] })
               value={selected.id}
               onChange={(event) => setSelectedId(event.target.value)}
             >
-              {findings.map((finding, index) => (
+              {visible.map((finding, index) => (
                 <option key={finding.id} value={finding.id}>
-                  {index + 1}. {finding.summary.length > 100
+                  {page*50+index + 1}. {finding.summary.length > 100
                     ? `${finding.summary.slice(0, 100)}…`
                     : finding.summary}
                 </option>
               ))}
             </select>
           </label>
+          <div className="list-pagination"><small>{filtered.length.toLocaleString()} matching findings · page {page+1} of {Math.max(1,Math.ceil(filtered.length/50))}</small><div className="row"><button disabled={page===0} onClick={()=>setSelectedId(filtered[(page-1)*50].id)}>Previous</button><button disabled={(page+1)*50>=filtered.length} onClick={()=>setSelectedId(filtered[(page+1)*50].id)}>Next</button></div></div>
           <FindingExplanation key={`${selected.id}:${selected.updatedAt}`} finding={selected} />
         </>
       ) : (
-        <Empty>No recorded findings for this device to explain.</Empty>
+        <Empty>{findings.length?"No findings match your search.":"No recorded findings for this device to explain."}</Empty>
       )}
     </Panel>
   );

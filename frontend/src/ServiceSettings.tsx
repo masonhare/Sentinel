@@ -1,6 +1,7 @@
 import type { HealthResponse, RuntimeConfig } from "./api/types";
 import { Badge, Empty, Panel } from "./ui";
 import { collectorLabel, date, storageLabel } from "./format";
+import NetworkReset from "./NetworkReset";
 
 export default function ServiceSettings({
   runtime,
@@ -26,6 +27,7 @@ export default function ServiceSettings({
           Configuration could not load: {error}
         </div>
       )}
+      <NetworkReset enabled={runtime?.collector === "pcap" && runtime.pcapStreaming === true} />
       <div className="two-columns">
         <Panel title="Service & HTTP">
           <dl className="runtime-fields">

@@ -45,13 +45,20 @@ export type ApiDevice = {
     evidence?: string[];
     services?: { port: number; protocol: string; name: string; product?: string; version?: string; extra?: string; method?: string }[];
   };
-  identification?: { category: string; group: string; manufacturer?: string; model?: string; confidence: string; evidence: string[] };
+  identification?: { category: string; group: string; manufacturer?: string; model?: string; confidence: string; evidence: string[]; reason?: string };
   identityGroup?: string;
   relatedAddresses?: string[];
   sharedMacAddresses?: string[];
+  currentLocalHost?: boolean;
+  historicalMacAddresses?: string[];
+  identityWarnings?: string[];
   ipAddress: string;
   type: string;
   status: string;
+  statusReason?: string;
+  lastTrafficAt?: string;
+  lastRespondedAt?: string;
+  presenceCheckedAt?: string;
   lastSeen: string;
   totalBytes: number;
   totalConnections: number;
@@ -111,3 +118,6 @@ export type ApiExplanation = {
   providerHttpStatus?: number;
   baselineAvailable: boolean;
 };
+
+export type ActivityBucket = { name: string; observations: number; bytes: number; connections: number };
+export type ApiActivitySummary = { deviceId: string; start: string; end: string; observations: number; bytes: number; connections: number; uniqueDestinations: number; protocols: ActivityBucket[]; destinations: ActivityBucket[] };

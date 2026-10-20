@@ -4,6 +4,21 @@ import type { Dispatch, SetStateAction } from "react";
 const prefix = "sentinel-view-v1:";
 const listeners = new Set<() => void>();
 const memory = new Map<string, string>();
+
+// A network reset keeps display preferences, but drops saved device selections
+// and drafts that refer to the erased network. The caller reloads afterward.
+export function clearNetworkViewState() {
+  const networkKeys = ["identity.", "learning.", "analysis.", "explanation.", "observations.", "review.", "app.device", "app.search.", "alerts.false.selected", "alerts.false.device", "alerts.false.paging", "map.destinations.", "map.coverage."];
+  try {
+    for (const key of Object.keys(localStorage)) {
+      if (key.startsWith(prefix) && networkKeys.some(part => key.slice(prefix.length).startsWith(part))) localStorage.removeItem(key);
+    }
+    localStorage.setItem(prefix + "app.page", JSON.stringify("Dashboard"));
+    localStorage.setItem(prefix + "dashboard.anchor", JSON.stringify("now"));
+    for (const key of Object.keys(sessionStorage)) if (key.startsWith(prefix + "scroll.")) sessionStorage.removeItem(key);
+  } catch { /* Reload still discards in-memory network responses. */ }
+  memory.clear();
+}
 function subscribe(listener: () => void) {
   listeners.add(listener);
   window.addEventListener("storage", listener);

@@ -82,10 +82,14 @@ func (s *Server) RegisterChanges(reader core.ChangeReader) {
 		}
 		query := r.URL.Query()
 		for key, values := range query {
-			if (key != "deviceId" && key != "risk" && key != "status") || len(values) != 1 || strings.TrimSpace(values[0]) == "" {
+			if (key != "deviceId" && key != "risk" && key != "status" && key != "view") || len(values) != 1 || strings.TrimSpace(values[0]) == "" {
 				writeJSON(w, 400, map[string]string{"error": "filters must be a single nonblank deviceId, risk, or status"})
 				return
 			}
+		}
+		if view := query.Get("view"); view != "" && view != "summary" {
+			writeJSON(w, 400, map[string]string{"error": "view must be summary"})
+			return
 		}
 		device, risk, status := query.Get("deviceId"), core.RiskLevel(query.Get("risk")), core.ChangeStatus(query.Get("status"))
 		if (risk != "" && !risk.Valid()) || (status != "" && !status.Valid()) {
@@ -96,7 +100,13 @@ func (s *Server) RegisterChanges(reader core.ChangeReader) {
 			writeJSON(w, 503, map[string]string{"error": "request canceled"})
 			return
 		}
-		changes, err := reader.List(r.Context())
+		var changes []core.BehavioralChange
+		var err error
+		if query.Get("view") == "summary" {
+			changes, err = core.ListChangeSummaries(r.Context(), reader)
+		} else {
+			changes, err = reader.List(r.Context())
+		}
 		if err != nil {
 			if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) || r.Context().Err() != nil {
 				writeJSON(w, 503, map[string]string{"error": "request canceled"})
@@ -107,6 +117,9 @@ func (s *Server) RegisterChanges(reader core.ChangeReader) {
 		}
 		result := make([]changeResponse, 0)
 		for _, c := range changes {
+			if !s.inScope(c.DeviceID) {
+				continue
+			}
 			if device != "" && c.DeviceID != device || risk != "" && c.Risk != risk || status != "" && c.Status != status {
 				continue
 			}

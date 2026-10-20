@@ -132,11 +132,11 @@ export function Panel({
     </section>
   );
 }
-export function DeviceStatusWheel({ online, anomalous, offline }: { online: number; anomalous: number; offline: number }) {
+export function DeviceStatusWheel({ online, anomalous, offline, unit = "devices" }: { online: number; anomalous: number; offline: number; unit?: string }) {
   const maskId = useId();
   const total = online + anomalous + offline;
   let offset = 0;
-  return <svg className="status-wheel" viewBox="0 0 120 120" role="img" aria-label={`${total} devices: ${online} online without open findings, ${anomalous} anomalous, ${offline} offline or unknown`} key={`${online}-${anomalous}-${offline}`}>
+  return <svg className="status-wheel" viewBox="0 0 120 120" role="img" aria-label={`${total} ${unit}: ${online} online without open findings, ${anomalous} anomalous, ${offline} not recently seen or unverified`} key={`${online}-${anomalous}-${offline}`}>
     <defs><mask id={maskId}><circle className="wheel-reveal" cx="60" cy="60" r="45" fill="none" stroke="white" strokeWidth="17" pathLength="100" strokeDasharray="100" transform="rotate(-90 60 60)" /></mask></defs>
     <circle cx="60" cy="60" r="45" fill="none" stroke="#25323c" strokeWidth="15" />
     <g mask={`url(#${maskId})`} transform="rotate(-90 60 60)">

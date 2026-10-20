@@ -257,7 +257,8 @@ Implemented in W3-06. Returns known devices ordered by `deviceId` ascending, wit
     "name": "device-001",
     "ipAddress": "device-001",
     "type": "Device",
-    "status": "online",
+    "status": "unknown",
+    "statusReason": "No recent source-packet or discovery-response evidence.",
     "lastSeen": "2026-09-20T21:40:00Z",
     "totalBytes": 4501024,
     "totalConnections": 29,
@@ -560,3 +561,142 @@ schema as Markdown or formatted JSON. It supports `-url`, `-start`, `-end`,
 `-format`, `-out`, and `-timeout`. Reports use the service's active store, so no
 separate CLI database is created. API or validation failure does not create an export file; existing
 files are not overwritten. Large exports are capped at 64 MiB by the CLI.
+
+### W5-21 — Address counts and confirmed network reset
+
+The dashboard uses `overview.observedDevices / overview.knownDevices`, labeled
+**Observed / Known Addresses**, and `devicesWithBaseline / knownDevices`, labeled
+**Address Baseline Coverage**. These legacy API field names still mean traffic
+address identities. Active discovery can add inventory-only identities; probable
+device-group counts are separately computed with the Devices view's grouping.
+
+`POST /api/network/reset` is available only for live desktop capture. Requests
+must arrive from loopback with a localhost/loopback Host, `Content-Type:
+application/json`, `X-Sentinel-Reset: network`, and exactly one JSON object:
+`{"confirmation":"RESET NETWORK"}`. Unknown fields, trailing JSON and incorrect
+confirmation are rejected. A supplied browser Origin must match the request Host;
+normal CORS policy also applies. Other methods return 405; untrusted request origin
+or remote clients return 403; missing media/header returns 415; malformed
+confirmation returns 400; unavailable capture mode returns 409.
+
+Success returns 200 with `resetAt` (RFC3339 cutover time) and a message. Failure
+returns 500 without internal database details. SQLite clears observations, import
+fingerprints, baselines, findings and learning state in one transaction; the new
+empty learning state retains only the reset boundary. Mixed database stores are
+rejected before deletion. Memory stores are also supported. The app serializes
+reset against analysis and streaming writes, clears pending analysis and alert
+deduplication, and filters buffered pre-reset observations/metadata. Packet capture
+keeps its reader offset; it does not replay the old capture file. The current
+second is excluded to avoid mixed pre/post-reset buckets. The boundary survives
+restart. Discovery checks it on the next scan and refreshes its probe cache.
+
+The website requires typed confirmation, keeps the destructive action disabled
+until the phrase matches, clears network-specific view drafts and selections,
+and reloads Dashboard after success. Capture files/logs/exports/other databases
+and credentials are outside the reset scope. This is logical deletion and does
+not promise secure disk erasure. Newly collected/discovered records can appear
+immediately afterward; fresh baseline learning requires another explicit action.
+
+### W5-22 — Current local identity versus address history
+
+`GET /api/devices` adds `currentLocalHost`, `historicalMacAddresses` and
+`identityWarnings`. For addresses currently assigned to this computer, the MAC
+comes from the OS interface list. Older frame associations remain historical.
+Native fingerprints persist `localMac` when the probe targets an OS-assigned
+address. Legacy OS-identified records may join that local-interface group only
+when MAC evidence matches and no conflicting endpoint MAC remains after excluding
+shared/proxy evidence. Names alone and incidental appearances of a local MAC do
+not establish membership. Former local assignments use `historical-local-host`
+and `historical local system` confidence to avoid claiming a current assignment.
+
+Many IPv6/privacy or past DHCP addresses alone no longer classify a MAC as a
+bridge/proxy. That warning requires repeated co-occurrence with multiple distinct
+endpoint MACs. Generic multiple-IPv4 matches remain review candidates. The grouped
+view chooses the OS-current IPv4 address as primary and prefixes history warnings
+with their source address. Current and historical MACs are displayed separately.
+Address-based traffic/review totals are preserved and may include prior IP users.
+
+Classification objects can include `reason`. Unknown entries explain that no
+supported type/model evidence was obtained, or that no active probe has completed.
+A generic hostname or NIC vendor alone does not establish a product category.
+
+## Device taxonomy and presence (W5-23)
+
+`identification.group` is one of `Computers`, `Mobile devices`, `Network equipment`,
+`Printers & scanners`, `Media & entertainment`, `Storage & servers`, `IoT`,
+`Unknown`. `identification.category` is a more specific evidence-supported type.
+Android hostname inference does not establish phone versus tablet/TV. IoT is not
+a catch-all for non-laptops. Findings are a separate filter from category.
+
+UPnP device descriptions supply `fingerprint.deviceType`. DNS-SD HomeKit
+advertisements may include `categoryHint`, the device's advertised `ci` value.
+Hints can describe virtual accessories and bridges, not verified physical models.
+The mapping follows [Homebridge HAP category definitions](https://developers.homebridge.io/HAP-NodeJS/enums/Categories.html).
+
+Device `status` values:
+
+- `online`: a captured packet sent by the address or positive local discovery
+  response within six minutes, or OS evidence of a currently assigned active local
+  interface. Historical imports and destination-only traffic do not qualify.
+- `inactive`: previous positive evidence is older than six minutes; displayed as
+  **Not recently seen**. No offline conclusion is implied.
+- `unreachable`: at least two unsuccessful checks, the latest within six minutes
+  and newer than positive evidence; displayed as **Not responding**. Devices may
+  be asleep or block probes. This is not a verified power-off signal.
+- `unknown`: no source-packet/reply evidence; displayed as **Unverified**.
+
+`statusReason` explains the current result. Optional `lastTrafficAt`,
+`lastRespondedAt`, `presenceCheckedAt` are ISO UTC timestamps. `lastSeen` remains
+historical activity information, not a liveness assertion. Grouped device rows
+prefer an online member and combine the latest presence timestamps. Discovery
+checks run approximately every five minutes; UI data updates on Refresh or the
+existing 30-second auto-refresh setting. No new traffic is invented for discovery.
+
+## Lightweight investigation summaries (W5-24)
+
+`GET /api/changes?view=summary` accepts the existing exact `deviceId`, `risk`, and
+`status` filters. It preserves list ordering and finding identity/status/timestamps,
+but returns empty `evidence`, empty annotation strings and no detection baseline.
+It is explicitly a list view, not a full finding record. Obtain complete evidence,
+notes and detection context from `GET /api/changes/{id}`. The default full list
+contract is unchanged. Unknown/duplicate/blank filters and unsupported views return
+400. Both native stores avoid decoding or cloning evidence in summary mode.
+
+`GET /api/observations/summary?deviceId=...&start=...&end=...` accepts one nonblank
+exact device ID and RFC3339 timestamps with start < end. Results include `deviceId`,
+`start`, `end`, total `observations`, `bytes`, `connections`, `uniqueDestinations`,
+`protocols` and `destinations`. Each bucket has `name`, `observations`, `bytes`,
+`connections`. Protocols sort by name; destinations sort by bytes descending, then
+name ascending and are limited to the top 50. Totals cover all matching records,
+not only those top destinations. The historical interval is [start,end); no
+observations are fabricated, and errors never substitute zero totals.
+
+GET/HEAD are accepted; other methods return 405. Invalid/unknown/duplicate inputs
+return 400, canceled reads 503 and storage failures 500. Empty results have zero
+totals and empty arrays. SQLite reads the grouped totals in one consistent
+transaction; memory uses the same selection/ranking semantics.
+
+Frontend labels use **Open findings** for findings in detected/reviewing status.
+`openChangeCount` and `openChanges` remain unchanged API names. Alerts renders only
+25 metadata rows at a time; selecting one loads its full record. Analysis uses
+activity summaries and a 50-option paged/searchable explanation selector. Network
+details show eight top-destination rows per page and state that group totals and
+selected-address activity cover different scopes.
+
+## Live LAN inventory scope (W5-25)
+
+In launcher-managed desktop capture (`PCAPStream` with a capture token), the API
+scopes `/api/devices`, `/api/changes` list views and `/api/overview` to active
+prefixes on the selected capture interface. Inventory and open-finding counts
+therefore exclude off-LAN identities consistently. The capture mapper uses that
+same boundary for new observations and source metadata. An empty active scope is
+fail-closed. Unspecified/multicast/loopback and IPv4 network/broadcast addresses
+are not host identities; IPv4 /31 and /32 host links remain representable.
+
+Private addressing alone does not prove LAN membership. Conversely, a globally
+routable IPv6 address inside the actual LAN prefix is a local host. Public Internet
+peers remain `destination` values on local-device observations and findings; they
+are not additional inventory devices. Explicit historical observation, finding
+lookup and report APIs retain their historical scope. This filter does not delete
+or rewrite legacy records. Restart the launcher when moving to another adapter or
+LAN so its capture/interface scope is selected again.

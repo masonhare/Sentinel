@@ -4,6 +4,7 @@ import { useCallback, useEffect, useState } from "react";
 import { Badge, Panel } from "./ui";
 import { bytes, date } from "./format";
 import type { ApiDevice } from "./api/types";
+import { learningDevices } from "./learningDevices";
 
 type Snapshot = {
   DeviceID: string; Version: string; SampleWindows: number; ActiveWindows: number; Quality: string;
@@ -68,17 +69,20 @@ export default function LearningPanel({ devices, onDevice }: { devices: ApiDevic
   const versions = status?.versions || [];
   const approved = new Set(versions.map(v => v.snapshot.DeviceID));
   const untrained = status?.untrainedDevices || deviceIds.filter(id => !approved.has(status?.aliases?.[id] || id));
+  const groups = learningDevices(devices, status?.profiles || [], untrained, status?.aliases);
+  const pendingGroups = groups.filter(group => group.needsBaseline);
   const phase = status?.phase || "Loading";
   const identities = Object.values(status?.identities || {});
+  const deviceForAddress = (id: string) => groups.find(group => group.addresses.includes(id) || group.profiles.some(p => p.deviceId === id))?.device;
   return <Panel title="Live baseline learning" className="learning-panel">
     <div className="learning-controls">
       <Badge tone={phase === "monitoring" ? "green" : "blue"}>{phase.toUpperCase()}</Badge>
       <span>{status?.captureHealthy ? "Capture connected" : "Waiting for capture heartbeat"}</span>
       <span>{Math.floor((status?.coveredSeconds || 0) / 60)}m verified training coverage</span>
-      <span>{untrained.length} observed identities need a baseline</span>
+      <span>{devices.length ? pendingGroups.length : "…"} local devices have addresses needing a baseline</span>
     </div>
     {error && <p role="alert" className="learning-error">{error}</p>}
-    <p>Learn from activity you consider normal, review the proposed profiles, then approve each device. Approved baselines stay fixed until you explicitly relearn them.</p>
+    <p>Learn normal activity for devices on this local network. Matching IPv4 and IPv6 addresses appear under one device, using the same identity evidence as the Devices page. Review and approve each address profile; approved profiles stay fixed until you relearn them.</p>
     <div className="learning-controls">
       <label>Learning period <select value={mode} onChange={e => setMode(e.target.value)} disabled={busy || phase === "learning"}>
         <option value="standard">Standard: 1-minute windows, at least 30 covered windows</option>
@@ -90,11 +94,21 @@ export default function LearningPanel({ devices, onDevice }: { devices: ApiDevic
     </div>
     <small>Demo profiles are provisional. Multiple days of representative activity are needed for meaningful normal patterns. Timing alerts remain disabled until at least seven days of history and six days of verified capture coverage. Existing findings remain historical records.</small>
     {status?.session && <p>Started {date(status.session.start)} · {status.session.mode} mode{status.session.end && !status.session.end.startsWith("0001") ? ` · review period ends ${date(status.session.end)}` : ""}</p>}
-    <div className="learning-profiles" data-view-scroll="learning-profiles" role="region" aria-label="Device baseline profiles" tabIndex={0}>{(status?.profiles || []).map(profile => {
-      const b = profile.snapshot;
-      return <article className="learning-profile" key={profile.deviceId}>
-        <button className="text-button" onClick={() => onDevice(profile.deviceId)}><strong>{status?.identities[profile.deviceId]?.name || devices.find(d => d.deviceId === profile.deviceId)?.name || profile.deviceId}</strong></button> <Badge tone={profile.approved ? "green" : "blue"}>{profile.approved ? "APPROVED" : profile.eligible ? "READY FOR REVIEW" : "LEARNING"}</Badge>
-        <p>{profile.deviceId} · MAC: {status?.identities[profile.deviceId]?.macs?.join(", ") || "Not observed"}</p>
+    <small>Profiles use only traffic visible to this computer. A discovered device without recorded traffic cannot be trained. Grouping does not combine traffic totals or extend an approval to an untrained address.</small>
+    <div className="learning-profiles" data-view-scroll="learning-profiles" role="region" aria-label="Local device baseline profiles" tabIndex={0}>{groups.map(group => {
+      const approvedCount = group.profiles.filter(p => p.approved).length;
+      const allApproved = group.profiles.length > 0 && approvedCount === group.profiles.length && !group.needsBaseline;
+      const savedBaseline = group.addresses.some(address => approved.has(status?.aliases[address] || address));
+      return <article className="learning-profile" key={group.device.identityGroup || group.device.deviceId}>
+        <button className="text-button" onClick={() => onDevice(group.device.deviceId)}><strong>{group.device.name}</strong></button> <Badge tone={allApproved ? "green" : "blue"}>{allApproved ? "APPROVED" : approvedCount ? "PARTIALLY APPROVED" : group.profiles.some(p => p.eligible) ? "READY FOR REVIEW" : group.profiles.length ? "LEARNING" : savedBaseline && !group.needsBaseline ? "BASELINE SAVED" : group.device.totalConnections ? "NEEDS LEARNING" : "WAITING FOR TRAFFIC"}</Badge>
+        <p>{group.device.identification?.category || group.device.type} · {group.addresses.length} local {group.addresses.length === 1 ? "address" : "addresses"}</p>
+        <p>MAC: {group.device.macAddresses?.join(", ") || group.device.mac || "Not established"}</p>
+        <p>This session: {approvedCount} / {group.profiles.length} address profiles approved</p>
+        {group.unprofiledAddresses.map(address => <p key={address}>{address} · {approved.has(status?.aliases[address] || address) ? "An approved baseline is already saved; this address has no candidate in the current session." : "No candidate in this learning session. Collect visible traffic and relearn to build a profile."}</p>)}
+        {group.profiles.map(profile => {
+          const b = profile.snapshot;
+          return <RememberDetails key={profile.deviceId} stateKey={`learning.address.${profile.deviceId}`}>
+            <summary>{profile.deviceId} · {profile.approved ? "Approved" : profile.eligible ? "Ready for review" : "Learning"}</summary>
         <p>{profile.reason}</p>
         <p>{b.SampleWindows || 0} covered windows, {b.ActiveWindows || 0} with activity · {(b.MeasurementWindow || 0) / 1e9}s per window · {b.Quality || "insufficient history"}</p>
         {b.Version && <>
@@ -109,10 +123,13 @@ export default function LearningPanel({ devices, onDevice }: { devices: ApiDevic
           </RememberDetails>
         </>}
         <button aria-label={`${profile.approved ? "Approved baseline" : "Approve baseline"} for ${profile.deviceId}`} disabled={busy || !profile.eligible || profile.approved || phase === "learning"} onClick={() => void action("approve", { deviceId: profile.deviceId })}>{profile.approved ? "Approved" : "Approve this baseline"}</button>
+          </RememberDetails>;
+        })}
       </article>;
     })}</div>
+    {!groups.length && <p>{devices.length ? "No local devices available for baseline learning." : "Waiting for the local device inventory…"}</p>}
     <RememberDetails stateKey="learning.history"><summary>Approved baseline history ({versions.length})</summary>
-      {versions.map(v => <p key={v.snapshot.Version}><button className="text-button" onClick={() => onDevice(v.snapshot.DeviceID)}>{status?.identities[v.snapshot.DeviceID]?.name || devices.find(d => d.deviceId === v.snapshot.DeviceID)?.name || v.snapshot.DeviceID}</button> · {v.snapshot.Version} · approved {date(v.approvedAt)} · {v.snapshot.SampleWindows} windows · {v.snapshot.Quality} · trained {date(v.snapshot.LearnedFrom)} to {date(v.snapshot.LearnedUntil)}</p>)}
+      {versions.map(v => <p key={v.snapshot.Version}><button className="text-button" onClick={() => onDevice(deviceForAddress(v.snapshot.DeviceID)?.deviceId || v.snapshot.DeviceID)}>{deviceForAddress(v.snapshot.DeviceID)?.name || v.snapshot.DeviceID}</button> · {v.snapshot.Version} · approved {date(v.approvedAt)} · {v.snapshot.SampleWindows} windows · {v.snapshot.Quality} · trained {date(v.snapshot.LearnedFrom)} to {date(v.snapshot.LearnedUntil)}</p>)}
     </RememberDetails>
     <RememberDetails stateKey="learning.identities"><summary>Device identity and destination context</summary>
       <p>MAC and DHCP associations are observed evidence. Router/proxy MACs or randomized addresses can be ambiguous. Link identities only after confirming they are the same device. Existing records are retained.</p>

@@ -147,6 +147,9 @@ func parseServiceAdvertisements(data []byte, ip, hostname string) []Advertisemen
 			continue
 		}
 		ad := Advertisement{Service: service}
+		if service == "_hap._tcp.local" {
+			ad.CategoryHint = record.txt["ci"]
+		}
 		for _, key := range []string{"ty", "md", "model"} {
 			if record.txt[key] != "" {
 				ad.Model = record.txt[key]

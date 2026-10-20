@@ -123,5 +123,6 @@ func ObservationsHandler(reader core.ObservationReader) http.HandlerFunc {
 
 // RegisterObservations registers the observation query endpoint on Server's router.
 func (s *Server) RegisterObservations(reader core.ObservationReader) {
+	s.Router.HandleFunc("/api/observations/summary", ActivitySummaryHandler(reader))
 	s.Router.HandleFunc("/api/observations", ObservationsHandler(reader))
 }
