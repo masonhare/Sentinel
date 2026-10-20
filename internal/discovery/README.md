@@ -23,10 +23,41 @@ printer. Model text is reported only when provided by a protocol or local system
 
 The API returns category, group, model, manufacturer, confidence label and evidence.
 The UI distinguishes device manufacturer from network-interface vendor and uses
-classification groups for Laptop/IoT filters. Unknown devices stay unknown; generic
+classification groups for category/type filters. Unknown devices stay unknown; generic
 Android names alone do not identify a specific phone model. Manual labels do not
 change device IDs or baseline/history keys. No external fingerprinting upload,
 OS-scanner executable or installation prompt is used.
+
+## Ranked classification and reusable fingerprints (W5-30)
+
+Classification evaluates independent evidence and ranks local OS identity,
+explicit device roles, model identifiers, device-type service advertisements,
+service-product responses and qualified hostname hints. Generic AirPlay/Cast
+capability has lower priority than a reported computer/phone model. Multiple
+advertisements are sorted and evaluated deterministically; conflicting strong
+roles remain visible in the evidence. Printing plus scanning service evidence
+produces a multifunction-printer category. Port numbers alone are not product
+identity proof. Scanning and printer-data-stream DNS-SD queries use the same
+endpoint binding and bounded network reads as existing printer queries.
+
+`fingerprints.json` is an embedded, versioned rule library for product-family
+names and model/service text. Add an ID, category, group and a narrowly anchored
+hostname, model or serviceText regex, plus positive/negative precedence tests.
+Rules contain no customer IPs, MACs, personal labels or private inventories.
+Known product patterns are intentionally explicit; there is no claim of universal
+recognition or a proprietary crowdsourced database. Unseen models can still be
+classified through standard device-role advertisements. Unsupported opaque
+models, generic hostnames and NIC vendors remain insufficient on their own.
+Models displayed by the API come from observed metadata, not the rule library.
+
+UPnP friendly names remain in advertisement evidence even when reverse DNS/mDNS
+already supplied a hostname. A later partial probe does not erase a previously
+reported UPnP role. Refresh discovery for additional metadata; stored traffic,
+baselines and device identifiers are not rewritten by classification changes.
+
+References: [DNS-SD](https://www.rfc-editor.org/rfc/rfc6763.html),
+[IANA service registry](https://www.iana.org/assignments/service-names-port-numbers/service-names-port-numbers.xhtml),
+[IPP Everywhere](https://ftp.pwg.org/pub/pwg/candidates/cs-ippeve11-20200515-5100.14.pdf).
 
 Sweeps repeat every ten minutes, with a three-minute budget and 32 native workers.
 Identification runs four workers with a 12-second per-device budget and five-minute

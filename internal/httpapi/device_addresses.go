@@ -15,6 +15,63 @@ func endpointMAC(raw string) string {
 	return mac.String()
 }
 
+// Modified EUI-64 reverses the U/L bit and inserts ff:fe into a 48-bit MAC
+// (RFC 4291 Appendix A). Require that exact MAC in captured evidence as well;
+// an address string alone is not sufficient proof of device ownership.
+func ipv6EndpointMAC(address string) string {
+	ip := net.ParseIP(strings.Split(address, "%")[0])
+	if ip == nil || ip.To4() != nil || ip.IsMulticast() || ip.IsUnspecified() || ip[11] != 0xff || ip[12] != 0xfe {
+		return ""
+	}
+	return endpointMAC(net.HardwareAddr{ip[8] ^ 2, ip[9], ip[10], ip[13], ip[14], ip[15]}.String())
+}
+
+func corroboratedEndpoints(devices []DeviceResponse, owners map[string][]int) map[int]string {
+	anchored := map[string]bool{}
+	chosen := map[int]string{}
+	for i, d := range devices {
+		mac := ipv6EndpointMAC(d.DeviceID)
+		if mac == "" {
+			continue
+		}
+		for _, observed := range d.MACAddresses {
+			if endpointMAC(observed) == mac {
+				chosen[i] = mac
+				anchored[mac] = true
+				break
+			}
+		}
+	}
+	for i, d := range devices {
+		ip := net.ParseIP(d.DeviceID)
+		if ip == nil || ip.To4() == nil {
+			continue
+		}
+		matches := map[string]bool{}
+		for _, observed := range d.MACAddresses {
+			mac := endpointMAC(observed)
+			if !anchored[mac] {
+				continue
+			}
+			v4Owners := map[string]bool{}
+			for _, index := range owners[mac] {
+				if p := net.ParseIP(devices[index].DeviceID); p != nil && p.To4() != nil {
+					v4Owners[p.String()] = true
+				}
+			}
+			if len(v4Owners) == 1 {
+				matches[mac] = true
+			}
+		}
+		if len(matches) == 1 {
+			for mac := range matches {
+				chosen[i] = mac
+			}
+		}
+	}
+	return chosen
+}
+
 // Grouping never rewrites stored identities. Local OS address assignments are
 // stronger evidence than historical frame MACs; matching names alone are not.
 func annotateDeviceAddresses(devices []DeviceResponse, localMaps ...map[string]discovery.LocalInterface) {
@@ -134,6 +191,7 @@ func annotateDeviceAddresses(devices []DeviceResponse, localMaps ...map[string]d
 		}
 	}
 	candidates := map[string][]int{}
+	endpoints := corroboratedEndpoints(devices, owners)
 	for i := range devices {
 		d := &devices[i]
 		reliable := map[string]bool{}
@@ -150,6 +208,11 @@ func annotateDeviceAddresses(devices []DeviceResponse, localMaps ...map[string]d
 		}
 		if d.IdentityGroup != "" {
 			continue
+		}
+		if mac := endpoints[i]; mac != "" {
+			reliable = map[string]bool{mac: true}
+			d.MAC = mac
+			d.IdentityWarnings = append(d.IdentityWarnings, "Address grouping is corroborated by an observed MAC matching a modified EUI-64 IPv6 interface identifier; other frame MAC associations remain recorded.")
 		}
 		if len(reliable) == 1 {
 			for mac := range reliable {

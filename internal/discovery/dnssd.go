@@ -8,7 +8,7 @@ import (
 	"time"
 )
 
-var serviceQuestions = []string{"_ipp._tcp.local", "_ipps._tcp.local", "_printer._tcp.local", "_googlecast._tcp.local", "_airplay._tcp.local", "_raop._tcp.local", "_hap._tcp.local", "_androidtvremote2._tcp.local", "_device-info._tcp.local"}
+var serviceQuestions = []string{"_ipp._tcp.local", "_ipps._tcp.local", "_printer._tcp.local", "_pdl-datastream._tcp.local", "_scanner._tcp.local", "_uscan._tcp.local", "_uscans._tcp.local", "_googlecast._tcp.local", "_airplay._tcp.local", "_raop._tcp.local", "_hap._tcp.local", "_androidtvremote2._tcp.local", "_device-info._tcp.local"}
 
 type serviceRecord struct {
 	name, target string

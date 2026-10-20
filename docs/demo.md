@@ -496,3 +496,23 @@ if ($item) {
 4. Devices without visible traffic wait for traffic; addresses missing from the
    current session need renewed learning. Internet peers remain destinations,
    never additional devices to train.
+
+## W5-29: Mixed-MAC IPv4/IPv6 grouping
+
+1. Restart `start.cmd`, refresh **Devices** and enable address grouping.
+2. An IPv4/IPv6 pair with corroborated endpoint-MAC evidence appears in one row;
+   expand **Related addresses** to inspect both addresses.
+3. Expand identity history for the grouping explanation. Shared/reused MACs and
+   unresolved ownership remain separate; the algorithm does not merge by name.
+4. The same groups appear in baseline learning and the network map. Existing
+   address histories remain intact; no reset is needed.
+
+## W5-30: Broader device classification
+
+1. Restart `start.cmd`; refresh **Devices**.
+2. Check category, confidence and evidence in device details. Product-like names
+   can suggest a TV or console; they do not establish an exact model.
+3. Click **Refresh device inventory** on Dashboard to collect further advertised
+   roles, models and service responses. Completed probes may add more evidence.
+4. Generic names and uninformative responses can still remain Unknown. No reset,
+   external scanner installation or upload of your network inventory is required.

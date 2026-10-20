@@ -523,6 +523,9 @@ func (s *Service) Enrich(ctx context.Context, e discovery.Evidence) error {
 			if id.Fingerprint.DeviceType == "" {
 				id.Fingerprint.DeviceType = previous.DeviceType
 			}
+			if id.Fingerprint.DeviceType == "" {
+				id.Fingerprint.DeviceType = previous.DeviceType
+			}
 			if id.Fingerprint.LocalMAC == "" {
 				id.Fingerprint.LocalMAC = previous.LocalMAC
 			}

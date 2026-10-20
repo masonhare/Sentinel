@@ -239,6 +239,9 @@ func probe(ctx context.Context, ip string) Evidence {
 			e.Reachable = true
 		}
 		e.Fingerprint.DeviceType = cleanEvidence(profile.DeviceType)
+		if profile.Name != "" || profile.Model != "" {
+			e.Fingerprint.Advertisements = append(e.Fingerprint.Advertisements, Advertisement{Service: "upnp", Name: cleanEvidence(profile.Name), Model: cleanEvidence(profile.Model), Manufacturer: cleanEvidence(profile.Manufacturer)})
+		}
 		if profile.Model != "" {
 			e.Fingerprint.Model = cleanEvidence(profile.Model)
 		}
@@ -250,7 +253,7 @@ func probe(ctx context.Context, ip string) Evidence {
 			e.Source = "upnp"
 		}
 	}
-	e.Fingerprint.Advertisements = advertisedServices(ctx, ip, e.Name)
+	e.Fingerprint.Advertisements = append(e.Fingerprint.Advertisements, advertisedServices(ctx, ip, e.Name)...)
 	if len(e.Fingerprint.Advertisements) > 0 {
 		e.Reachable = true
 	}

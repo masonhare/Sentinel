@@ -10,7 +10,7 @@ var epsonPrinterName = regexp.MustCompile(`(?i)^epson[0-9a-f]{6}(?:\.local)?$`)
 
 // Classify uses direct protocol evidence first. Network names and service hints
 // are qualified separately; a MAC manufacturer alone never determines a type.
-func Classify(name string, f Fingerprint, ports []int, vendor string) Classification {
+func classifySignal(name string, f Fingerprint, ports []int, vendor string) Classification {
 	c := Classification{Category: "Unknown device", Group: "Unknown", Confidence: "unknown", Evidence: []string{}, Model: f.Model, Manufacturer: f.Manufacturer}
 	set := func(category, group, confidence, reason string) Classification {
 		c.Category, c.Group, c.Confidence = category, categoryGroup(category, group), confidence
@@ -66,8 +66,10 @@ func Classify(name string, f Fingerprint, ports []int, vendor string) Classifica
 			c.Manufacturer = ad.Manufacturer
 		}
 		switch ad.Service {
-		case "ipp", "_ipp._tcp.local", "_ipps._tcp.local", "_printer._tcp.local":
+		case "ipp", "_ipp._tcp.local", "_ipps._tcp.local", "_printer._tcp.local", "_pdl-datastream._tcp.local":
 			return set("Printer", "Printers & scanners", "advertised", "Printing service advertised by the device")
+		case "_scanner._tcp.local", "_uscan._tcp.local", "_uscans._tcp.local":
+			return set("Scanner", "Printers & scanners", "advertised", "Scanning service advertised by the device")
 		case "_androidtvremote2._tcp.local":
 			return set("Android TV", "IoT", "advertised", "Android TV remote service advertised by the device")
 		case "_googlecast._tcp.local":
@@ -144,7 +146,7 @@ func categoryGroup(category, fallback string) string {
 		return "Printers & scanners"
 	case "Mesh Wi-Fi router", "Router", "Access point", "Network switch":
 		return "Network equipment"
-	case "Apple TV", "Android TV", "Casting/media device", "AirPlay media device", "Media renderer", "Game console":
+	case "Apple TV", "Android TV", "Casting/media device", "AirPlay media device", "Media renderer", "Game console", "Television", "TV streaming device", "Smart speaker":
 		return "Media & entertainment"
 	case "Storage server", "Media server", "Server":
 		return "Storage & servers"

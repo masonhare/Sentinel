@@ -18,7 +18,7 @@ export function inventoryRows<T extends ApiDevice>(devices: T[], groupAddresses:
       const ranks = ["unknown", "offline", "inactive", "unreachable", "online"];
       return ranks.indexOf(b.status)-ranks.indexOf(a.status);
     })[0];
-    const named = members.find(d => d.nameSource === "manual") || members.find(d => d.nameSource === "local-host") || primary;
+    const named = members.find(d => d.nameSource === "manual") || members.find(d => d.nameSource === "local-host") || (primary.name !== primary.deviceId ? primary : members.find(d => d.name && d.name !== d.deviceId)) || primary;
     return {...primary,
       status: presence.status,
       statusReason: presence.statusReason,
