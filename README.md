@@ -57,7 +57,7 @@ for baseline training, AI setup, and feature checks.
 - **Week 2**: Observation ingestion pipeline (`ingest.Service`), feature extraction (`baseline.ExtractFeatures`), baseline modeling and learning (`baseline.Build`), SQLite and in-memory observation and baseline stores (`store.SQLiteObservationStore`, `store.SQLiteBaselineStore`), multi-rule change detector (`detect.Detector`), controlled scenario evaluation with scoring metrics (`evaluate.Run`, `cmd/evaluate`), and end-to-end application wiring (`app.App`).
 - **Week 3**: HTTP REST API for observations, baselines, devices, and changes; review triage endpoints; frontend dashboard integration; and live network collection adapters.
 - **Week 4**: Local PCAP import, configurable collection sources, durable findings persistence in SQLite, baseline training from stored observations, replay deduplication, and release smoke checks.
-- **Week 5 (In Progress)**: Multi-day behavioral evaluation and scaling benchmark (`cmd/evaluate-benchmark`), analyst investigation notes and review annotations, operational alerting and webhook notification dispatcher (`internal/alert`), decoupled AI explanation, and continuous streaming collection.
+- **Week 5 (In Progress)**: Multi-day behavioral evaluation and scaling benchmark (`cmd/evaluate-benchmark`), analyst investigation notes and review annotations, operational alerting and webhook notification dispatcher (`internal/alert`), decoupled AI explanation, and continuous streaming collection (`collect.StreamingPacketCollector`, `collect.NetFlowListener`).
 
 ## Repository Layout
 
@@ -71,7 +71,7 @@ for baseline training, AI setup, and feature checks.
 | `internal/alert` | Operational alert dispatcher with risk thresholding, deduplication cooldown, and webhooks. |
 | `internal/app` | Application layer wiring ingestion, storage, baselines, detection, and alerting. |
 | `internal/baseline` | Feature extraction, baseline builder, and batch training. |
-| `internal/collect` | Collection interfaces, fixture replays, packet/flow parsers, and canonical evaluation scenarios. |
+| `internal/collect` | Collection interfaces, streaming packet collector, NetFlow v5 UDP listener, fixture replays, packet/flow parsers, and canonical evaluation scenarios. |
 | `internal/config` | Environment-backed runtime configuration. |
 | `internal/core` | Domain types and storage interfaces for observations, baselines, and changes. |
 | `internal/detect` | Behavioral change detector across device, volume, destination, and timing rules. |
@@ -165,16 +165,31 @@ cmd.exe /c "set SENTINEL_FIXTURE_SCENARIO=volume-spike&& go run ./cmd/sentinel"
 
 ### Configurable Collection Sources
 
-In addition to fixture replays, `cmd/sentinel` can run scheduled analysis against packet captures (classic PCAP) or router flow logs (JSON, CSV, NetFlow v5) without code changes:
+In addition to fixture replays, `cmd/sentinel` can run scheduled analysis against packet captures (classic PCAP), router flow logs (JSON, CSV, NetFlow v5), or continuous live streaming collectors without code changes:
 
 ```powershell
-# Run with a classic PCAP capture file
+# Run with a classic PCAP capture file (completed capture)
 $env:SENTINEL_COLLECTOR_SOURCE = "pcap"
 $env:SENTINEL_PCAP_PATH = "capture.pcap"
 $env:SENTINEL_ANALYSIS_INTERVAL = "5m"
 go run ./cmd/sentinel
 
-# Run with router flow logs (auto-detects JSON, CSV, or NetFlow v5)
+# Run with continuous PCAP file tailing (growing capture)
+$env:SENTINEL_COLLECTOR_SOURCE = "pcap"
+$env:SENTINEL_PCAP_PATH = "live.pcap"
+$env:SENTINEL_PCAP_STREAM = "true"
+$env:SENTINEL_STREAM_FLUSH_INTERVAL = "10s"
+$env:SENTINEL_ANALYSIS_INTERVAL = "1m"
+go run ./cmd/sentinel
+
+# Run with live NetFlow v5 UDP listener daemon (e.g. port 2055)
+$env:SENTINEL_COLLECTOR_SOURCE = "netflow"
+$env:SENTINEL_NETFLOW_LISTEN_ADDR = ":2055"
+$env:SENTINEL_STREAM_FLUSH_INTERVAL = "10s"
+$env:SENTINEL_ANALYSIS_INTERVAL = "5m"
+go run ./cmd/sentinel
+
+# Run with router flow logs (auto-detects JSON, CSV, or NetFlow v5 files)
 $env:SENTINEL_COLLECTOR_SOURCE = "flow"
 $env:SENTINEL_FLOW_PATH = "flows.json"
 $env:SENTINEL_FLOW_FORMAT = "json" # auto, json, csv, or netflow5
@@ -182,7 +197,331 @@ $env:SENTINEL_ANALYSIS_INTERVAL = "5m"
 go run ./cmd/sentinel
 ```
 
-When `SENTINEL_COLLECTOR_SOURCE` is not explicitly set, Sentinel infers the source automatically if only one input (`SENTINEL_FIXTURE_SCENARIO`, `SENTINEL_PCAP_PATH`, or `SENTINEL_FLOW_PATH`) is configured. Conflicting sources, invalid flow formats, or missing files fail startup immediately with actionable error messages. File descriptors are automatically closed after each collection cycle.
+When `SENTINEL_COLLECTOR_SOURCE` is not explicitly set, Sentinel infers the source automatically if only one input (`SENTINEL_FIXTURE_SCENARIO`, `SENTINEL_PCAP_PATH`, `SENTINEL_FLOW_PATH`, or `SENTINEL_NETFLOW_LISTEN_ADDR`) is configured. Conflicting sources, invalid flow formats, or missing files fail startup immediately with actionable error messages. File descriptors are automatically closed after each collection cycle.
+
+## Continuous Streaming Collection (W5-05)
+
+Task **W5-05** extends Sentinel from static, completed capture files to continuous, real-time ingestion pipelines. Small networks operate 24/7; administrators cannot continually start, stop, and manually convert capture batches. Sentinel provides continuous streaming collection for both packet-level data and router flow records without unbounded memory accumulation.
+
+See [Live Network Collection Adapters](docs/network-collection-adapter.md) for detailed protocol parsing specifications.
+
+### Streaming Architecture & In-Memory Buffer
+
+Continuous collection is governed by three architectural components:
+
+1. **`collect.StreamingBuffer`**: A thread-safe aggregation buffer that groups incoming wire packets or flow records by conversation key: `(DeviceID, Destination, Protocol)`.
+   - **Bounded Memory Safety**: Strictly limited to a capacity ceiling (`maxEntries`, default: 10,000 unique conversation pairs per interval). If the ceiling is reached during high traffic spikes, the buffer triggers an immediate flush before accepting new entries, preventing Out-Of-Memory (OOM) failures under heavy network load.
+   - **In-Place Aggregation**: Packets belonging to the same conversation increment byte counters and connection totals while updating `ObservedAt` to the latest event timestamp.
+   - **Deterministic Ordering**: Flushed observation slices are deterministically sorted by `(DeviceID, Destination, Protocol, ObservedAt)` ensuring reproducible storage and idempotent processing.
+2. **Periodic Interval Flushing**: Governed by `SENTINEL_STREAM_FLUSH_INTERVAL` (default `10s`), a background ticker drains the active buffer and writes accumulated observations atomically to `ingest.Service.IngestBatch(ctx, observations)`.
+3. **Graceful Cancellation & Zero-Data-Loss Draining**: On shutdown (`Ctrl+C` or context cancellation), network listeners and read loops unblock immediately, and an independent bounded timeout context (`3s`) drains and persists any active in-flight buffer before the process exits.
+
+---
+
+### Usage Scenario 1: Live PCAP Capture File Tailing (`SENTINEL_PCAP_STREAM=true`)
+
+In this scenario, an external capture utility (such as Wireshark's `dumpcap` or Linux `tcpdump`) continuously writes packets to a capture file on disk. Sentinel tails the file in real time—reading up to EOF, sleeping briefly (25ms) for new packet data, and aggregating observations into measurement intervals without file locking conflicts.
+
+#### Configuration Setup
+
+| Variable | Requirement | Default / Recommended | Purpose |
+| --- | --- | --- | --- |
+| `SENTINEL_PCAP_PATH` | **Required** | `C:\captures\live.pcap` | Absolute or relative path to the growing `.pcap` capture file. |
+| `SENTINEL_PCAP_STREAM` | **Required** | `true` | Enables streaming tail mode (polling on EOF) instead of exiting on EOF. |
+| `SENTINEL_COLLECTOR_SOURCE` | Optional | `pcap` | Source identifier. Automatically inferred from `SENTINEL_PCAP_PATH` if omitted. |
+| `SENTINEL_STREAM_FLUSH_INTERVAL` | Optional | `10s` | Buffer flush cadence for committing aggregated conversation metrics to storage. |
+| `SENTINEL_DATABASE_PATH` | Optional | `sentinel.db` | SQLite database file for durable observation and baseline storage. |
+| `SENTINEL_ANALYSIS_INTERVAL` | Optional | `1m` (or `5m`) | Cadence for recurring behavioral change detection across stored windows. |
+
+#### Step 1: Start continuous capture in Terminal 1
+
+**Windows (`dumpcap`)**:
+```powershell
+& "C:\Program Files\Wireshark\dumpcap.exe" -i 1 -F pcap -w C:\captures\live.pcap
+```
+
+**Linux (`tcpdump`)**:
+```bash
+sudo tcpdump -i eth0 -s 0 -w /var/log/sentinel/live.pcap
+```
+
+#### Step 2: Start Sentinel streaming tail in Terminal 2
+
+**PowerShell (`setup-tail.ps1`)**:
+```powershell
+$env:SENTINEL_DATABASE_PATH = "sentinel.db"
+$env:SENTINEL_COLLECTOR_SOURCE = "pcap"
+$env:SENTINEL_PCAP_PATH = "C:\captures\live.pcap"
+$env:SENTINEL_PCAP_STREAM = "true"
+$env:SENTINEL_STREAM_FLUSH_INTERVAL = "10s"
+$env:SENTINEL_ANALYSIS_INTERVAL = "1m"
+go run ./cmd/sentinel
+```
+
+**Bash / POSIX (`setup-tail.sh`)**:
+```bash
+export SENTINEL_DATABASE_PATH="sentinel.db"
+export SENTINEL_COLLECTOR_SOURCE="pcap"
+export SENTINEL_PCAP_PATH="/var/log/sentinel/live.pcap"
+export SENTINEL_PCAP_STREAM="true"
+export SENTINEL_STREAM_FLUSH_INTERVAL="10s"
+export SENTINEL_ANALYSIS_INTERVAL="1m"
+go run ./cmd/sentinel
+```
+
+Sentinel logs `streaming collector active` and starts ingesting packets as they arrive. Observations are aggregated and flushed to `sentinel.db` every 10 seconds, while behavioral change detection runs every 1 minute against saved baselines.
+
+---
+
+### Usage Scenario 2: Live NetFlow v5 UDP Listener (`SENTINEL_NETFLOW_LISTEN_ADDR`)
+
+Small-office routers, firewalls, and managed switches (e.g. pfSense, OPNsense, OpenWrt with `softflowd`, Ubiquiti UniFi / EdgeRouter, MikroTik RouterOS, or Cisco) can export standardized NetFlow v5 UDP datagrams directly to Sentinel.
+
+#### Configuration Setup
+
+| Variable | Requirement | Default / Recommended | Purpose |
+| --- | --- | --- | --- |
+| `SENTINEL_NETFLOW_LISTEN_ADDR` | **Required** | `:2055` or `0.0.0.0:2055` | UDP network address and port for the NetFlow v5 listener daemon. |
+| `SENTINEL_COLLECTOR_SOURCE` | Optional | `netflow` | Source identifier. Automatically inferred when `SENTINEL_NETFLOW_LISTEN_ADDR` is set. |
+| `SENTINEL_STREAM_FLUSH_INTERVAL` | Optional | `10s` | Flow aggregation window before flushing batched records to storage. |
+| `SENTINEL_DATABASE_PATH` | Optional | `sentinel.db` | SQLite database path for persistent observations and device discovery. |
+| `SENTINEL_ANALYSIS_INTERVAL` | Optional | `5m` | Periodic behavioral detection interval evaluating flow changes. |
+| `SENTINEL_PORT` | Optional | `8080` | REST API and Web Dashboard listening port. |
+
+> [!TIP]
+> Setting `SENTINEL_NETFLOW_LISTEN_ADDR` alone automatically infers `SENTINEL_COLLECTOR_SOURCE=netflow` if `SENTINEL_COLLECTOR_SOURCE` is omitted.
+
+#### Router / Gateway Exporter Settings
+
+Configure your router or flow exporter to point to the host running Sentinel:
+
+| Setting | Value | Notes |
+| --- | --- | --- |
+| **Protocol / Version** | `NetFlow v5` | 24-byte header, 48-byte records. (Do not select NetFlow v9 or IPFIX). |
+| **Target Host / IP** | Host IP running Sentinel | e.g. `192.168.1.10` or server hostname. |
+| **Target Port** | `2055` | Must match `SENTINEL_NETFLOW_LISTEN_ADDR`. |
+| **Transport** | `UDP` | Datagram export. Ensure local firewall permits UDP ingress on this port. |
+| **Active Flow Timeout** | `60s` | Recommended exporter timeout to export long-lived flows promptly. |
+
+#### Starting the NetFlow Collector
+
+**PowerShell (`setup-netflow.ps1`)**:
+```powershell
+$env:SENTINEL_DATABASE_PATH = "sentinel.db"
+$env:SENTINEL_COLLECTOR_SOURCE = "netflow"
+$env:SENTINEL_NETFLOW_LISTEN_ADDR = ":2055"
+$env:SENTINEL_STREAM_FLUSH_INTERVAL = "10s"
+$env:SENTINEL_ANALYSIS_INTERVAL = "5m"
+go run ./cmd/sentinel
+```
+
+**Bash / POSIX (`setup-netflow.sh`)**:
+```bash
+export SENTINEL_DATABASE_PATH="sentinel.db"
+export SENTINEL_COLLECTOR_SOURCE="netflow"
+export SENTINEL_NETFLOW_LISTEN_ADDR=":2055"
+export SENTINEL_STREAM_FLUSH_INTERVAL="10s"
+export SENTINEL_ANALYSIS_INTERVAL="5m"
+go run ./cmd/sentinel
+```
+
+#### How NetFlow Processing Works
+
+- **Datagram Validation**: Validates the 24-byte NetFlow v5 header and decodes up to 30 flow records (48 bytes each) per UDP packet.
+- **Device Attribution**: Resolves source and destination IP addresses using `collect.DeviceMapper`. Monitored local subnets (RFC 1918 `10.0.0.0/8`, `172.16.0.0/12`, `192.168.0.0/16`, and RFC 4193 `fd00::/8`) are classified as local monitored devices, while remote endpoints become external destinations.
+- **Port & Protocol Classification**: Translates transport protocols and destination ports into canonical application labels (`https`, `dns`, `http`, `ssh`, `ntp`, `rtsp`, etc.).
+- **Durable Persistence**: Flow records are aggregated into the streaming buffer and flushed in batches every 10 seconds into SQLite observation storage.
+
+---
+
+### Usage Scenario 3: Continuous Ingestion via Pipes and FIFOs
+
+To eliminate intermediate disk I/O, packet streams can be piped directly into Sentinel using Unix FIFOs or standard pipes:
+
+#### Configuration Setup
+
+| Variable | Requirement | Default / Recommended | Purpose |
+| --- | --- | --- | --- |
+| `SENTINEL_PCAP_PATH` | **Required** | `/tmp/sentinel.fifo` or `\\.\pipe\sentinel_pcap` | Filesystem path to the named pipe or FIFO. |
+| `SENTINEL_PCAP_STREAM` | **Required** | `true` | Configures packet collector for unseekable streaming reads across incoming pipe chunks. |
+| `SENTINEL_COLLECTOR_SOURCE` | Optional | `pcap` | Inferred automatically if `SENTINEL_PCAP_PATH` is specified alone. |
+| `SENTINEL_STREAM_FLUSH_INTERVAL` | Optional | `10s` | Buffer flush cadence to observation storage. |
+| `SENTINEL_DATABASE_PATH` | Optional | `sentinel.db` | Persistent SQLite database file. |
+| `SENTINEL_ANALYSIS_INTERVAL` | Optional | `1m` | Cadence for recurring behavioral change detection. |
+
+#### Linux FIFO Setup
+
+```bash
+# 1. Create a named FIFO
+mkfifo /tmp/sentinel.fifo
+
+# 2. Stream packets from dumpcap into the FIFO in the background
+dumpcap -i eth0 -F pcap -w /tmp/sentinel.fifo &
+
+# 3. Run Sentinel pointing to the FIFO with streaming enabled
+export SENTINEL_DATABASE_PATH="sentinel.db"
+export SENTINEL_COLLECTOR_SOURCE="pcap"
+export SENTINEL_PCAP_PATH="/tmp/sentinel.fifo"
+export SENTINEL_PCAP_STREAM="true"
+export SENTINEL_STREAM_FLUSH_INTERVAL="10s"
+export SENTINEL_ANALYSIS_INTERVAL="1m"
+go run ./cmd/sentinel
+```
+
+#### Windows Named Pipe Setup
+
+When using an external agent or capture daemon streaming to a Windows Named Pipe:
+
+```powershell
+$env:SENTINEL_DATABASE_PATH = "sentinel.db"
+$env:SENTINEL_COLLECTOR_SOURCE = "pcap"
+$env:SENTINEL_PCAP_PATH = "\\.\pipe\sentinel_pcap"
+$env:SENTINEL_PCAP_STREAM = "true"
+$env:SENTINEL_STREAM_FLUSH_INTERVAL = "10s"
+$env:SENTINEL_ANALYSIS_INTERVAL = "1m"
+go run ./cmd/sentinel
+```
+
+---
+
+### Usage Scenario 4: End-to-End Autonomous Monitoring Pipeline
+
+Continuous streaming integrates seamlessly with durable SQLite storage, scheduled behavioral analysis, and external operational alerting (W5-03):
+
+#### Configuration Setup
+
+| Subsystem | Variable | Requirement | Recommended Value | Purpose |
+| --- | --- | --- | --- | --- |
+| **Storage** | `SENTINEL_DATABASE_PATH` | **Required** | `sentinel.db` | Durable SQLite storage for observations, baselines, and findings. |
+| **Ingestion** | `SENTINEL_COLLECTOR_SOURCE` | Optional | `netflow` (or `pcap`) | Active collector source selection. |
+| **Ingestion** | `SENTINEL_NETFLOW_LISTEN_ADDR` | Conditional | `:2055` | UDP listen address when using NetFlow v5 daemon. |
+| **Ingestion** | `SENTINEL_PCAP_PATH` | Conditional | `C:\captures\live.pcap` | Target capture file when using PCAP tailing. |
+| **Ingestion** | `SENTINEL_PCAP_STREAM` | Conditional | `true` | Required when using PCAP tailing. |
+| **Buffer** | `SENTINEL_STREAM_FLUSH_INTERVAL` | Optional | `10s` | Buffer aggregation cadence before persisting batches to SQLite. |
+| **Detection** | `SENTINEL_ANALYSIS_INTERVAL` | **Required** | `5m` | Periodic analysis loop interval comparing observations against baselines. |
+| **Alerting** | `SENTINEL_ALERT_WEBHOOK_URL` | **Required** | `https://...` | Slack, Discord, or generic webhook endpoint for immediate alerts. |
+| **Alerting** | `SENTINEL_ALERT_MIN_RISK` | Optional | `high` | Minimum risk severity threshold (`low`, `medium`, `high`, `critical`). |
+| **Alerting** | `SENTINEL_ALERT_COOLDOWN` | Optional | `1h` | Suppression window for unchanged repeat findings to prevent alert spam. |
+| **Alerting** | `SENTINEL_ALERT_TIMEOUT` | Optional | `5s` | Outbound HTTP POST timeout for webhook dispatch. |
+| **HTTP API** | `SENTINEL_PORT` | Optional | `8080` | Local HTTP API port for Web Dashboard and REST clients. |
+
+#### Complete Startup Configuration
+
+**PowerShell (`run-sentinel-service.ps1`)**:
+```powershell
+# 1. Durable SQLite Database
+$env:SENTINEL_DATABASE_PATH = "sentinel.db"
+
+# 2. Continuous NetFlow Ingestion
+$env:SENTINEL_COLLECTOR_SOURCE = "netflow"
+$env:SENTINEL_NETFLOW_LISTEN_ADDR = ":2055"
+$env:SENTINEL_STREAM_FLUSH_INTERVAL = "10s"
+
+# 3. Background Behavioral Analysis Cadence
+$env:SENTINEL_ANALYSIS_INTERVAL = "5m"
+
+# 4. Outbound Operational Webhook Notifications (Slack/Discord)
+$env:SENTINEL_ALERT_WEBHOOK_URL = "https://discord.com/api/webhooks/1234567890/abcdefghijklmnopqrstuvwxyz"
+$env:SENTINEL_ALERT_MIN_RISK = "high"
+$env:SENTINEL_ALERT_COOLDOWN = "1h"
+$env:SENTINEL_ALERT_TIMEOUT = "5s"
+
+# 5. Web Service
+$env:SENTINEL_PORT = "8080"
+$env:SENTINEL_CORS_ORIGINS = "http://localhost:5173,http://127.0.0.1:5173"
+
+# 6. Start Autonomous Sentinel Daemon
+go run ./cmd/sentinel
+```
+
+**Production `.env` File (`sentinel.env`)**:
+```dotenv
+SENTINEL_DATABASE_PATH=sentinel.db
+SENTINEL_COLLECTOR_SOURCE=netflow
+SENTINEL_NETFLOW_LISTEN_ADDR=:2055
+SENTINEL_STREAM_FLUSH_INTERVAL=10s
+SENTINEL_ANALYSIS_INTERVAL=5m
+SENTINEL_ALERT_WEBHOOK_URL=https://discord.com/api/webhooks/1234567890/abcdefghijklmnopqrstuvwxyz
+SENTINEL_ALERT_MIN_RISK=high
+SENTINEL_ALERT_COOLDOWN=1h
+SENTINEL_ALERT_TIMEOUT=5s
+SENTINEL_PORT=8080
+SENTINEL_CORS_ORIGINS=http://localhost:5173,http://127.0.0.1:5173
+```
+
+**What happens during autonomous operation**:
+1. NetFlow packets arrive continuously over UDP port 2055.
+2. In-memory `StreamingBuffer` aggregates events and flushes them to `sentinel.db` every 10 seconds.
+3. Every 5 minutes, Sentinel's analysis engine compares the latest observation window against stored baselines.
+4. If a high or critical risk deviation occurs (e.g. unexpected destination, volume spike, new unknown device), an alert is dispatched immediately to the webhook.
+5. The React web dashboard and REST API (`http://localhost:8080`) remain live and queryable throughout the process.
+
+---
+
+### Usage Scenario 5: Programmatic Streaming Collector API (Go)
+
+Developers embedding Sentinel collectors into custom services or CLI utilities can instantiate streaming collectors directly using functional options:
+
+#### Functional Options Reference
+
+| Functional Option | Target Collector | Default | Description |
+| --- | --- | --- | --- |
+| `collect.WithStreamingPacketFile(path)` | PCAP | `""` | File path of the classic PCAP capture to tail. |
+| `collect.WithStreamingReader(r)` | PCAP | `nil` | Custom `io.Reader` source (named pipe, socket, stdin). |
+| `collect.WithStreamingTail(bool)` | PCAP | `false` | Enables polling tail loop on EOF (set to `true` for live growing files). |
+| `collect.WithStreamingInterval(dur)` | PCAP | `10s` | Buffer flush interval to ingest pipeline. |
+| `collect.WithStreamingMaxEntries(n)` | PCAP | `10000` | Maximum unique conversation entries before triggering early buffer flush. |
+| `collect.WithStreamingFlush(fn)` | PCAP | No-op | Callback invoked on each flush: `func(ctx, []core.Observation) error`. |
+| `collect.WithStreamingDeviceMapper(m)` | PCAP | RFC subnets | Custom IP/MAC-to-device mapping and local subnet classifier. |
+| `collect.WithNetFlowInterval(dur)` | NetFlow | `10s` | Flow aggregation interval before flushing batched observations. |
+| `collect.WithNetFlowMaxEntries(n)` | NetFlow | `10000` | Maximum unique flow conversation entries before triggering early flush. |
+| `collect.WithNetFlowFlush(fn)` | NetFlow | No-op | Callback invoked on each NetFlow flush. |
+| `collect.WithNetFlowDeviceMapper(m)` | NetFlow | RFC subnets | Custom IP-to-device mapping and local subnet classifier. |
+
+#### Programmatic Go Example
+
+```go
+package main
+
+import (
+    "context"
+    "log"
+    "os"
+    "os/signal"
+    "syscall"
+    "time"
+
+    "project-sentinel/internal/collect"
+    "project-sentinel/internal/core"
+)
+
+func main() {
+    ctx, cancel := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+    defer cancel()
+
+    // Create a continuous NetFlow v5 UDP listener with custom buffer tuning
+    listener, err := collect.NewNetFlowListener(":2055",
+        collect.WithNetFlowInterval(10*time.Second),
+        collect.WithNetFlowMaxEntries(10000),
+        collect.WithNetFlowFlush(func(fCtx context.Context, obs []core.Observation) error {
+            log.Printf("Flushed %d aggregated observation(s) to storage", len(obs))
+            return nil
+        }),
+    )
+    if err != nil {
+        log.Fatalf("Failed to initialize NetFlow listener: %v", err)
+    }
+    defer listener.Close()
+
+    // Start background ingestion
+    if err := listener.Start(ctx); err != nil {
+        log.Fatalf("Listener failed: %v", err)
+    }
+
+    <-ctx.Done()
+    log.Println("Shutting down listener cleanly...")
+}
+```
 
 ## Operational Alerting and Webhook Dispatcher (W5-03)
 
@@ -359,11 +698,14 @@ protection settings; this task does not change those settings or deploy the app.
 | `SENTINEL_ANALYSIS_INTERVAL` | `0` (disabled) | Optional recurring analysis cadence. When set, Sentinel runs collection, storage, and detection on this interval while serving HTTP. |
 | `SENTINEL_CORS_ORIGINS` | `http://localhost:5173,http://127.0.0.1:5173` | Comma-separated browser origins allowed by CORS. |
 | `SENTINEL_DATABASE_PATH` | `""` (in-memory) | Optional SQLite database path. |
-| `SENTINEL_COLLECTOR_SOURCE` | `none` (or inferred) | Collection source to run: `none`, `fixture`, `pcap`, or `flow`. Automatically inferred if only one input is specified without conflicts. |
+| `SENTINEL_COLLECTOR_SOURCE` | `none` (or inferred) | Collection source to run: `none`, `fixture`, `pcap`, `flow`, or `netflow`. Automatically inferred if only one input is specified without conflicts. |
 | `SENTINEL_FIXTURE_SCENARIO` | `""` | Optional fixture scenario to replay on startup (`normal`, `new-device`, `volume-spike`, `new-destination`, `unusual-timing`). |
-| `SENTINEL_PCAP_PATH` | `""` | Classic PCAP capture file path when `SENTINEL_COLLECTOR_SOURCE=pcap`. |
+| `SENTINEL_PCAP_PATH` | `""` | Classic PCAP capture file path, named pipe, or FIFO when `SENTINEL_COLLECTOR_SOURCE=pcap`. |
+| `SENTINEL_PCAP_STREAM` | `false` | Enable continuous streaming / live tailing mode for PCAP capture. |
 | `SENTINEL_FLOW_PATH` | `""` | Router flow log file path when `SENTINEL_COLLECTOR_SOURCE=flow`. |
 | `SENTINEL_FLOW_FORMAT` | `auto` | Flow log parsing format when using flow collector: `auto`, `json`, `csv`, or `netflow5`. |
+| `SENTINEL_NETFLOW_LISTEN_ADDR` | `""` | UDP listen address for live NetFlow v5 datagrams (e.g. `:2055`). Automatically infers `netflow` collector source. |
+| `SENTINEL_STREAM_FLUSH_INTERVAL` | `10s` | Buffer flush cadence for continuous streaming packet collection and live NetFlow UDP listener (alias `SENTINEL_STREAM_INTERVAL`). |
 | `SENTINEL_ALERT_WEBHOOK_URL` | `""` | Optional HTTP/HTTPS URL for outbound operational alert webhook dispatch (Slack, Discord, or generic JSON endpoints). |
 | `SENTINEL_ALERT_MIN_RISK` | `high` | Minimum risk severity threshold for dispatching operational alerts (`low`, `medium`, `high`, `critical`). |
 | `SENTINEL_ALERT_TIMEOUT` | `5s` | Context timeout duration for outbound alert webhook POST requests. |

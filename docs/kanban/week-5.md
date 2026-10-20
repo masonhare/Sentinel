@@ -64,7 +64,6 @@ notes UI) build upon core backend primitives (such as change store schema update
 | ID | Priority | Task | Outcome |
 | --- | --- | --- | --- |
 | W5-07 | Medium | Enhance frontend triage UX with notes, baseline comparison, and explanations | The dashboard review experience provides an inline notes editor, baseline-vs-observed metric comparisons, reuse of the W5-04 explanation card in review workflows, and visual notification status indicators. |
-| W5-08 | Low | Draft Week 6 Implementation Plan | `docs/kanban/week-6.md` defines the next milestone: production packaging (containerization/systemd), access control/authentication boundaries, high-throughput capture benchmarking, and final release readiness. |
 
 
 ## Ready
