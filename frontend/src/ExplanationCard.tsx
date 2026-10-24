@@ -57,7 +57,7 @@ export default function ExplanationCard({ findings }: { findings: ApiChange[] })
   );
 }
 
-function FindingExplanation({ finding }: { finding: ApiChange }) {
+export function FindingExplanation({ finding }: { finding: ApiChange }) {
   const [result, setResult] = useViewState<ApiExplanation | null>(`explanation.result.${finding.id}.${finding.updatedAt}`, null);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
