@@ -392,3 +392,17 @@ func TestPacketCollectorRejectsEmptyAndCorrupt(t *testing.T) {
 		t.Errorf("expected error with nil reader provider")
 	}
 }
+
+func TestPacketCollector_ExcludesExternalIPDevices(t *testing.T) {
+	extIP1 := net.ParseIP("8.8.8.8")
+	extIP2 := net.ParseIP("1.1.1.1")
+	pkt := makeEthernetIPv4UDP(extIP1, extIP2, 53200, 53, 40)
+	t1 := time.Date(2026, 9, 21, 10, 0, 0, 0, time.UTC)
+	pcapBytes := buildSyntheticPCAP(binary.LittleEndian, false, linkTypeEthernet, [][]byte{pkt}, []time.Time{t1})
+
+	collector := NewPacketCollectorFromReader(bytes.NewReader(pcapBytes))
+	obs, err := collector.Collect(context.Background())
+	if err != ErrNoObservations {
+		t.Fatalf("expected ErrNoObservations when neither endpoint is local, got err=%v, obs=%v", err, obs)
+	}
+}

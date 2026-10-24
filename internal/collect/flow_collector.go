@@ -490,7 +490,8 @@ func attributeIPEndpoints(m *DeviceMapper, srcIP, dstIP string) (deviceID, desti
 	if srcIsLocal && dstIsLocal {
 		return m.ResolveDevice(srcIP, ""), m.ResolveDevice(dstIP, "")
 	}
-	return m.ResolveDevice(srcIP, ""), dstIP
+	// Neither endpoint is local; external/public IPs must not be classified as devices.
+	return "", ""
 }
 
 func (c *FlowLogCollector) attributeEndpoints(srcIP, dstIP string) (deviceID, destination string) {

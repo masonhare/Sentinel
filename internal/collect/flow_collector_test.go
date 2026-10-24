@@ -219,3 +219,11 @@ func TestFlowRejectsMissingOrInvalidCaptureTime(t *testing.T) {
 		}
 	}
 }
+
+func TestFlowLogCollector_ExcludesExternalIPDevices(t *testing.T) {
+	mapper := NewDeviceMapper()
+	dev, dst := attributeIPEndpoints(mapper, "8.8.8.8", "1.1.1.1")
+	if dev != "" || dst != "" {
+		t.Fatalf("expected empty attribution for external IPs, got dev=%q, dst=%q", dev, dst)
+	}
+}

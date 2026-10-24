@@ -7,6 +7,9 @@ import (
 	"fmt"
 	"net"
 	"net/http"
+	"os"
+	"path/filepath"
+	"strings"
 	"time"
 )
 
@@ -18,6 +21,7 @@ type Server struct {
 	Router       *http.ServeMux
 	http         *http.Server
 	timeout      time.Duration
+	staticDir    string
 }
 
 func New(port int, timeout time.Duration, origins []string) (*Server, error) {
@@ -28,28 +32,51 @@ func New(port int, timeout time.Duration, origins []string) (*Server, error) {
 		return nil, errors.New("HTTP timeout must be positive")
 	}
 	router := http.NewServeMux()
-	router.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Set("Content-Type", "application/json")
-		w.WriteHeader(http.StatusNotFound)
-		fmt.Fprintln(w, `{"error":"not found"}`)
-	})
-	handler := cors(http.TimeoutHandler(router, timeout, `{"error":"request timed out"}`), origins)
 	resetOrigins := make(map[string]bool)
 	for _, origin := range origins {
 		if _, ok := localResetOrigin(origin); ok {
 			resetOrigins[origin] = true
 		}
 	}
-	return &Server{
+	s := &Server{
 		Router: router, timeout: timeout, resetOrigins: resetOrigins,
-		http: &http.Server{
-			Addr: fmt.Sprintf(":%d", port), Handler: handler,
-			ReadHeaderTimeout: timeout, ReadTimeout: timeout,
-			// Leave time for TimeoutHandler to write its timeout response.
-			WriteTimeout: timeout + time.Second, IdleTimeout: 60 * time.Second,
-			MaxHeaderBytes: 1 << 20,
-		},
-	}, nil
+	}
+	router.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
+		if s.staticDir != "" && !strings.HasPrefix(r.URL.Path, "/api/") && r.URL.Path != "/api" {
+			cleanPath := filepath.Clean(strings.TrimPrefix(r.URL.Path, "/"))
+			filePath := filepath.Join(s.staticDir, cleanPath)
+			rel, err := filepath.Rel(s.staticDir, filePath)
+			if err == nil && !strings.HasPrefix(rel, "..") {
+				if fi, err := os.Stat(filePath); err == nil && !fi.IsDir() {
+					http.ServeFile(w, r, filePath)
+					return
+				}
+				indexPath := filepath.Join(s.staticDir, "index.html")
+				if _, err := os.Stat(indexPath); err == nil {
+					http.ServeFile(w, r, indexPath)
+					return
+				}
+			}
+		}
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusNotFound)
+		fmt.Fprintln(w, `{"error":"not found"}`)
+	})
+	handler := cors(http.TimeoutHandler(router, timeout, `{"error":"request timed out"}`), origins)
+	s.http = &http.Server{
+		Addr: fmt.Sprintf(":%d", port), Handler: handler,
+		ReadHeaderTimeout: timeout, ReadTimeout: timeout,
+		// Leave time for TimeoutHandler to write its timeout response.
+		WriteTimeout: timeout + time.Second, IdleTimeout: 60 * time.Second,
+		MaxHeaderBytes: 1 << 20,
+	}
+	return s, nil
+}
+
+// RegisterStatic configures the HTTP server to serve pre-built static assets (e.g. Vite SPA)
+// from the provided directory. API routes are preserved.
+func (s *Server) RegisterStatic(dir string) {
+	s.staticDir = dir
 }
 
 func (s *Server) Handler() http.Handler { return s.http.Handler }

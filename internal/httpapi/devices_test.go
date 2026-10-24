@@ -444,3 +444,37 @@ func TestDevicesHandler_WithRealStores(t *testing.T) {
 		}
 	})
 }
+
+func TestDevicesHandler_ExcludesExternalIPs(t *testing.T) {
+	storeMem := store.NewObservationMemoryStore()
+	now := time.Date(2026, 9, 21, 10, 0, 0, 0, time.UTC)
+	obs := []core.Observation{
+		{DeviceID: "192.168.1.50", Destination: "1.1.1.1", Protocol: "dns", Bytes: 100, Connections: 1, ObservedAt: now},
+		{DeviceID: "8.8.8.8", Destination: "1.1.1.1", Protocol: "dns", Bytes: 100, Connections: 1, ObservedAt: now},
+		{DeviceID: "laptop-a", Destination: "1.1.1.1", Protocol: "dns", Bytes: 100, Connections: 1, ObservedAt: now},
+	}
+	if err := storeMem.SaveObservations(context.Background(), obs); err != nil {
+		t.Fatal(err)
+	}
+
+	handler := httpapi.DevicesHandler(storeMem, nil)
+	req := httptest.NewRequest(http.MethodGet, "/api/devices", nil)
+	rec := httptest.NewRecorder()
+	handler(rec, req)
+
+	if rec.Code != http.StatusOK {
+		t.Fatalf("expected 200, got %d", rec.Code)
+	}
+	var devices []httpapi.DeviceResponse
+	if err := json.Unmarshal(rec.Body.Bytes(), &devices); err != nil {
+		t.Fatal(err)
+	}
+	if len(devices) != 2 {
+		t.Fatalf("expected 2 devices (excluding 8.8.8.8), got %d: %+v", len(devices), devices)
+	}
+	for _, d := range devices {
+		if d.DeviceID == "8.8.8.8" {
+			t.Fatalf("public IP should not be listed as a device")
+		}
+	}
+}
