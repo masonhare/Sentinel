@@ -19,6 +19,7 @@ import {
 import ObservationExplorer from "./ObservationExplorer";
 import ExplanationCard, {FindingExplanation} from "./ExplanationCard";
 import NotesEditor from "./components/NotesEditor/NotesEditor";
+import BaselineComparison from "./components/BaselineComparison/BaselineComparison";
 import { previewBaseline, previewObservations } from "./data/designPreview";
 import type { DisplayDevice } from "./data/designPreview";
 import { AnimatedMetric, Badge, Chart, DeviceStatusWheel, Empty, Icon, Panel, ReviewDialog } from "./ui";
@@ -717,6 +718,7 @@ export function Alerts({findingStorage,devices,changes,search,review,onDevice,pr
     <div className="review-evidence table-wrap"><table><thead><tr><th>Time</th><th>Destination</th><th>Protocol</th><th>Bytes</th><th>Connections</th></tr></thead><tbody>{selected.evidence.slice(0,25).map((o,i)=><tr key={i}><td>{date(o.observedAt)}</td><td>{o.destination}</td><td>{o.protocol}</td><td>{bytes(o.bytes)}</td><td>{o.connections}</td></tr>)}</tbody></table></div>
     {!selected.evidence.length&&<Empty>No attached observations.</Empty>}
     {selected.evidence.length>25&&<p>Showing the first 25 attached observations. <button onClick={()=>{const url=URL.createObjectURL(new Blob([JSON.stringify(selected.evidence,null,2)],{type:"application/json"}));const a=document.createElement("a");a.href=url;a.download="sentinel-finding-evidence.json";a.click();setTimeout(()=>URL.revokeObjectURL(url),1000)}}>Export all evidence</button></p>}
+     <BaselineComparison change={selected} />
      <h3>Explanation</h3>
      <FindingExplanation key={`${selected.id}:${selected.updatedAt}`} finding={selected} />
      <NotesEditor key={selected.id} change={selected} onSaved={setSelected} disabled={preview} />

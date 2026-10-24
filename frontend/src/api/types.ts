@@ -27,6 +27,7 @@ export type ApiChange = {
   notes?: string;
   reviewedBy?: string;
   notesUpdatedAt?: string | null;
+  detectedBaseline?: ApiBaseline;
 };
 
 export type ApiDevice = {
