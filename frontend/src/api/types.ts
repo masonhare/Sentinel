@@ -24,6 +24,9 @@ export type ApiChange = {
   status: "detected" | "reviewing" | "explained" | "dismissed";
   createdAt: string;
   updatedAt: string;
+  notes?: string;
+  reviewedBy?: string;
+  notesUpdatedAt?: string | null;
 };
 
 export type ApiDevice = {

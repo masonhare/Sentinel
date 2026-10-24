@@ -18,6 +18,7 @@ import {
 } from "./api/client";
 import ObservationExplorer from "./ObservationExplorer";
 import ExplanationCard, {FindingExplanation} from "./ExplanationCard";
+import NotesEditor from "./components/NotesEditor/NotesEditor";
 import { previewBaseline, previewObservations } from "./data/designPreview";
 import type { DisplayDevice } from "./data/designPreview";
 import { AnimatedMetric, Badge, Chart, DeviceStatusWheel, Empty, Icon, Panel, ReviewDialog } from "./ui";
@@ -718,6 +719,7 @@ export function Alerts({findingStorage,devices,changes,search,review,onDevice,pr
     {selected.evidence.length>25&&<p>Showing the first 25 attached observations. <button onClick={()=>{const url=URL.createObjectURL(new Blob([JSON.stringify(selected.evidence,null,2)],{type:"application/json"}));const a=document.createElement("a");a.href=url;a.download="sentinel-finding-evidence.json";a.click();setTimeout(()=>URL.revokeObjectURL(url),1000)}}>Export all evidence</button></p>}
      <h3>Explanation</h3>
      <FindingExplanation key={`${selected.id}:${selected.updatedAt}`} finding={selected} />
+     <NotesEditor key={selected.id} change={selected} onSaved={setSelected} disabled={preview} />
     <RememberDetails stateKey={`finding.id.${selected.id}`}><summary>Finding identifier</summary><p className="identity-history-note">{selected.id}</p></RememberDetails>
     <p className="footnote">{preview?"Design preview only.":findingStorage==="sqlite"?"Reviews are saved in SQLite and survive restarts with the same database.":"Reviews use the configured backend store."}</p>
     <div className="row">{(["reviewing","explained","dismissed"] as const).map(v=><button key={v} disabled={saving} onClick={()=>void save(v)}>{v==="reviewing"?"Mark reviewing":v==="explained"?"Mark explained":"Dismiss finding"}</button>)}</div>
