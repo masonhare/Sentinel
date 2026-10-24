@@ -3,6 +3,7 @@ package httpapi
 import (
 	"context"
 	"errors"
+	"net"
 	"net/http"
 	"sort"
 	"time"
@@ -116,6 +117,9 @@ func devicesHandler(deviceReader core.DeviceReader, changeReader ChangeReader, s
 
 		result := make([]DeviceResponse, 0, len(devices))
 		for _, d := range devices {
+			if ip := net.ParseIP(d.DeviceID); ip != nil && !ip.IsPrivate() && !ip.IsLoopback() && !ip.IsLinkLocalUnicast() {
+				continue
+			}
 			if scope != nil && !scope(d.DeviceID) {
 				continue
 			}

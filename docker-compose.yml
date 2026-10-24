@@ -1,0 +1,74 @@
+# Project Sentinel - Production Docker Compose Deployment
+#
+# Network Modes:
+# 1. Port Mapping Mode (default below):
+#    Exposes HTTP API/UI on port 8080 and NetFlow v5 collector on UDP port 2055.
+#    Ideal for deployments receiving NetFlow/IPFIX logs from edge routers or switches.
+#
+# 2. Host Networking Mode (`network_mode: host`):
+#    Uncomment `network_mode: host` and comment `ports:` when deploying on a Linux host
+#    where Sentinel directly captures packets from physical network interfaces or
+#    performs local ARP/ICMP/DNS device sweeps across the physical LAN.
+
+services:
+  sentinel:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    image: project-sentinel:latest
+    container_name: sentinel
+    restart: unless-stopped
+
+    # Option A: Standard bridge networking with mapped ports (recommended for NetFlow / edge ingress)
+    ports:
+      - "8080:8080"        # Sentinel Web Dashboard and REST API
+      - "2055:2055/udp"    # NetFlow v5 datagram receiver
+
+    # Option B: Host networking (uncomment for direct host interface packet capture on Linux)
+    # network_mode: host
+
+    # Linux capabilities required for packet capture and promiscuous socket binding
+    # without requiring full root superuser privileges inside the container.
+    cap_add:
+      - NET_RAW
+      - NET_ADMIN
+
+    environment:
+      - SENTINEL_ENV=production
+      - SENTINEL_PORT=8080
+      - SENTINEL_DATABASE_PATH=/data/sentinel.db
+      - SENTINEL_STATIC_DIR=/app/web
+      - SENTINEL_COLLECTOR_SOURCE=netflow
+      - SENTINEL_NETFLOW_LISTEN_ADDR=:2055
+      - SENTINEL_STREAM_FLUSH_INTERVAL=10s
+      - SENTINEL_ANALYSIS_INTERVAL=60s
+      # Optional: configure alert notifications via webhook
+      # - SENTINEL_ALERT_WEBHOOK_URL=https://hooks.slack.com/services/YOUR/WEBHOOK/URL
+      # - SENTINEL_ALERT_MIN_RISK=high
+      # Optional: configure LLM behavioral explainer
+      # - SENTINEL_LLM_ENDPOINT=https://generativelanguage.googleapis.com/v1beta/openai
+      # - SENTINEL_LLM_MODEL=gemini-2.5-flash
+      # - SENTINEL_LLM_API_KEY=your-api-key
+
+    volumes:
+      # Persistent storage volume for SQLite observations, baselines, and findings
+      - sentinel-data:/data
+      # Optional: host PCAP streaming mount (uncomment when reading PCAPs from host)
+      # - /var/log/captures:/captures:ro
+
+    healthcheck:
+      test: ["CMD", "wget", "--no-verbose", "--tries=1", "--spider", "http://localhost:8080/api/health"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
+
+    logging:
+      driver: "json-file"
+      options:
+        max-size: "20m"
+        max-file: "5"
+
+volumes:
+  sentinel-data:
+    name: sentinel_data

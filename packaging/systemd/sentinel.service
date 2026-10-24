@@ -1,0 +1,52 @@
+[Unit]
+Description=Project Sentinel Network Security Monitor
+Documentation=https://github.com/Andromeda-Skyline/Project-Sentinel
+After=network.target network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=sentinel
+Group=sentinel
+
+# Load environment configuration
+EnvironmentFile=-/etc/sentinel/sentinel.env
+
+# Main execution command
+ExecStart=/usr/local/bin/sentinel
+
+# Process lifecycle management
+Restart=on-failure
+RestartSec=5s
+TimeoutStopSec=15s
+LimitNOFILE=65536
+
+# Security sandboxing and privilege reduction
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+ProtectControlGroups=true
+ProtectKernelModules=true
+ProtectKernelTunables=true
+ProtectClock=true
+ProtectHostname=true
+LockPersonality=true
+MemoryDenyWriteExecute=true
+RestrictRealtime=true
+RestrictSUIDSGID=true
+NoNewPrivileges=true
+
+# Retain only packet capture and interface administration capabilities
+CapabilityBoundingSet=CAP_NET_RAW CAP_NET_ADMIN
+AmbientCapabilities=CAP_NET_RAW CAP_NET_ADMIN
+
+# Dedicated state, log, and configuration directories
+StateDirectory=sentinel
+LogsDirectory=sentinel
+ConfigurationDirectory=sentinel
+
+# Filesystem write boundaries
+ReadWritePaths=/var/lib/sentinel
+
+[Install]
+WantedBy=multi-user.target

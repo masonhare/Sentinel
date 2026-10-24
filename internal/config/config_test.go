@@ -45,6 +45,7 @@ func TestLoadFromEnv_Defaults(t *testing.T) {
 	os.Unsetenv("SENTINEL_NETFLOW_LISTEN_ADDR")
 	os.Unsetenv("SENTINEL_STREAM_FLUSH_INTERVAL")
 	os.Unsetenv("SENTINEL_STREAM_INTERVAL")
+	os.Unsetenv("SENTINEL_STATIC_DIR")
 	os.Unsetenv("SENTINEL_ALERT_WEBHOOK_URL")
 	os.Unsetenv("SENTINEL_ALERT_MIN_RISK")
 	os.Unsetenv("SENTINEL_ALERT_TIMEOUT")
@@ -93,6 +94,9 @@ func TestLoadFromEnv_Defaults(t *testing.T) {
 	if cfg.StreamFlushInterval != 10*time.Second {
 		t.Errorf("got StreamFlushInterval %v, want 10s", cfg.StreamFlushInterval)
 	}
+	if cfg.StaticDir != "" {
+		t.Errorf("got StaticDir %q, want empty", cfg.StaticDir)
+	}
 	if cfg.AlertWebhookURL != "" {
 		t.Errorf("got AlertWebhookURL %q, want empty", cfg.AlertWebhookURL)
 	}
@@ -122,6 +126,7 @@ func TestLoadFromEnv_Custom(t *testing.T) {
 	t.Setenv("SENTINEL_FLOW_FORMAT", "")
 	t.Setenv("SENTINEL_NETFLOW_LISTEN_ADDR", ":2055")
 	t.Setenv("SENTINEL_STREAM_FLUSH_INTERVAL", "5s")
+	t.Setenv("SENTINEL_STATIC_DIR", "/app/web")
 	t.Setenv("SENTINEL_ALERT_WEBHOOK_URL", "https://hooks.slack.com/services/test")
 	t.Setenv("SENTINEL_ALERT_MIN_RISK", "critical")
 	t.Setenv("SENTINEL_ALERT_TIMEOUT", "15s")
@@ -160,6 +165,9 @@ func TestLoadFromEnv_Custom(t *testing.T) {
 	}
 	if cfg.StreamFlushInterval != 5*time.Second {
 		t.Errorf("got StreamFlushInterval %v, want 5s", cfg.StreamFlushInterval)
+	}
+	if cfg.StaticDir != "/app/web" {
+		t.Errorf("got StaticDir %q, want /app/web", cfg.StaticDir)
 	}
 	if cfg.AlertWebhookURL != "https://hooks.slack.com/services/test" {
 		t.Errorf("got AlertWebhookURL %q, want https://hooks.slack.com/services/test", cfg.AlertWebhookURL)

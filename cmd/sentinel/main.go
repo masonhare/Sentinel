@@ -43,6 +43,9 @@ func runWithConfig(ctx context.Context, cancel context.CancelFunc, cfg config.Co
 	if err != nil {
 		return err
 	}
+	if cfg.StaticDir != "" {
+		server.RegisterStatic(cfg.StaticDir)
+	}
 	if cfg.PCAPStream && cfg.CaptureToken != "" {
 		server.SetLANScope(discovery.CaptureNetworks())
 	}

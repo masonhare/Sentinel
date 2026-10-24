@@ -48,6 +48,7 @@ type Config struct {
 	FlowFormat          string
 	NetFlowListenAddr   string
 	StreamFlushInterval time.Duration
+	StaticDir           string
 	LLMAPIKey           string
 	LLMEndpoint         string
 	LLMModel            string
@@ -147,6 +148,7 @@ func LoadFromEnv() Config {
 		FlowFormat:          flowFormat,
 		NetFlowListenAddr:   netflowListen,
 		StreamFlushInterval: streamInterval,
+		StaticDir:           envString("SENTINEL_STATIC_DIR", ""),
 		LLMAPIKey:           strings.TrimSpace(os.Getenv("SENTINEL_LLM_API_KEY")),
 		LLMEndpoint:         strings.TrimSpace(os.Getenv("SENTINEL_LLM_ENDPOINT")),
 		LLMModel:            strings.TrimSpace(os.Getenv("SENTINEL_LLM_MODEL")),

@@ -52,7 +52,6 @@ verification.
 
 | ID | Priority | Task | Outcome |
 | --- | --- | --- | --- |
-| W6-01 | Highest | Production Containerization & Systemd Service Packaging | Multi-stage Dockerfile (Go + Vite SPA) and Linux systemd service unit with documentation for network privilege modes (`NET_RAW`, `NET_ADMIN`) and persistent volume mounts. |
 | W6-02 | High | API Access Control & Token Authentication | Secure bearer token middleware protecting mutating endpoints (triage, baseline approval, discovery sweeps) with backward-compatible open-by-default local development mode. |
 | W6-03 | High | High-Throughput Streaming Capture Benchmark | Benchmark harness (`cmd/benchmark-stream`) measuring buffer ingestion throughput, memory stability, and drop rates under simulated 10K-100K packets/sec bursts. |
 | W6-04 | Medium | Observation Retention Policy & Rolling Database Pruner | Background worker and CLI command pruning raw observations older than `SENTINEL_RETENTION_DAYS` while preserving baselines, finding provenance, and review notes. |
@@ -70,7 +69,9 @@ None
 
 ## Done
 
-None
+| ID | Priority | Task | Outcome |
+| --- | --- | --- | --- |
+| W6-01 | Highest | Production Containerization & Systemd Service Packaging | Multi-stage Dockerfile (Go + Vite SPA) and Linux systemd service unit with documentation for network privilege modes (`NET_RAW`, `NET_ADMIN`) and persistent volume mounts. |
 
 ---
 
@@ -91,6 +92,14 @@ Files expected:
 - `packaging/systemd/sentinel.env`
 - `docs/deployment.md`
 - `docs/kanban/week-6.md`
+
+Implementation notes:
+- Implemented multi-stage `Dockerfile` (`node:22-alpine` frontend builder, `golang:1.24-alpine` backend builder, `alpine:3.21` rootless runtime) packaging the statically compiled Go backend (`CGO_ENABLED=0`) and pre-built Vite static assets into a minimal container image with non-root user `sentinel:sentinel` and `setcap` capture capabilities.
+- Implemented `docker-compose.yml` with port mapping (`8080:8080`, `2055:2055/udp`), documented alternative `network_mode: host`, persistent named volume `sentinel-data:/data`, Linux capabilities `CAP_NET_RAW` and `CAP_NET_ADMIN`, and health check automation (`/api/health`).
+- Created systemd unit definition `packaging/systemd/sentinel.service` featuring strict defense-in-depth isolation: `User=sentinel`, `ProtectSystem=strict`, `ProtectHome=true`, `PrivateTmp=true`, `ProtectControlGroups=true`, `ProtectKernelModules=true`, `ProtectKernelTunables=true`, `MemoryDenyWriteExecute=true`, `CapabilityBoundingSet=CAP_NET_RAW CAP_NET_ADMIN`, and `AmbientCapabilities=CAP_NET_RAW CAP_NET_ADMIN`.
+- Created configuration template `packaging/systemd/sentinel.env` with thorough documentation of all standard production environment settings.
+- Added `SENTINEL_STATIC_DIR` runtime support and SPA static asset fallback routing in `internal/httpapi` (`Server.RegisterStatic`) with unit test coverage, allowing the Go daemon to directly serve the single-page application alongside REST APIs.
+- Authored comprehensive operations manual in `docs/deployment.md` detailing containerized deployment, Linux systemd service configuration, network capability models, SQLite storage persistence, and full environment variable reference.
 
 ---
 
