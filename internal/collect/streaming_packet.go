@@ -82,6 +82,7 @@ type StreamingBuffer struct {
 	mu          sync.Mutex
 	aggregates  map[streamingKey]*streamingVal
 	maxEntries  int
+	dropped     uint64
 }
 
 // NewStreamingBuffer allocates a streaming aggregation buffer bounded by maxEntries.
@@ -113,6 +114,7 @@ func (b *StreamingBuffer) Add(obs core.Observation) bool {
 	entry, ok := b.aggregates[key]
 	if !ok {
 		if len(b.aggregates) >= b.maxEntries {
+			b.dropped++
 			return false
 		}
 		entry = &streamingVal{
@@ -127,6 +129,25 @@ func (b *StreamingBuffer) Add(obs core.Observation) bool {
 		entry.observedAt = obs.ObservedAt
 	}
 	return true
+}
+
+// Dropped returns the cumulative number of observations rejected due to capacity limits.
+func (b *StreamingBuffer) Dropped() uint64 {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.dropped
+}
+
+// ResetDropped resets the dropped observation counter.
+func (b *StreamingBuffer) ResetDropped() {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	b.dropped = 0
+}
+
+// Cap returns the maximum capacity ceiling (maxEntries).
+func (b *StreamingBuffer) Cap() int {
+	return b.maxEntries
 }
 
 // Drain extracts all aggregated observations in the buffer, sorts them deterministically,
@@ -572,6 +593,16 @@ func (s *StreamingPacketCollector) Flush(ctx context.Context) error {
 		return s.flush(ctx, obs)
 	}
 	return nil
+}
+
+// Dropped returns the total number of dropped observations due to buffer capacity pressure.
+func (s *StreamingPacketCollector) Dropped() uint64 {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.buffer != nil {
+		return s.buffer.Dropped()
+	}
+	return 0
 }
 
 // Close gracefully stops the streaming collector, drains remaining buffers,

@@ -31,6 +31,7 @@ type NetFlowStatus struct {
 	ValidDatagrams    uint64    `json:"validDatagrams"`
 	Records           uint64    `json:"records"`
 	RejectedDatagrams uint64    `json:"rejectedDatagrams"`
+	DroppedRecords    uint64    `json:"droppedRecords"`
 	LastReceived      time.Time `json:"lastReceived"`
 	LastPersisted     time.Time `json:"lastPersisted"`
 	PersistenceError  bool      `json:"persistenceError"`
@@ -107,8 +108,22 @@ func (l *NetFlowListener) Status() NetFlowStatus {
 	s := l.status
 	s.Listening = l.running
 	s.Exporter = l.exporter
+	if l.buffer != nil {
+		s.DroppedRecords = l.buffer.Dropped()
+	}
 	return s
 }
+
+// Dropped returns the cumulative number of dropped observations due to buffer capacity pressure.
+func (l *NetFlowListener) Dropped() uint64 {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if l.buffer != nil {
+		return l.buffer.Dropped()
+	}
+	return 0
+}
+
 func (l *NetFlowListener) persisted(ctx context.Context, batch []core.Observation) error {
 	if len(batch) == 0 {
 		return nil
