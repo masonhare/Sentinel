@@ -11,8 +11,43 @@ import type {
   RuntimeConfig,
 } from "./types";
 
+export const AUTH_TOKEN_STORAGE_KEY = "sentinel_auth_token";
+
+export function getAuthToken(): string {
+  try {
+    return localStorage.getItem(AUTH_TOKEN_STORAGE_KEY) || "";
+  } catch {
+    return "";
+  }
+}
+
+export function setAuthToken(token: string): void {
+  try {
+    if (token.trim()) {
+      localStorage.setItem(AUTH_TOKEN_STORAGE_KEY, token.trim());
+    } else {
+      localStorage.removeItem(AUTH_TOKEN_STORAGE_KEY);
+    }
+  } catch {
+    // localStorage may be restricted in sandboxed environments
+  }
+}
+
+export function applyAuth(init?: RequestInit): RequestInit {
+  const token = getAuthToken();
+  if (!token) return init || {};
+  const headers = new Headers(init?.headers);
+  if (!headers.has("Authorization")) {
+    headers.set("Authorization", `Bearer ${token}`);
+  }
+  return {
+    ...init,
+    headers,
+  };
+}
+
 async function getJson<T>(path: string, init?: RequestInit): Promise<T> {
-  const response = await fetch(path, init);
+  const response = await fetch(path, applyAuth(init));
 
   if (!response.ok) {
     let message = `Request failed with status ${response.status}`;
@@ -22,7 +57,7 @@ async function getJson<T>(path: string, init?: RequestInit): Promise<T> {
         message = body.error;
       }
     } catch {
-      //response not json; keep the default message
+      // response not json; keep the default message
     }
     throw new Error(message);
   }
@@ -31,7 +66,7 @@ async function getJson<T>(path: string, init?: RequestInit): Promise<T> {
 }
 
 export async function getHealth(signal?: AbortSignal): Promise<HealthResponse> {
-  const response = await fetch("/api/health", { signal });
+  const response = await fetch("/api/health", applyAuth({ signal }));
   const body = await response.json().catch(() => {
     throw new Error(`Readiness request failed with status ${response.status}`);
   });
@@ -74,6 +109,7 @@ export function getChange(id: string, signal?: AbortSignal) {
 
 export const getBaseline = (id: string, signal?: AbortSignal) =>
   getJson<ApiBaseline>(`/api/baselines/${encodeURIComponent(id)}`, { signal });
+
 export function getObservations(
   id: string,
   start: string,
@@ -85,18 +121,21 @@ export function getObservations(
   if (protocol?.trim()) query.set("protocol", protocol.trim());
   return getJson<ApiObservation[]>(`/api/observations?${query}`, { signal });
 }
+
 export const updateChange = (id: string, status: ApiChange["status"]) =>
   getJson<ApiChange>(`/api/changes/${encodeURIComponent(id)}`, {
     method: "PATCH",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ status }),
   });
+
 export const updateNotes = (id: string, notes: string) =>
- getJson<ApiChange>(`/api/changes/${encodeURIComponent(id)}`, {
+  getJson<ApiChange>(`/api/changes/${encodeURIComponent(id)}`, {
     method: "PATCH",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ notes }),
-  }); 
+  });
+
 export const getOverview = (
   signal?: AbortSignal,
   start?: string,
@@ -106,6 +145,7 @@ export const getOverview = (
     `/api/overview${start && end ? `?${new URLSearchParams({ start, end })}` : ""}`,
     { signal },
   );
+
 export const getRuntime = (signal?: AbortSignal) =>
   getJson<RuntimeConfig>("/api/runtime", { signal });
 
@@ -113,5 +153,5 @@ export const getExplanation = (id: string, signal?: AbortSignal) =>
   getJson<ApiExplanation>(`/api/changes/${encodeURIComponent(id)}/explanation`, { signal });
 
 // List views never fetch raw finding evidence or repeat detection baselines.
-export const getChangeSummaries = (signal?: AbortSignal) => getJson<ApiChange[]>("/api/changes?view=summary", {signal});
-export const getActivitySummary = (id: string, start: string, end: string, signal?: AbortSignal) => getJson<ApiActivitySummary>(`/api/observations/summary?${new URLSearchParams({deviceId:id,start,end})}`, {signal});
+export const getChangeSummaries = (signal?: AbortSignal) => getJson<ApiChange[]>("/api/changes?view=summary", { signal });
+export const getActivitySummary = (id: string, start: string, end: string, signal?: AbortSignal) => getJson<ApiActivitySummary>(`/api/observations/summary?${new URLSearchParams({ deviceId: id, start, end })}`, { signal });

@@ -41,6 +41,7 @@ func (s *Server) RegisterRuntime(cfg config.Config) {
 			"baselineStorage": storage, "findingStorage": storage, "collector": collector,
 			"pcapStreaming":   collector == "pcap" && cfg.PCAPStream,
 			"fixtureScenario": cfg.FixtureScenario, "corsOrigins": append([]string{}, cfg.CORSOrigins...),
+			"authEnabled": cfg.AuthEnabled, "authRequireRead": cfg.AuthRequireRead,
 		})
 	})
 }

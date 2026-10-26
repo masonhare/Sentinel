@@ -5,6 +5,7 @@ import { Badge, Panel } from "./ui";
 import { bytes, date } from "./format";
 import type { ApiDevice } from "./api/types";
 import { learningDevices } from "./learningDevices";
+import { applyAuth } from "./api";
 
 type Snapshot = {
   DeviceID: string; Version: string; SampleWindows: number; ActiveWindows: number; Quality: string;
@@ -27,7 +28,10 @@ type LearningStatus = {
 };
 
 async function request<T>(path: string, body?: object, signal?: AbortSignal): Promise<T> {
-  const response = await fetch(path, body ? { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body), signal } : { signal });
+  const init: RequestInit = body
+    ? { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body), signal }
+    : { signal };
+  const response = await fetch(path, applyAuth(init));
   const data = await response.json();
   if (!response.ok) throw new Error(data.error || "Learning request failed");
   return data as T;
