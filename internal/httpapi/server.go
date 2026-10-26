@@ -10,6 +10,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"time"
 )
 
@@ -22,6 +23,8 @@ type Server struct {
 	http         *http.Server
 	timeout      time.Duration
 	staticDir    string
+	authMu       sync.RWMutex
+	auth         AuthConfig
 }
 
 func New(port int, timeout time.Duration, origins []string) (*Server, error) {
@@ -62,7 +65,7 @@ func New(port int, timeout time.Duration, origins []string) (*Server, error) {
 		w.WriteHeader(http.StatusNotFound)
 		fmt.Fprintln(w, `{"error":"not found"}`)
 	})
-	handler := cors(http.TimeoutHandler(router, timeout, `{"error":"request timed out"}`), origins)
+	handler := cors(s.authMiddleware(http.TimeoutHandler(router, timeout, `{"error":"request timed out"}`)), origins)
 	s.http = &http.Server{
 		Addr: fmt.Sprintf(":%d", port), Handler: handler,
 		ReadHeaderTimeout: timeout, ReadTimeout: timeout,
@@ -149,7 +152,7 @@ func cors(next http.Handler, origins []string) http.Handler {
 				return
 			}
 			w.Header().Set("Access-Control-Allow-Methods", "GET, PATCH, POST, OPTIONS")
-			w.Header().Set("Access-Control-Allow-Headers", "Content-Type")
+			w.Header().Set("Access-Control-Allow-Headers", "Content-Type, Authorization")
 			w.WriteHeader(http.StatusNoContent)
 			return
 		}

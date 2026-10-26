@@ -41,6 +41,16 @@ export default function ServiceSettings({
             <dd>{runtime?.requestTimeout || "—"}</dd>
             <dt>CORS origins</dt>
             <dd>{runtime?.corsOrigins.join(", ") || "None"}</dd>
+            <dt>API Authentication</dt>
+            <dd>
+              {runtime?.authEnabled ? (
+                <Badge tone="green">
+                  ENABLED {runtime.authRequireRead ? "(READ & WRITE)" : "(MUTATING ONLY)"}
+                </Badge>
+              ) : (
+                <Badge tone="gray">DISABLED</Badge>
+              )}
+            </dd>
             <dt>Readiness</dt>
             <dd>{health?.message || "Unavailable"}</dd>
             <dt>Last readiness check</dt>

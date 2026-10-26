@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { Badge, Panel } from "./ui";
+import { applyAuth } from "./api";
 
 type Discovery = { available: boolean; engine: string; stage: string; error?: string; hosts: number; scope: string[] };
 export default function DiscoveryPanel() {
@@ -10,7 +11,7 @@ export default function DiscoveryPanel() {
     const load = async () => {
       if (busy) return; busy = true;
       try {
-        const response = await fetch("/api/discovery", { signal: controller.signal });
+        const response = await fetch("/api/discovery", applyAuth({ signal: controller.signal }));
         if (!response.ok) throw new Error(response.status === 404 ? "Restart Sentinel to load the device discovery service." : "Discovery status is unavailable.");
         const value = await response.json() as Discovery;
         if (!controller.signal.aborted) { setStatus(value); setError(""); }

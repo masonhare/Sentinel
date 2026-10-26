@@ -43,6 +43,11 @@ func runWithConfig(ctx context.Context, cancel context.CancelFunc, cfg config.Co
 	if err != nil {
 		return err
 	}
+	server.SetAuth(httpapi.AuthConfig{
+		Enabled:     cfg.AuthEnabled,
+		Token:       cfg.AuthToken,
+		RequireRead: cfg.AuthRequireRead,
+	})
 	if cfg.StaticDir != "" {
 		server.RegisterStatic(cfg.StaticDir)
 	}

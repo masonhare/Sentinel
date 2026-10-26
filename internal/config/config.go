@@ -57,6 +57,9 @@ type Config struct {
 	AlertMinRisk        string
 	AlertTimeout        time.Duration
 	AlertCooldown       time.Duration
+	AuthToken           string
+	AuthEnabled         bool
+	AuthRequireRead     bool
 }
 
 // LoadFromEnv builds runtime configuration from SENTINEL_* environment variables.
@@ -130,6 +133,10 @@ func LoadFromEnv() Config {
 	alertTimeout := envDuration("SENTINEL_ALERT_TIMEOUT", DefaultAlertTimeout)
 	alertCooldown := envDuration("SENTINEL_ALERT_COOLDOWN", DefaultAlertCooldown)
 
+	authEnabled := envBool("SENTINEL_AUTH_ENABLED", false)
+	authToken := strings.TrimSpace(os.Getenv("SENTINEL_AUTH_TOKEN"))
+	authRequireRead := envBool("SENTINEL_AUTH_REQUIRE_READ", false)
+
 	return Config{
 		NetFlowExporterIP:   os.Getenv("SENTINEL_NETFLOW_EXPORTER_IP"),
 		CaptureToken:        os.Getenv("SENTINEL_CAPTURE_TOKEN"),
@@ -157,6 +164,9 @@ func LoadFromEnv() Config {
 		AlertMinRisk:        alertMinRisk,
 		AlertTimeout:        alertTimeout,
 		AlertCooldown:       alertCooldown,
+		AuthToken:           authToken,
+		AuthEnabled:         authEnabled,
+		AuthRequireRead:     authRequireRead,
 	}
 }
 
@@ -290,6 +300,11 @@ func (c Config) Validate() error {
 			return errors.New("LLM timeout must be positive")
 		}
 	}
+
+	if c.AuthEnabled && strings.TrimSpace(c.AuthToken) == "" {
+		return errors.New("SENTINEL_AUTH_TOKEN is required when authentication is enabled")
+	}
+
 	return nil
 }
 

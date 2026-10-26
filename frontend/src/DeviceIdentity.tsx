@@ -3,6 +3,7 @@ import { useViewState } from "./viewState";
 import type { ApiDevice } from "./api/types";
 import { presenceLabel } from "./deviceInventory";
 import { date } from "./format";
+import { applyAuth } from "./api";
 
 export default function DeviceIdentity({ device }: { device: ApiDevice }) {
   const [label, setLabel] = useViewState(`identity.label.${device.deviceId}`, device.nameSource === "manual" ? device.name : "");
@@ -11,7 +12,14 @@ export default function DeviceIdentity({ device }: { device: ApiDevice }) {
   async function save() {
     setBusy(true); setMessage("");
     try {
-      const result = await fetch("/api/live/learning/label", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ deviceId: device.deviceId, name: label }) });
+      const result = await fetch(
+        "/api/live/learning/label",
+        applyAuth({
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ deviceId: device.deviceId, name: label }),
+        }),
+      );
       if (!result.ok) throw new Error((await result.json()).error || "Label could not be saved");
       setMessage(label.trim() ? "Device label saved." : "Using discovered name.");
       window.dispatchEvent(new Event("sentinel-device-updated"));

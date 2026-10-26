@@ -50,6 +50,9 @@ func TestLoadFromEnv_Defaults(t *testing.T) {
 	os.Unsetenv("SENTINEL_ALERT_MIN_RISK")
 	os.Unsetenv("SENTINEL_ALERT_TIMEOUT")
 	os.Unsetenv("SENTINEL_ALERT_COOLDOWN")
+	os.Unsetenv("SENTINEL_AUTH_ENABLED")
+	os.Unsetenv("SENTINEL_AUTH_TOKEN")
+	os.Unsetenv("SENTINEL_AUTH_REQUIRE_READ")
 
 	cfg := LoadFromEnv()
 	if cfg.ServiceName != "sentinel" {
@@ -109,6 +112,15 @@ func TestLoadFromEnv_Defaults(t *testing.T) {
 	if cfg.AlertCooldown != 1*time.Hour {
 		t.Errorf("got AlertCooldown %v, want 1h", cfg.AlertCooldown)
 	}
+	if cfg.AuthEnabled != false {
+		t.Errorf("got AuthEnabled %v, want false", cfg.AuthEnabled)
+	}
+	if cfg.AuthToken != "" {
+		t.Errorf("got AuthToken %q, want empty", cfg.AuthToken)
+	}
+	if cfg.AuthRequireRead != false {
+		t.Errorf("got AuthRequireRead %v, want false", cfg.AuthRequireRead)
+	}
 }
 
 func TestLoadFromEnv_Custom(t *testing.T) {
@@ -131,6 +143,9 @@ func TestLoadFromEnv_Custom(t *testing.T) {
 	t.Setenv("SENTINEL_ALERT_MIN_RISK", "critical")
 	t.Setenv("SENTINEL_ALERT_TIMEOUT", "15s")
 	t.Setenv("SENTINEL_ALERT_COOLDOWN", "2h")
+	t.Setenv("SENTINEL_AUTH_ENABLED", "true")
+	t.Setenv("SENTINEL_AUTH_TOKEN", "super-secret-token")
+	t.Setenv("SENTINEL_AUTH_REQUIRE_READ", "true")
 
 	cfg := LoadFromEnv()
 	if cfg.ServiceName != "custom-sentinel" {
@@ -180,6 +195,15 @@ func TestLoadFromEnv_Custom(t *testing.T) {
 	}
 	if cfg.AlertCooldown != 2*time.Hour {
 		t.Errorf("got AlertCooldown %v, want 2h", cfg.AlertCooldown)
+	}
+	if cfg.AuthEnabled != true {
+		t.Errorf("got AuthEnabled %v, want true", cfg.AuthEnabled)
+	}
+	if cfg.AuthToken != "super-secret-token" {
+		t.Errorf("got AuthToken %q, want super-secret-token", cfg.AuthToken)
+	}
+	if cfg.AuthRequireRead != true {
+		t.Errorf("got AuthRequireRead %v, want true", cfg.AuthRequireRead)
 	}
 }
 
@@ -493,6 +517,40 @@ func TestConfig_Validate(t *testing.T) {
 			},
 			wantErr:     true,
 			errContains: "collector source is none",
+		},
+		{
+			name: "auth enabled without token",
+			cfg: Config{
+				AuthEnabled: true,
+				AuthToken:   "",
+			},
+			wantErr:     true,
+			errContains: "SENTINEL_AUTH_TOKEN is required when authentication is enabled",
+		},
+		{
+			name: "auth enabled with whitespace token",
+			cfg: Config{
+				AuthEnabled: true,
+				AuthToken:   "   ",
+			},
+			wantErr:     true,
+			errContains: "SENTINEL_AUTH_TOKEN is required when authentication is enabled",
+		},
+		{
+			name: "auth enabled with valid token",
+			cfg: Config{
+				AuthEnabled: true,
+				AuthToken:   "valid-secret-token",
+			},
+			wantErr: false,
+		},
+		{
+			name: "auth disabled with token",
+			cfg: Config{
+				AuthEnabled: false,
+				AuthToken:   "any-token",
+			},
+			wantErr: false,
 		},
 	}
 

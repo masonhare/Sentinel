@@ -110,6 +110,8 @@ export type RuntimeConfig = {
   pcapStreaming?: boolean;
   fixtureScenario: string;
   corsOrigins: string[];
+  authEnabled?: boolean;
+  authRequireRead?: boolean;
 };
 
 export type ApiExplanation = {

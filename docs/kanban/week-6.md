@@ -52,7 +52,6 @@ verification.
 
 | ID | Priority | Task | Outcome |
 | --- | --- | --- | --- |
-| W6-02 | High | API Access Control & Token Authentication | Secure bearer token middleware protecting mutating endpoints (triage, baseline approval, discovery sweeps) with backward-compatible open-by-default local development mode. |
 | W6-03 | High | High-Throughput Streaming Capture Benchmark | Benchmark harness (`cmd/benchmark-stream`) measuring buffer ingestion throughput, memory stability, and drop rates under simulated 10K-100K packets/sec bursts. |
 | W6-04 | Medium | Observation Retention Policy & Rolling Database Pruner | Background worker and CLI command pruning raw observations older than `SENTINEL_RETENTION_DAYS` while preserving baselines, finding provenance, and review notes. |
 | W6-05 | Medium | Frontend Review Workflow & Bulk Triage Polish | UI enhancements on the Changes & Review screen supporting bulk status transitions, quick filter presets, and persistent analyst identification preferences. |
@@ -72,6 +71,7 @@ None
 | ID | Priority | Task | Outcome |
 | --- | --- | --- | --- |
 | W6-01 | Highest | Production Containerization & Systemd Service Packaging | Multi-stage Dockerfile (Go + Vite SPA) and Linux systemd service unit with documentation for network privilege modes (`NET_RAW`, `NET_ADMIN`) and persistent volume mounts. |
+| W6-02 | High | API Access Control & Token Authentication | Secure bearer token middleware protecting mutating endpoints (triage, baseline approval, discovery sweeps) with backward-compatible open-by-default local development mode. |
 
 ---
 
@@ -120,6 +120,16 @@ Files expected:
 - `internal/config/config.go`
 - `frontend/src/api.ts`
 - `docs/kanban/week-6.md`
+
+Implementation notes:
+- Implemented environment-driven configuration in `internal/config/config.go` (`SENTINEL_AUTH_ENABLED`, `SENTINEL_AUTH_TOKEN`, `SENTINEL_AUTH_REQUIRE_READ`) with validation requiring non-empty tokens when authentication is enabled. Unit test suite in `config_test.go` confirms default-disabled state, custom loading, and strict validation.
+- Implemented constant-time bearer token validation middleware in `internal/httpapi/auth.go` (`subtle.ConstantTimeCompare`) guarding mutating API endpoints (`POST`, `PATCH`, `PUT`, `DELETE` under `/api/`) and optionally gating read endpoints when `SENTINEL_AUTH_REQUIRE_READ=true`. Returns RFC 6750-compliant `401 Unauthorized` with `WWW-Authenticate: Bearer` and structured JSON error responses. Exempts static assets, SPA client fallback, `/api/health`, and CORS preflight `OPTIONS` requests.
+- Integrated auth middleware and dynamic `SetAuth` / `Auth` into `Server` (`internal/httpapi/server.go`) and wired in `cmd/sentinel/main.go`. Allowed `Authorization` in CORS headers.
+- Exposed `authEnabled` and `authRequireRead` in `GET /api/runtime` while keeping the shared secret token completely private.
+- Built exhaustive test suite in `internal/httpapi/auth_test.go` verifying disabled auth, missing bearer header, invalid schemes (Basic, Token, empty Bearer), wrong token, valid token (case-insensitive `Bearer`), open vs gated read endpoints, CORS preflight exemptions, and live server integration.
+- Updated frontend client (`frontend/src/api/client.ts`, `frontend/src/api.ts`, `frontend/src/api/types.ts`) with `getAuthToken()`, `setAuthToken(token)`, and automatic `Authorization: Bearer <token>` injection for all JSON API client and direct fetch calls across panels (`LearningPanel`, `DeviceIdentity`, `DiscoveryPanel`, `NetworkReset`).
+- Enhanced settings UI (`frontend/src/Settings.tsx` and `frontend/src/ServiceSettings.tsx`) to display active runtime API authentication mode badges and provide operator bearer token input, local browser storage, and clearing controls.
+- Documented authentication variables in `packaging/systemd/sentinel.env`.
 
 ---
 
@@ -187,7 +197,7 @@ Files expected:
 Description: Add runtime health and performance diagnostics endpoint providing operational visibility into collection pipelines, storage engine, and webhook dispatcher.
 
 Acceptance criteria:
-- `GET /api/health/diagnostics` returns structured operational telemetry:
+- `GET /api/health/diagnostics` returns structured operational telemetry:\
   - Collection stats: packets ingested, dropped, buffer utilization percentage, current flush cadence.
   - Storage stats: SQLite database size, WAL file size, table row counts, active connection count.
   - Dispatcher stats: total alerts queued, successful webhook deliveries, failed deliveries, last delivery timestamp and latency.

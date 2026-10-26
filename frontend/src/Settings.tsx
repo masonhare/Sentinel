@@ -2,6 +2,7 @@ import { useViewState } from "./viewState";
 import { useState } from "react";
 import type { ReactNode } from "react";
 import { Badge, Icon } from "./ui";
+import { getAuthToken, setAuthToken } from "./api";
 
 const defaults = {
   network: "192.168.1.0/24",
@@ -76,6 +77,9 @@ export default function Settings() {
   const [saved, setSaved] = useState(readSettings);
   const [draft, setDraft] = useViewState("settings.preview.draft", saved);
   const [message, setMessage] = useState("");
+  const [tokenInput, setTokenInput] = useState(() => getAuthToken());
+  const [hasToken, setHasToken] = useState(() => Boolean(getAuthToken()));
+  const [tokenMessage, setTokenMessage] = useState("");
   const dirty = Object.keys(defaults).filter(
     (k) => draft[k as keyof Preferences] !== saved[k as keyof Preferences],
   ).length;
@@ -396,6 +400,54 @@ export default function Settings() {
               <span>Two-factor authentication</span>
               <Badge>NOT CONNECTED</Badge>
             </div>
+            <hr />
+            <div className="field">
+              <span className="row">
+                <strong>API Bearer Token</strong>
+                <Badge tone={hasToken ? "green" : "gray"}>
+                  {hasToken ? "TOKEN CONFIGURED" : "NO TOKEN"}
+                </Badge>
+              </span>
+              <input
+                type="password"
+                placeholder="Enter secret token"
+                value={tokenInput}
+                onChange={(e) => {
+                  setTokenInput(e.target.value);
+                  setTokenMessage("");
+                }}
+              />
+              <small>
+                Saved locally. Passed as <code>Authorization: Bearer &lt;token&gt;</code> on API requests.
+              </small>
+            </div>
+            <div className="row">
+              <button
+                type="button"
+                onClick={() => {
+                  setAuthToken(tokenInput);
+                  const active = Boolean(getAuthToken());
+                  setHasToken(active);
+                  setTokenMessage(active ? "Token saved to browser storage." : "Token cleared.");
+                }}
+              >
+                Save Token
+              </button>
+              <button
+                type="button"
+                disabled={!hasToken && !tokenInput}
+                onClick={() => {
+                  setAuthToken("");
+                  setTokenInput("");
+                  setHasToken(false);
+                  setTokenMessage("Token cleared from browser storage.");
+                }}
+              >
+                Clear Token
+              </button>
+            </div>
+            {tokenMessage && <small role="status">{tokenMessage}</small>}
+            <hr />
             <div className="two-columns">
               <button disabled>Manage account</button>
               <button disabled>Sign out</button>
