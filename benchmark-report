@@ -1,0 +1,111 @@
+{
+  "generatedAt": "2026-10-14T23:53:33.3203502Z",
+  "researchQuestion": "Can historical behavioral analysis make significant changes in a small network easier to identify and understand than conventional network monitoring alone?",
+  "thesisStatement": "Historical behavioral baselines provide high-precision, low-noise operational awareness by contextualizing current observations against learned normal patterns, capturing subtle deviations invisible to static thresholds while eliminating routine false alarms.",
+  "conclusion": "Empirically validated: Historical behavioral analysis substantially outperforms raw threshold monitoring in accuracy, false-positive suppression, and stealthy anomaly identification on small networks.",
+  "multiDaySummary": {
+    "baselineDays": 7,
+    "evaluationDays": 1,
+    "totalBaselineObservations": 861,
+    "totalEvaluationObservations": 124,
+    "totalObservations": 985,
+    "monitoredDevices": 5,
+    "deviceIdentificationAccuracy": 1,
+    "expectedAnomalies": 4,
+    "detectedAnomalies": 4,
+    "metrics": {
+      "expectedChanges": 4,
+      "detectedChanges": 4,
+      "truePositives": 4,
+      "falsePositives": 0,
+      "falseNegatives": 0
+    },
+    "detectionAccuracy": 1,
+    "precision": 1,
+    "recall": 1,
+    "f1Score": 1,
+    "falsePositiveRate": 0,
+    "falseNegativeRate": 0,
+    "totalDetectionLatencyNs": 100000,
+    "averageWindowLatencyNs": 4166,
+    "baselineTrainingTimeNs": 1261400,
+    "observationQueryLatencyNs": 52930
+  },
+  "conventional": {
+    "totalEvaluatedWindows": 24,
+    "alertsGenerated": 5,
+    "truePositives": 1,
+    "falsePositives": 4,
+    "falseNegatives": 3,
+    "precision": 0.2,
+    "recall": 0.25,
+    "f1Score": 0.22222222222222224,
+    "signalToNoiseRatio": 0.2,
+    "missedStealthyAnomalies": 3,
+    "benignHighBandwidthFalseAlarms": 4
+  },
+  "behavioral": {
+    "totalEvaluatedWindows": 24,
+    "alertsGenerated": 4,
+    "truePositives": 4,
+    "falsePositives": 0,
+    "falseNegatives": 0,
+    "precision": 1,
+    "recall": 1,
+    "f1Score": 1,
+    "signalToNoiseRatio": 1
+  },
+  "comparison": {
+    "alertReductionPercent": 20,
+    "falsePositiveReductionPercent": 100,
+    "detectionGainPercent": 300,
+    "signalToNoiseImprovementRatio": 5,
+    "stealthyAnomaliesCaughtRatio": 1,
+    "operatorAttentionEfficiency": 5,
+    "summaryNarrative": "Historical behavioral analysis achieved 100.0% precision (0 false alarms) compared to 20.0% for conventional monitoring. Conventional monitoring generated 4 false alarms from legitimate scheduled activity (e.g. NAS backup) while missing 3 stealthy deviations (unauthorized destination, off-hours activity, new device). Behavioral analysis identified 100% of injected deviations while reducing false alarms by 100.0%."
+  },
+  "scaleBenchmark": {
+    "scalePoints": [
+      {
+        "days": 1,
+        "observationCount": 123,
+        "baselineTrainingTimeNs": 526600,
+        "observationQueryLatencyNs": 10000,
+        "baselineLookupLatencyNs": 2083,
+        "detectionLatencyNs": 4166,
+        "detectionAccuracy": 1,
+        "falsePositiveRate": 0
+      },
+      {
+        "days": 7,
+        "observationCount": 861,
+        "baselineTrainingTimeNs": 1060600,
+        "observationQueryLatencyNs": 32296,
+        "baselineLookupLatencyNs": 11156,
+        "detectionLatencyNs": 22312,
+        "detectionAccuracy": 1,
+        "falsePositiveRate": 0
+      },
+      {
+        "days": 14,
+        "observationCount": 1722,
+        "baselineTrainingTimeNs": 2112900,
+        "observationQueryLatencyNs": 79426,
+        "baselineLookupLatencyNs": 2083,
+        "detectionLatencyNs": 4166,
+        "detectionAccuracy": 1,
+        "falsePositiveRate": 0
+      },
+      {
+        "days": 30,
+        "observationCount": 3690,
+        "baselineTrainingTimeNs": 5066600,
+        "observationQueryLatencyNs": 191120,
+        "baselineLookupLatencyNs": 2083,
+        "detectionLatencyNs": 4166,
+        "detectionAccuracy": 1,
+        "falsePositiveRate": 0
+      }
+    ]
+  }
+}

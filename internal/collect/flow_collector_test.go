@@ -3,7 +3,6 @@ package collect
 import (
 	"bytes"
 	"context"
-	"encoding/binary"
 	"errors"
 	"net"
 	"strings"
@@ -77,43 +76,6 @@ printer-office,updates.example.net,https,8000,1,2026-09-21T10:05:00Z
 	if obs[0].Bytes != 12000 || obs[1].Bytes != 8000 || obs[0].Connections != 2 || obs[1].Connections != 1 {
 		t.Errorf("expected 20000 bytes and 3 connections, got %+v", obs[0])
 	}
-}
-
-func buildNetFlowV5Packet(records []netFlowV5TestRecord) []byte {
-	var buf bytes.Buffer
-	// Header: 24 bytes
-	_ = binary.Write(&buf, binary.BigEndian, uint16(5))            // Version = 5
-	_ = binary.Write(&buf, binary.BigEndian, uint16(len(records))) // Count
-	_ = binary.Write(&buf, binary.BigEndian, uint32(100000))       // SysUptime
-	_ = binary.Write(&buf, binary.BigEndian, uint32(1790000000))   // UnixSecs
-	_ = binary.Write(&buf, binary.BigEndian, uint32(0))            // UnixNsecs
-	_ = binary.Write(&buf, binary.BigEndian, uint32(1))            // FlowSequence
-	_ = binary.Write(&buf, binary.BigEndian, uint8(0))             // EngineType
-	_ = binary.Write(&buf, binary.BigEndian, uint8(0))             // EngineID
-	_ = binary.Write(&buf, binary.BigEndian, uint16(0))            // SamplingInterval
-
-	for _, r := range records {
-		rec := make([]byte, 48)
-		copy(rec[0:4], r.srcIP.To4())
-		copy(rec[4:8], r.dstIP.To4())
-		binary.BigEndian.PutUint32(rec[16:20], r.packets)
-		binary.BigEndian.PutUint32(rec[20:24], r.octets)
-		binary.BigEndian.PutUint16(rec[32:34], r.srcPort)
-		binary.BigEndian.PutUint16(rec[34:36], r.dstPort)
-		rec[38] = r.proto
-		buf.Write(rec)
-	}
-	return buf.Bytes()
-}
-
-type netFlowV5TestRecord struct {
-	srcIP   net.IP
-	dstIP   net.IP
-	packets uint32
-	octets  uint32
-	srcPort uint16
-	dstPort uint16
-	proto   uint8
 }
 
 func TestFlowLogCollectorNetFlowV5(t *testing.T) {
