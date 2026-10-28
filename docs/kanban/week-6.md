@@ -47,6 +47,9 @@ verification.
     buffer saturation, database busy waits, and webhook dispatch latency.
 - **Low — W6-07 (Final Semester Release Documentation & Distribution Smoke Checks):**
   End-to-end automated smoke validations across all packaging targets, release notes, and demo assets.
+- **Low — W6-08 (Draft Week 7 Implementation Plan):**
+  Maintains project planning continuity for operational observability, notification status exposure,
+  frontend quality and accessibility verification, baseline drift re-baselining, and final semester evaluation synthesis without blocking Week 6 execution.
 
 ## Backlog
 
@@ -72,6 +75,7 @@ None
 | W6-01 | Highest | Production Containerization & Systemd Service Packaging | Multi-stage Dockerfile (Go + Vite SPA) and Linux systemd service unit with documentation for network privilege modes (`NET_RAW`, `NET_ADMIN`) and persistent volume mounts. |
 | W6-02 | High | API Access Control & Token Authentication | Secure bearer token middleware protecting mutating endpoints (triage, baseline approval, discovery sweeps) with backward-compatible open-by-default local development mode. |
 | W6-03 | High | High-Throughput Streaming Capture Benchmark | Benchmark harness (`cmd/benchmark-stream`) measuring buffer ingestion throughput, memory stability, and drop rates under simulated 10K-100K packets/sec bursts. |
+| W6-08 | Low | Draft Week 7 Implementation Plan | `docs/kanban/week-7.md` defines the next milestone: operational notification status indicators and API exposure, frontend test suites and accessibility hardening, live telemetry diagnostics dashboard, continuous baseline drift management, edge appliance packaging, and semester defense documentation. |
 
 ---
 
@@ -110,7 +114,8 @@ Description: Add configurable authentication and access control to Sentinel's HT
 Acceptance criteria:
 - Configurable auth via environment variables: `SENTINEL_AUTH_TOKEN` (shared secret bearer token) and `SENTINEL_AUTH_ENABLED` (boolean, defaults to `false` for zero-friction local developer experience).
 - Middleware validates `Authorization: Bearer <token>` on mutating endpoints (`PATCH /api/changes/*`, `POST /api/baselines/approve`, `POST /api/discovery/sweep`, `DELETE /api/devices/*/labels`).
-- Read-only endpoints (`GET /api/overview`, `GET /api/devices`, `GET /api/changes`, `GET /api/reports/summary`) remain optionally accessible or gated based on `SENTINEL_AUTH_REQUIRE_READ` setting.\n- Frontend includes auth token input/storage in settings, passing the bearer header in API client requests.
+- Read-only endpoints (`GET /api/overview`, `GET /api/devices`, `GET /api/changes`, `GET /api/reports/summary`) remain optionally accessible or gated based on `SENTINEL_AUTH_REQUIRE_READ` setting.
+- Frontend includes auth token input/storage in settings, passing the bearer header in API client requests.
 - Comprehensive test coverage for authorized, unauthorized (401), invalid scheme, and disabled auth modes.
 
 Files expected:
@@ -235,6 +240,25 @@ Files expected:
 - `docs/release-readiness.md`
 - `docs/kanban/week-6.md`
 - `README.md`
+
+---
+
+### W6-08 task details
+
+Status: Done (plan drafted and documented).
+
+Description: Draft the Week 7 implementation plan to advance Project Sentinel from production packaging and access control into operational observability, notification feedback loops, frontend quality and accessibility verification, baseline drift re-learning, edge appliance packaging, and final semester evaluation synthesis.
+
+Acceptance criteria:
+- Week 7 has a dedicated Kanban document at `docs/kanban/week-7.md` (and alias `docs/kanban/week7.md`).
+- The plan defines clear operational and quality goals addressing the remaining gaps from Weeks 5 and 6 (specifically exposing alert dispatch state, live diagnostics UI, automated testing, and accessibility).
+- Tasks define concrete outcomes, acceptance criteria, and expected files.
+- Dependencies, sequencing constraints, and validation standards are documented.
+
+Files expected:
+- `docs/kanban/week-6.md`
+- `docs/kanban/week-7.md`
+- `docs/kanban/week7.md`
 
 ---
 
