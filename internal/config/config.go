@@ -31,6 +31,8 @@ const (
 )
 
 type Config struct {
+	RetentionDays       int
+	RetentionInterval   time.Duration
 	NetFlowExporterIP   string
 	CaptureToken        string
 	ServiceName         string
@@ -138,6 +140,8 @@ func LoadFromEnv() Config {
 	authRequireRead := envBool("SENTINEL_AUTH_REQUIRE_READ", false)
 
 	return Config{
+		RetentionDays:       retentionDays(),
+		RetentionInterval:   retentionInterval(),
 		NetFlowExporterIP:   os.Getenv("SENTINEL_NETFLOW_EXPORTER_IP"),
 		CaptureToken:        os.Getenv("SENTINEL_CAPTURE_TOKEN"),
 		ServiceName:         envString("SENTINEL_SERVICE_NAME", defaultServiceName),
@@ -172,6 +176,9 @@ func LoadFromEnv() Config {
 
 // Validate checks for contradictory or invalid collector and runtime configuration.
 func (c Config) Validate() error {
+	if c.RetentionDays < 0 || c.RetentionDays > 36500 || c.RetentionInterval < 0 {
+		return errors.New("retention requires SENTINEL_RETENTION_DAYS between 0 and 36500 and a positive SENTINEL_RETENTION_INTERVAL")
+	}
 	if c.NetFlowExporterIP != "" {
 		ip := net.ParseIP(c.NetFlowExporterIP)
 		if ip == nil || ip.To4() == nil || ip.IsUnspecified() || ip.IsMulticast() {

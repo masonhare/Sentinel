@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"project-sentinel/internal/core"
+	"project-sentinel/internal/health"
 )
 
 // Alert represents an event-driven operational notification dispatched to sinks.
@@ -97,6 +98,8 @@ type dispatchedState struct {
 
 // Dispatcher manages alert filtering, deduplication, cooldown, and dispatching to sinks.
 type Dispatcher struct {
+	metricsMu  sync.Mutex
+	metrics    health.DispatcherDiagnostics
 	mu         sync.Mutex
 	minRisk    core.RiskLevel
 	cooldown   time.Duration
@@ -284,6 +287,9 @@ func (d *Dispatcher) Dispatch(ctx context.Context, changes []core.BehavioralChan
 	if len(toDispatch) == 0 || len(sinks) == 0 {
 		return toDispatch, nil
 	}
+	d.metricsMu.Lock()
+	d.metrics.Queued += uint64(len(toDispatch))
+	d.metricsMu.Unlock()
 
 	// Apply strict dispatch timeout context if configured
 	dispatchCtx := ctx
@@ -302,7 +308,12 @@ func (d *Dispatcher) Dispatch(ctx context.Context, changes []core.BehavioralChan
 			return toDispatch, err
 		}
 		for _, sink := range sinks {
-			if err := sink.Send(dispatchCtx, alert); err != nil {
+			started := time.Now()
+			err := sink.Send(dispatchCtx, alert)
+			if _, ok := sink.(*WebhookSink); ok {
+				d.recordWebhook(started, err)
+			}
+			if err != nil {
 				if errors.Is(ctx.Err(), context.Canceled) {
 					return toDispatch, ctx.Err()
 				}

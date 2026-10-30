@@ -83,6 +83,8 @@ type StreamingBuffer struct {
 	aggregates  map[streamingKey]*streamingVal
 	maxEntries  int
 	dropped     uint64
+	accepted    uint64
+	discarded   uint64
 }
 
 // NewStreamingBuffer allocates a streaming aggregation buffer bounded by maxEntries.
@@ -124,6 +126,7 @@ func (b *StreamingBuffer) Add(obs core.Observation) bool {
 	}
 
 	entry.bytes += obs.Bytes
+	b.accepted++
 	entry.connections += obs.Connections
 	if obs.ObservedAt.After(entry.observedAt) {
 		entry.observedAt = obs.ObservedAt
@@ -255,6 +258,7 @@ func (c *PacketCollector) streamInternal(ctx context.Context, r io.Reader, inter
 	}
 
 	buffer := NewStreamingBuffer(maxEntries)
+	c.activeBuffer.Store(buffer)
 	var seenReset int64
 	if c.timeBuckets {
 		buffer.bucketWidth = time.Second
@@ -270,6 +274,7 @@ func (c *PacketCollector) streamInternal(ctx context.Context, r io.Reader, inter
 		}
 		if flush != nil {
 			if err := flush(flushCtx, batch); err != nil {
+				c.flushFailures.Add(1)
 				select {
 				case flushErrors <- err:
 				default:
@@ -378,7 +383,9 @@ func (c *PacketCollector) streamInternal(ctx context.Context, r io.Reader, inter
 		if !buffer.Add(obs) {
 			// Memory capacity reached: flush immediately without unbounded growth
 			_ = doFlush(ctx)
-			buffer.Add(obs)
+			if !buffer.Add(obs) {
+				buffer.discard()
+			}
 		}
 	}
 }

@@ -39,9 +39,9 @@ export function backendEnvironment(original, database, capture, captureToken, di
   return env;
 }
 
-export async function captureHeartbeat(url, token, runID, signal) {
+export async function captureHeartbeat(url, token, runID, signal, apiToken = '') {
   const response = await fetch(url, {
-    method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Sentinel-Capture': token },
+    method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Sentinel-Capture': token, ...(apiToken ? { Authorization: `Bearer ${apiToken}` } : {}) },
     body: JSON.stringify({ runId: runID }),
     signal: AbortSignal.any([signal, AbortSignal.timeout(2000)]),
   });
@@ -210,13 +210,14 @@ async function main() {
     const backendChildren = [backend, captureChild].filter(Boolean);
     await waitForHTTP('http://127.0.0.1:8080/api/health', backendChildren, controller.signal);
     const heartbeatURL = 'http://127.0.0.1:8080/api/live/learning/heartbeat';
-    await captureHeartbeat(heartbeatURL, captureToken, run, controller.signal);
+    const apiToken = ['true', '1', 't'].includes((env.SENTINEL_AUTH_ENABLED || '').toLowerCase()) ? env.SENTINEL_AUTH_TOKEN || '' : '';
+    await captureHeartbeat(heartbeatURL, captureToken, run, controller.signal, apiToken);
     let heartbeatBusy = false, heartbeatFailed = false;
     heartbeatTimer = setInterval(async () => {
       if (heartbeatBusy || stopping || captureChild.exitCode !== null || captureChild.signalCode !== null) return;
       heartbeatBusy = true;
       try {
-        await captureHeartbeat(heartbeatURL, captureToken, run, controller.signal);
+        await captureHeartbeat(heartbeatURL, captureToken, run, controller.signal, apiToken);
         heartbeatFailed = false;
       } catch {
         if (!stopping && !heartbeatFailed) console.error('Capture coverage heartbeat unavailable; learning waits for verified coverage.');

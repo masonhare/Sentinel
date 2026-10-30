@@ -4,6 +4,7 @@ package learning
 import (
 	"context"
 	"crypto/sha256"
+	"database/sql"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -134,6 +135,12 @@ func New(ctx context.Context, path string, observations core.ObservationStore, b
 	return &Service{state: state, repo: r, observations: observations, baselines: baselines}, nil
 }
 func (s *Service) Close() error { return s.repo.close() }
+func (s *Service) DatabaseStats() sql.DBStats {
+	if s == nil || s.repo == nil || s.repo.db == nil {
+		return sql.DBStats{}
+	}
+	return s.repo.db.Stats()
+}
 func clone[T any](value T) T {
 	raw, _ := json.Marshal(value)
 	var result T

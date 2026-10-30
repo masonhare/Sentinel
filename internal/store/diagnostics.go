@@ -1,0 +1,62 @@
+package store
+
+import (
+	"context"
+	"database/sql"
+	"os"
+	"project-sentinel/internal/health"
+)
+
+func (s *SQLiteObservationStore) StorageDiagnostics(ctx context.Context) (health.StorageDiagnostics, error) {
+	r := health.StorageDiagnostics{Mode: "sqlite", Rows: map[string]int64{}}
+	var seq int
+	var name, path string
+	if err := s.db.QueryRowContext(ctx, "PRAGMA database_list").Scan(&seq, &name, &path); err != nil {
+		return r, err
+	}
+	if path != "" {
+		if f, err := os.Stat(path); err == nil {
+			r.DatabaseBytes = f.Size()
+		}
+		if f, err := os.Stat(path + "-wal"); err == nil {
+			r.WALBytes = f.Size()
+		}
+	}
+	for _, table := range []string{"observations", "baseline_snapshots", "behavioral_changes", "live_learning_state", "imported_batches"} {
+		var exists int
+		if err := s.db.QueryRowContext(ctx, "SELECT count(*) FROM sqlite_master WHERE type='table' AND name=?", table).Scan(&exists); err != nil {
+			return r, err
+		}
+		if exists == 0 {
+			continue
+		}
+		var n int64
+		if err := s.db.QueryRowContext(ctx, "SELECT count(*) FROM "+table).Scan(&n); err != nil {
+			return r, err
+		}
+		r.Rows[table] = n
+	}
+	stats := s.db.Stats()
+	r.OpenConnections = stats.OpenConnections
+	r.InUseConnections = stats.InUse
+	r.WaitCount = stats.WaitCount
+	r.WaitSeconds = stats.WaitDuration.Seconds()
+	return r, nil
+}
+func (s *ObservationMemoryStore) StorageDiagnostics(ctx context.Context) (health.StorageDiagnostics, error) {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	return health.StorageDiagnostics{Mode: "memory", Rows: map[string]int64{"observations": int64(len(s.observations))}}, ctx.Err()
+}
+func (s *SQLiteBaselineStore) DatabaseStats() sql.DBStats { return s.db.Stats() }
+func (s *SQLiteChangeStore) DatabaseStats() sql.DBStats   { return s.db.Stats() }
+func (s *BaselineMemoryStore) RowCount() int64 {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	return int64(len(s.snapshots))
+}
+func (s *ChangeMemoryStore) RowCount() int64 {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	return int64(len(s.changes))
+}
