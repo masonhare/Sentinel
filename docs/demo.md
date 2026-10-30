@@ -516,3 +516,81 @@ if ($item) {
    roles, models and service responses. Completed probes may add more evidence.
 4. Generic names and uninformative responses can still remain Unknown. No reset,
    external scanner installation or upload of your network inventory is required.
+
+## Week 6: Test W6-04, W6-06 and W6-07
+
+Run from the project folder:
+
+```powershell
+cd "C:\Users\omynz\OneDrive\Desktop\Project-Sentinel"
+```
+
+1. **W6-04 and W6-06: regression tests.** Every package should finish with `ok`.
+
+```powershell
+go test -count=1 -v ./internal/store ./internal/app ./internal/config ./internal/collect ./internal/alert ./internal/httpapi ./cmd/sentinel-prune
+```
+
+Covers retention cutoffs, preserved findings/baselines, cancellation, concurrent readers, CLI preview/apply and diagnostics counters/authentication. Deletion tests use temporary databases.
+
+2. **W6-04: preview the existing live database.** No observations are deleted. Expect `dryRun: true`, `deleted: 0`; `eligible: 0` is normal when no observations are older than 30 days. Do not add `-apply` to the live database for testing.
+
+```powershell
+go run ./cmd/sentinel-prune -database ".sentinel/live.db" -days 30
+```
+
+The database must already exist; run the desktop launcher first if this is a fresh checkout. Automatic retention defaults to 30 days, runs at startup and every 24 hours, and preserves baselines, findings/evidence, review notes and identity history. Training and queries cannot recover expired raw observations.
+
+3. **W6-07: complete release check.** Start Docker Desktop and wait for its engine, then run:
+
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\check-release-week6.ps1
+```
+
+Expect `FULL RELEASE CHECK PASSED`. This checks regression suites, frontend lint/build, native and three-target cross-builds, CLI exports, temporary-database pruning and the container's API/static website/diagnostics.
+
+4. **W6-06: live diagnostics.** Start the website and keep this terminal running:
+
+```powershell
+.\start.cmd
+```
+
+In another PowerShell terminal:
+
+```powershell
+Invoke-RestMethod "http://localhost:8080/api/health/diagnostics" |
+    ConvertTo-Json -Depth 8
+```
+
+Browse a few websites, wait 10–20 seconds, then repeat the diagnostics command. Expect `collection.running: true`, increasing `ingested`, `storage.mode: sqlite`, row counts and no reported errors. Buffer utilization can fall after a flush. Zero webhook counters and year-0001 timestamps mean no attempt occurred this run. Driver/socket drops are not measured. Include your configured bearer authorization header if read authentication is enabled.
+
+5. **Inspect the latest release report:**
+
+```powershell
+$releaseReport = Get-ChildItem ".sentinel/release-week6-*/release.json" |
+    Sort-Object LastWriteTime -Descending | Select-Object -First 1
+Get-Content -LiteralPath $releaseReport.FullName
+```
+
+A complete pass has `docker: passed` and `complete: true`. Audit exports and diagnostic snapshots are in the same report folder.
+
+Optional: without Docker, run local checks only. This does not complete W6-07 validation:
+
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\check-release-week6.ps1 -SkipDocker
+```
+
+Optional: disable automatic retention before starting Sentinel:
+
+```powershell
+$env:SENTINEL_RETENTION_DAYS = "0"
+.\start.cmd
+```
+
+To restore the default on a later launch, remove that environment override:
+
+```powershell
+Remove-Item Env:SENTINEL_RETENTION_DAYS -ErrorAction SilentlyContinue
+```
+
+See `docs/release-readiness.md` and `docs/deployment.md` for authentication, container deployment and Linux commands.

@@ -60,7 +60,12 @@ func runWithConfig(ctx context.Context, cancel context.CancelFunc, cfg config.Co
 	}
 	// Close before main calls os.Exit, including when Run fails.
 	defer func() { err = errors.Join(err, sentinel.Close()) }()
+	retentionCtx, stopRetention := context.WithCancel(ctx)
+	retentionDone := make(chan struct{})
+	go func() { defer close(retentionDone); sentinel.RunRetention(retentionCtx, output) }()
+	defer func() { stopRetention(); <-retentionDone }()
 	server.RegisterHealth(sentinel, cfg.Environment)
+	server.RegisterDiagnostics(sentinel)
 	explanationTimeout := cfg.LLMTimeout
 	if explanationTimeout <= 0 {
 		explanationTimeout = 2 * time.Second

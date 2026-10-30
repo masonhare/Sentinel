@@ -10,8 +10,8 @@ The project focuses on metadata and behavior rather than encrypted payload inspe
 
 The current workflow is desktop capture, observed-device inventory, baseline
 learning and approval, change detection, and investigation through the website.
-Docker packaging and platform-specific capture validation are planned for the end
-of the semester. Mobile collection belongs to next semester.
+Docker/Compose and Linux service packaging are available; host-specific capture
+validation is still required. Mobile collection belongs to next semester.
 
 Desktop capture sees this computer's traffic and some local announcements; it
 cannot establish visibility of other devices' downloads. The unfinished router
@@ -60,6 +60,30 @@ for baseline training, AI setup, and feature checks.
 - **Week 5 (In Progress)**: Multi-day behavioral evaluation and scaling benchmark (`cmd/evaluate-benchmark`), analyst investigation notes and review annotations, operational alerting and webhook notification dispatcher (`internal/alert`), decoupled AI explanation, and continuous streaming collection (`collect.StreamingPacketCollector`, `collect.NetFlowListener`).
 
 ## Repository Layout
+
+### Week 6 operations
+
+- Raw observations are retained for **30 days** by default. Set
+  `SENTINEL_RETENTION_DAYS=0` to disable pruning. `SENTINEL_RETENTION_INTERVAL`
+  defaults to `24h`; pruning also runs at startup. Findings with saved evidence,
+  notes, approved baselines and device metadata are retained. Old raw traffic
+  totals/queries no longer include pruned observations.
+- Preview a database with
+  `go run ./cmd/sentinel-prune -database .sentinel/live.db -days 30`.
+  Add `-apply` to delete eligible raw rows. Back up the database before changing
+  policy. Freed pages are reused; file size may not shrink immediately.
+- `GET /api/health/diagnostics` reports process-lifetime collector/buffer counters,
+  SQLite size/rows/connections, and webhook delivery counts/timing. Driver losses
+  are explicitly unavailable. API read-auth rules apply; secrets and file paths
+  are not exposed. Diagnostics are separate from startup readiness.
+- Enable `SENTINEL_AUTH_ENABLED=true` with `SENTINEL_AUTH_TOKEN` and enter the token
+  in website Settings. `SENTINEL_AUTH_REQUIRE_READ=true` protects reads too.
+  Launcher heartbeats now include API authentication when enabled.
+- Full release verification:
+  `powershell -File .\scripts\check-release-week6.ps1` or
+  `sh scripts/check-release-week6.sh`. Docker is required. `-SkipDocker` /
+  `--skip-docker` explicitly marks the report incomplete. See
+  [release readiness](docs/release-readiness.md).
 
 | Path | Purpose |
 | --- | --- |

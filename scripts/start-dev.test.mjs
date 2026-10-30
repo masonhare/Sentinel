@@ -54,6 +54,17 @@ test('capture coverage uses a fresh private token and a bounded heartbeat reques
   } finally { await new Promise(resolve => server.close(resolve)); }
 });
 
+test('capture heartbeat includes API authentication when configured', async () => {
+  let headers;
+  const server=http.createServer((req,res)=>{headers=req.headers;req.resume();res.writeHead(200);res.end('{}');});
+  server.listen(0,'127.0.0.1');await once(server,'listening');
+  try {
+    await captureHeartbeat(`http://127.0.0.1:${server.address().port}/`,'capture-token','run',new AbortController().signal,'api-token');
+    assert.equal(headers.authorization,'Bearer api-token');
+    assert.equal(headers['x-sentinel-capture'],'capture-token');
+  } finally {await new Promise(resolve=>server.close(resolve));}
+});
+
 test('occupied ports fail without taking over an existing service', async () => {
   const server = createServer(); server.listen(0); await once(server, 'listening');
   try { await assert.rejects(assertPortFree(server.address().port), /already in use/); assert.equal(server.listening, true); }

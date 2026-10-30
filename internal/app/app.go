@@ -32,6 +32,7 @@ var ErrNoDetector = errors.New("no detector configured")
 // App coordinates health checks, metadata ingestion, storage, baseline models,
 // and change detection through core interfaces.
 type App struct {
+	startedAt         time.Time
 	cycleMu           sync.Mutex
 	dataMu            sync.RWMutex
 	pendingLive       map[detectionWindow]bool
@@ -154,6 +155,7 @@ func New(cfg config.Config, opts ...Option) (*App, error) {
 	)
 
 	a := &App{
+		startedAt:        time.Now().UTC(),
 		config:           cfg,
 		health:           health.NewChecker(cfg),
 		observationStore: obsStore,

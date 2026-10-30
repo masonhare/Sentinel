@@ -1,0 +1,57 @@
+package collect
+
+import (
+	"project-sentinel/internal/health"
+	"time"
+)
+
+func (b *StreamingBuffer) diagnostics(interval time.Duration) health.CollectionDiagnostics {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	r := health.CollectionDiagnostics{Available: true, Ingested: b.accepted, CapacityRejections: b.dropped, DroppedRecords: b.discarded, BufferEntries: len(b.aggregates), BufferCapacity: b.maxEntries, FlushInterval: interval.String(), Note: "Process-lifetime attributed records. Capacity rejections may be recovered by flush/retry. Capture-driver/socket drops are not measured; these counters do not prove complete capture."}
+	if b.maxEntries > 0 {
+		r.BufferUtilization = 100 * float64(len(b.aggregates)) / float64(b.maxEntries)
+	}
+	return r
+}
+func (b *StreamingBuffer) discard() { b.mu.Lock(); b.discarded++; b.mu.Unlock() }
+func (s *StreamingPacketCollector) CollectionDiagnostics() health.CollectionDiagnostics {
+	s.mu.Lock()
+	running := s.running && s.err == nil
+	if s.done != nil {
+		select {
+		case <-s.done:
+			running = false
+		default:
+		}
+	}
+	s.mu.Unlock()
+	b := s.collector.activeBuffer.Load()
+	r := health.CollectionDiagnostics{Available: true, Unit: "attributed_packets", FlushInterval: s.interval.String()}
+	if b != nil {
+		r = b.diagnostics(s.interval)
+	}
+	r.Running = running
+	r.Unit = "attributed_packets"
+	r.FlushFailures = s.collector.flushFailures.Load()
+	return r
+}
+func (l *NetFlowListener) CollectionDiagnostics() health.CollectionDiagnostics {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	r := health.CollectionDiagnostics{Available: true, FlushInterval: l.interval.String()}
+	if l.buffer != nil {
+		r = l.buffer.diagnostics(l.interval)
+	}
+	r.Running = l.running
+	if l.done != nil {
+		select {
+		case <-l.done:
+			r.Running = false
+		default:
+		}
+	}
+	r.FlushFailures = l.flushFailures.Load()
+	r.Unit = "flow_records"
+	return r
+}

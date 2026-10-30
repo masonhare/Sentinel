@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"net"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"project-sentinel/internal/core"
@@ -83,6 +84,7 @@ func WithNetFlowPacketConn(conn net.PacketConn) NetFlowOption {
 // NetFlowListener listens on a UDP port for live NetFlow v5 datagrams, aggregates
 // flow records into bounded measurement intervals, and periodically flushes them.
 type NetFlowListener struct {
+	flushFailures atomic.Uint64
 	addr          string
 	conn          net.PacketConn
 	ownsConn      bool
@@ -225,7 +227,11 @@ func (l *NetFlowListener) Start(ctx context.Context) error {
 		if len(batch) == 0 {
 			return nil
 		}
-		return l.persisted(flushCtx, batch)
+		err := l.persisted(flushCtx, batch)
+		if err != nil {
+			l.flushFailures.Add(1)
+		}
+		return err
 	}
 
 	stopFlusher := make(chan struct{})
@@ -382,7 +388,9 @@ func (l *NetFlowListener) processDatagram(ctx context.Context, data []byte, doFl
 
 		if !l.buffer.Add(obs) {
 			_ = doFlush(ctx)
-			l.buffer.Add(obs)
+			if !l.buffer.Add(obs) {
+				l.buffer.discard()
+			}
 		}
 	}
 }

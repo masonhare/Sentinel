@@ -55,10 +55,7 @@ verification.
 
 | ID | Priority | Task | Outcome |
 | --- | --- | --- | --- |
-| W6-04 | Medium | Observation Retention Policy & Rolling Database Pruner | Background worker and CLI command pruning raw observations older than `SENTINEL_RETENTION_DAYS` while preserving baselines, finding provenance, and review notes. |
 | W6-05 | Medium | Frontend Review Workflow & Bulk Triage Polish | UI enhancements on the Changes & Review screen supporting bulk status transitions, quick filter presets, and persistent analyst identification preferences. |
-| W6-06 | Medium | System Health & Performance Diagnostics API | `GET /api/health/diagnostics` exposing live collection metrics, buffer utilization, SQLite WAL checkpoint stats, and webhook delivery success rates. |
-| W6-07 | Low | Release Readiness & Multi-Platform Distribution Smoke Checks | Consolidated release verification script validating Docker, binary builds, database migration, and frontend asset serving across Linux and Windows targets. |
 
 ## Ready
 
@@ -72,6 +69,9 @@ None
 
 | ID | Priority | Task | Outcome |
 | --- | --- | --- | --- |
+| W6-07 | Low | Release Readiness & Multi-Platform Distribution Smoke Checks | Full release check passed October 29, 2026: regression suites, frontend lint/build, native and three-target cross-builds, CLI exports/pruning, Docker image build and isolated container API/static-site/diagnostics checks. |
+| W6-04 | Medium | Observation Retention Policy & Rolling Database Pruner | Background worker and CLI command pruning raw observations older than `SENTINEL_RETENTION_DAYS` while preserving baselines, finding provenance, and review notes. |
+| W6-06 | Medium | System Health & Performance Diagnostics API | Auth-aware diagnostics exposes collector buffer/cadence and measured losses, database/WAL sizes and row counts, connection pools, and webhook delivery counters and latency. |
 | W6-01 | Highest | Production Containerization & Systemd Service Packaging | Multi-stage Dockerfile (Go + Vite SPA) and Linux systemd service unit with documentation for network privilege modes (`NET_RAW`, `NET_ADMIN`) and persistent volume mounts. |
 | W6-02 | High | API Access Control & Token Authentication | Secure bearer token middleware protecting mutating endpoints (triage, baseline approval, discovery sweeps) with backward-compatible open-by-default local development mode. |
 | W6-03 | High | High-Throughput Streaming Capture Benchmark | Benchmark harness (`cmd/benchmark-stream`) measuring buffer ingestion throughput, memory stability, and drop rates under simulated 10K-100K packets/sec bursts. |
@@ -270,3 +270,14 @@ Files expected:
 - Rolling retention policy prunes old raw observations without data loss for baselines or findings.
 - Operational health and diagnostics endpoint exposes live collector and database telemetry.
 - Automated release checks confirm backend, frontend, container, and CLI deliverables pass cleanly.
+
+## W6-04, W6-06 and W6-07 implementation notes
+
+- Retention defaults to 30 days, runs at startup and every 24 hours, and can be disabled with `SENTINEL_RETENTION_DAYS=0`. `SENTINEL_RETENTION_INTERVAL` changes cadence. The pruning CLI previews by default and requires `-apply` to delete. Only old raw observations are deleted in bounded transactions; baseline versions, findings/evidence, review notes, identity/learning records and import deduplication remain intact. Freed pages are reused without a blocking full VACUUM.
+- Tests cover the strict cutoff, preview/apply, cancellation after committed batches, concurrent readers, protected records, disabled retention and recurring execution.
+- Diagnostics distinguishes capacity rejections recovered by retry from unrecoverable retry losses. Flush failures are separate, and OS/driver/socket drops are unavailable. PCAP counters count attributed packets; NetFlow counters count flow records. No secret, webhook URL or database path is returned.
+- The authenticated desktop launcher now supplies both bearer authorization and the existing capture token for coverage heartbeats.
+- Release scripts run regression checks, frontend lint/build, native and Linux amd64/arm64 plus Windows amd64 builds, isolated fixture API/static-site checks, audit exports and pruning checks. Docker verification is mandatory by default. Explicit `-SkipDocker` / `--skip-docker` records an incomplete release validation rather than claiming container readiness.
+- See `docs/release-readiness.md` for commands and measurement limits. W6-05 remains outside this implementation.
+
+W6-07 final verification: `.sentinel/release-week6-2026-10-30T04-31-02-196Z-24776/release.json` records `docker: passed` and `complete: true`. Removed baked-in file capabilities from the container binary after they prevented startup under the default capability bounding set; deployment-specific capture privileges remain runtime configuration.

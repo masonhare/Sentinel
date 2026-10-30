@@ -47,6 +47,9 @@ func OpenSQLiteObservationStore(ctx context.Context, path string) (*SQLiteObserv
 			ON observations(device_id, observed_at_unix_nano)`)
 	}
 	if err == nil {
+		_, err = db.ExecContext(ctx, `CREATE INDEX IF NOT EXISTS observations_time_idx ON observations(observed_at_unix_nano, id)`)
+	}
+	if err == nil {
 		_, err = db.ExecContext(ctx, `CREATE TABLE IF NOT EXISTS imported_batches (fingerprint TEXT PRIMARY KEY)`)
 	}
 	if err != nil {
