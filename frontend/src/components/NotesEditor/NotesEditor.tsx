@@ -3,6 +3,7 @@ import type { ApiChange } from "../../api/types";
 import { updateNotes } from "../../api/client";
 import { date } from "../../format";
 import "./NotesEditor.css";
+import { useViewState } from "../../viewState";
 
 const MAX_NOTES = 4000;
 
@@ -18,14 +19,16 @@ export default function NotesEditor({
   const [text, setText] = useState(change.notes ?? "");
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
+  const [reviewer, setReviewer] = useViewState("reviewer.name", "");
 
-  const unchanged = text === (change.notes ?? "");
+  const reviewerChanged = reviewer.trim() !== "" && reviewer.trim() !== (change.reviewedBy ?? "");
+  const unchanged = text === (change.notes ?? "") && !reviewerChanged;
 
   async function save() {
     setSaving(true);
     setError("");
     try {
-      const updated = await updateNotes(change.id, text);
+      const updated = await updateNotes(change.id, text, reviewer.trim());
       onSaved(updated);
     } catch (e) {
       setError(e instanceof Error ? e.message : "Notes could not be saved");
@@ -37,6 +40,17 @@ export default function NotesEditor({
   return (
     <div className="notes-editor">
       <h3>Investigation notes</h3>
+      <label className="reviewer-name">
+        Your name
+        <input
+          value={reviewer}
+          onChange={(e) => setReviewer(e.target.value)}
+          maxLength={200}
+          placeholder="Saved in this browser"
+          disabled={disabled}
+        />
+      </label>
+      {change.reviewedBy && <small>Last reviewed by {change.reviewedBy}</small>}
       <textarea
         value={text}
         onChange={(e) => setText(e.target.value)}

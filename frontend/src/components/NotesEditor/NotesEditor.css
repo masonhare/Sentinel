@@ -25,3 +25,21 @@
 .notes-editor small {
   color: var(--text-muted);
 }
+
+
+.reviewer-name {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 13px;
+  color: var(--text-secondary);
+}
+
+.reviewer-name input {
+  flex: 1;
+  padding: 6px 10px;
+  background: var(--bg);
+  color: var(--text-primary);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+}

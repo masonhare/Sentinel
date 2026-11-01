@@ -129,11 +129,11 @@ export const updateChange = (id: string, status: ApiChange["status"]) =>
     body: JSON.stringify({ status }),
   });
 
-export const updateNotes = (id: string, notes: string) =>
+export const updateNotes = (id: string, notes: string, reviewedBy: string) =>
   getJson<ApiChange>(`/api/changes/${encodeURIComponent(id)}`, {
     method: "PATCH",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ notes }),
+    body: JSON.stringify(reviewedBy ? { notes, reviewedBy } : { notes }),
   });
 
 export const getOverview = (
