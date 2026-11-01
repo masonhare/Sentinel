@@ -1,0 +1,45 @@
+.bulk-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+}
+
+.bulk-row input[type="checkbox"] {
+  margin-top: 4px;
+  flex-shrink: 0;
+}
+
+.bulk-actions {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 12px 18px;
+  border-bottom: 1px solid var(--border);
+  background: var(--bg);
+}
+
+.bulk-actions-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.bulk-actions-row input {
+  flex: 1;
+  min-width: 200px;
+  padding: 6px 10px;
+  background: var(--surface);
+  color: var(--text-primary);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+}
+
+.bulk-actions small {
+  color: var(--text-muted);
+}
+
+.bulk-actions ul {
+  margin: 6px 0 0;
+  padding-left: 18px;
+}

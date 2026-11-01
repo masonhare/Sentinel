@@ -22,6 +22,7 @@ import NotesEditor from "./components/NotesEditor/NotesEditor";
 import BaselineComparison from "./components/BaselineComparison/BaselineComparison";
 import FilteredPresets from "./components/FilteredPresets/FilteredPresets";
 import { presets } from "./components/FilteredPresets/presets";
+import BulkActions from "./components/BulkActions/BulkActions";
 import { previewBaseline, previewObservations } from "./data/designPreview";
 import type { DisplayDevice } from "./data/designPreview";
 import { AnimatedMetric, Badge, Chart, DeviceStatusWheel, Empty, Icon, Panel, ReviewDialog } from "./ui";
@@ -691,6 +692,11 @@ export function Alerts({findingStorage,devices,changes,search,review,onDevice,pr
  const lastPage=Math.max(0,Math.ceil(filtered.length/pageSize)-1);
  const currentPage=Math.max(0,Math.min(Math.floor(page),lastPage));
  const visible=filtered.slice(currentPage*pageSize,(currentPage+1)*pageSize);
+ const [checked,setChecked]=useState<string[]>([]);
+ const checkedFindings=filtered.filter(c=>checked.includes(c.id));
+ const allVisibleChecked=visible.length>0&&visible.every(c=>checked.includes(c.id));
+ function toggleChecked(id:string){setChecked(current=>current.includes(id)?current.filter(x=>x!==id):[...current,id]);}
+ function toggleAllVisible(){const ids=visible.map(c=>c.id);setChecked(current=>allVisibleChecked?current.filter(id=>!ids.includes(id)):[...new Set([...current,...ids])]);}
  useEffect(()=>{
   if(!selectedId||preview)return;
   const controller=new AbortController();
@@ -710,8 +716,9 @@ export function Alerts({findingStorage,devices,changes,search,review,onDevice,pr
     <label>Status <select value={status} onChange={e=>{setStatus(e.target.value);setPage(0)}}><option value="all">All statuses</option>{["detected","reviewing","explained","dismissed"].map(v=><option key={v}>{v}</option>)}</select></label>
     <button onClick={()=>{setPreset("");setDeviceFilter("");setRisk("all");setStatus("all");setPage(0)}}>Reset filters</button>   
     </div><small>{filtered.length.toLocaleString()} matching findings</small></div>
+   <BulkActions selected={checkedFindings} review={review} setChecked={setChecked} preview={preview} />
    {error&&!selectedId&&<p role="alert" className="notice error">{error}</p>}
-   <div ref={tableRef} className="table-wrap"><table className="finding-table"><thead><tr><th>Finding / device</th><th>Risk</th><th>Status</th><th>Detected</th><th>Review</th></tr></thead><tbody>{visible.map(c=><tr key={c.id}><td><strong>{c.summary}</strong><button className="device-link" onClick={()=>onDevice(c.deviceId)}>{names.get(c.deviceId)||c.deviceId}</button><small>{c.deviceId}</small></td><td><Badge tone={tone(c.risk)}>{c.risk}</Badge></td><td><Badge>{c.status}</Badge></td><td>{date(c.createdAt)}</td><td><button aria-label={`Inspect finding ${c.id}`} onClick={()=>{setSelected(null);setError("");setInspecting(!preview);setSelectedId(c.id)}}>Inspect & review</button></td></tr>)}</tbody></table></div>
+   <div ref={tableRef} className="table-wrap"><table className="finding-table"><thead><tr><th><div className="bulk-row"><input type="checkbox" aria-label="Select all findings on this page" checked={allVisibleChecked} onChange={toggleAllVisible} disabled={!visible.length}/><span>Finding / device</span></div></th><th>Risk</th><th>Status</th><th>Detected</th><th>Review</th></tr></thead><tbody>{visible.map(c=><tr key={c.id}><td><div className="bulk-row"><input type="checkbox" aria-label={`Select finding ${c.id}`} checked={checked.includes(c.id)} onChange={()=>toggleChecked(c.id)}/><div><strong>{c.summary}</strong><button className="device-link" onClick={()=>onDevice(c.deviceId)}>{names.get(c.deviceId)||c.deviceId}</button><small>{c.deviceId}</small></div></div></td><td><Badge tone={tone(c.risk)}>{c.risk}</Badge></td><td><Badge>{c.status}</Badge></td><td>{date(c.createdAt)}</td><td><button aria-label={`Inspect finding ${c.id}`} onClick={()=>{setSelected(null);setError("");setInspecting(!preview);setSelectedId(c.id)}}>Inspect & review</button></td></tr>)}</tbody></table></div>
    {!filtered.length&&<Empty>No findings match these filters.</Empty>}
    <div className="list-pagination"><span>{filtered.length?currentPage*pageSize+1:0}–{Math.min((currentPage+1)*pageSize,filtered.length)} of {filtered.length.toLocaleString()} · Newest first</span><div className="row"><button disabled={currentPage===0} onClick={()=>setPage(currentPage-1)}>Previous</button><span>Page {currentPage+1} of {lastPage+1}</span><button disabled={currentPage>=lastPage} onClick={()=>setPage(currentPage+1)}>Next</button></div></div>
   </div>
