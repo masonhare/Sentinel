@@ -20,6 +20,8 @@ import ObservationExplorer from "./ObservationExplorer";
 import ExplanationCard, {FindingExplanation} from "./ExplanationCard";
 import NotesEditor from "./components/NotesEditor/NotesEditor";
 import BaselineComparison from "./components/BaselineComparison/BaselineComparison";
+import FilteredPresets from "./components/FilteredPresets/FilteredPresets";
+import { presets } from "./components/FilteredPresets/presets";
 import { previewBaseline, previewObservations } from "./data/designPreview";
 import type { DisplayDevice } from "./data/designPreview";
 import { AnimatedMetric, Badge, Chart, DeviceStatusWheel, Empty, Icon, Panel, ReviewDialog } from "./ui";
@@ -670,7 +672,9 @@ export function Alerts({findingStorage,devices,changes,search,review,onDevice,pr
  const [risk,setRisk]=useViewState(`alerts.${preview}.risk`,"all");
  const [status,setStatus]=useViewState(`alerts.${preview}.status`,"all");
  const [deviceFilter,setDeviceFilter]=useViewState(`alerts.${preview}.device`,"");
- const filterKey=JSON.stringify([risk,status,deviceFilter,search]);
+ const [preset,setPreset]=useViewState(`alerts.${preview}.preset`,"");
+ const presetRule=presets.find(p=>p.id===preset);
+ const filterKey=JSON.stringify([risk,status,deviceFilter,search,preset]);
  const [paging,setPaging]=useViewState(`alerts.${preview}.paging`,{key:"",index:0});
  const page=paging.key===filterKey?paging.index:0;
  const tableRef=useRef<HTMLDivElement>(null);
@@ -683,7 +687,7 @@ export function Alerts({findingStorage,devices,changes,search,review,onDevice,pr
  const [inspecting,setInspecting]=useState(!!selectedId&&!preview);
  const pageSize=25;
  const names=new Map(devices.map(d=>[d.deviceId,d.name]));
- const filtered=changes.filter(c=>(risk==="all"||c.risk===risk)&&(status==="all"||c.status===status)&&(!deviceFilter||c.deviceId===deviceFilter)&&`${names.get(c.deviceId)||""} ${c.deviceId} ${c.summary}`.toLowerCase().includes(search.toLowerCase())).sort((a,b)=>Date.parse(b.createdAt)-Date.parse(a.createdAt)||a.id.localeCompare(b.id));
+ const filtered=changes.filter(c=>(!presetRule||presetRule.matches(c))&&(risk==="all"||c.risk===risk)&&(status==="all"||c.status===status)&&(!deviceFilter||c.deviceId===deviceFilter)&&`${names.get(c.deviceId)||""} ${c.deviceId} ${c.summary}`.toLowerCase().includes(search.toLowerCase())).sort((a,b)=>Date.parse(b.createdAt)-Date.parse(a.createdAt)||a.id.localeCompare(b.id));
  const lastPage=Math.max(0,Math.ceil(filtered.length/pageSize)-1);
  const currentPage=Math.max(0,Math.min(Math.floor(page),lastPage));
  const visible=filtered.slice(currentPage*pageSize,(currentPage+1)*pageSize);
@@ -699,12 +703,13 @@ export function Alerts({findingStorage,devices,changes,search,review,onDevice,pr
   <div className="finding-heading"><div><h2>Findings</h2><p>Review recorded deviations and their supporting evidence. A finding does not establish an attack.</p></div><Badge>{changes.filter(isOpen).length} open findings</Badge></div>
   <div className="finding-risk-grid">{["critical","high","medium","low"].map(value=><button key={value} className={`panel severity-card ${risk===value?"chosen":""}`} onClick={()=>{setRisk(risk===value?"all":value);setPage(0)}}><span className={`dot ${tone(value as ApiChange["risk"])}`}/><div><small>{value.toUpperCase()}</small><strong>{changes.filter(c=>c.risk===value).length.toLocaleString()}</strong></div></button>)}</div>
   <div className="panel finding-list">
+    <FilteredPresets active={preset} onChange={id=>{setPreset(id);setPage(0)}} />
    <div className="toolbar finding-filters"><div className="row">
     <label>Device <select aria-label="Finding device" value={deviceFilter} onChange={e=>{setDeviceFilter(e.target.value);setPage(0)}}><option value="">All devices</option>{devices.filter(d=>d.deviceId!=="0.0.0.0"&&d.deviceId!=="::").map(d=><option key={d.deviceId} value={d.deviceId}>{d.name} · {d.deviceId}</option>)}</select></label>
     <label>Risk <select value={risk} onChange={e=>{setRisk(e.target.value);setPage(0)}}><option value="all">All risks</option>{["low","medium","high","critical"].map(v=><option key={v}>{v}</option>)}</select></label>
     <label>Status <select value={status} onChange={e=>{setStatus(e.target.value);setPage(0)}}><option value="all">All statuses</option>{["detected","reviewing","explained","dismissed"].map(v=><option key={v}>{v}</option>)}</select></label>
-    <button onClick={()=>{setDeviceFilter("");setRisk("all");setStatus("all");setPage(0)}}>Reset filters</button>
-   </div><small>{filtered.length.toLocaleString()} matching findings</small></div>
+    <button onClick={()=>{setPreset("");setDeviceFilter("");setRisk("all");setStatus("all");setPage(0)}}>Reset filters</button>   
+    </div><small>{filtered.length.toLocaleString()} matching findings</small></div>
    {error&&!selectedId&&<p role="alert" className="notice error">{error}</p>}
    <div ref={tableRef} className="table-wrap"><table className="finding-table"><thead><tr><th>Finding / device</th><th>Risk</th><th>Status</th><th>Detected</th><th>Review</th></tr></thead><tbody>{visible.map(c=><tr key={c.id}><td><strong>{c.summary}</strong><button className="device-link" onClick={()=>onDevice(c.deviceId)}>{names.get(c.deviceId)||c.deviceId}</button><small>{c.deviceId}</small></td><td><Badge tone={tone(c.risk)}>{c.risk}</Badge></td><td><Badge>{c.status}</Badge></td><td>{date(c.createdAt)}</td><td><button aria-label={`Inspect finding ${c.id}`} onClick={()=>{setSelected(null);setError("");setInspecting(!preview);setSelectedId(c.id)}}>Inspect & review</button></td></tr>)}</tbody></table></div>
    {!filtered.length&&<Empty>No findings match these filters.</Empty>}

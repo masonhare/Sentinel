@@ -1,0 +1,18 @@
+.filter-presets {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 18px 18px 0;
+}
+
+.filter-presets button {
+  padding: 6px 12px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  font-size: 12px;
+}
+
+.filter-presets button.chosen {
+  border-color: var(--teal);
+  color: var(--teal);
+}
