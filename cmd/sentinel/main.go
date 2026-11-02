@@ -90,6 +90,7 @@ func runWithConfig(ctx context.Context, cancel context.CancelFunc, cfg config.Co
 	server.RegisterNetworkReset(sentinel.ResetNetwork, sentinel.Learning() != nil)
 	server.RegisterRuntime(cfg)
 	server.RegisterLearning(sentinel.Learning(), cfg.CaptureToken)
+	server.RegisterAlerts(sentinel.AlertDispatcher())
 	if err := sentinel.Run(ctx, output); err != nil {
 		return err
 	}

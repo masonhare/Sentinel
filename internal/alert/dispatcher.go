@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -19,16 +20,18 @@ import (
 
 // Alert represents an event-driven operational notification dispatched to sinks.
 type Alert struct {
-	Timestamp time.Time          `json:"timestamp"`
-	DeviceID  string             `json:"deviceId"`
-	Risk      core.RiskLevel     `json:"risk"`
-	Severity  core.RiskLevel     `json:"severity"`
-	Summary   string             `json:"summary"`
-	ChangeID  string             `json:"changeId,omitempty"`
-	Status    core.ChangeStatus  `json:"status,omitempty"`
-	Evidence  []core.Observation `json:"evidence,omitempty"`
-	Text      string             `json:"text,omitempty"`
-	Content   string             `json:"content,omitempty"`
+	Timestamp   time.Time          `json:"timestamp"`
+	DeviceID    string             `json:"deviceId"`
+	Risk        core.RiskLevel     `json:"risk"`
+	Severity    core.RiskLevel     `json:"severity"`
+	Summary     string             `json:"summary"`
+	ChangeID    string             `json:"changeId,omitempty"`
+	Status      core.ChangeStatus  `json:"status,omitempty"`
+	Evidence    []core.Observation `json:"evidence,omitempty"`
+	Text        string             `json:"text,omitempty"`
+	Content     string             `json:"content,omitempty"`
+	Destination string             `json:"destination,omitempty"`
+	Protocol    string             `json:"protocol,omitempty"`
 }
 
 // NewAlert creates a standardized Alert from a core.BehavioralChange.
@@ -39,32 +42,40 @@ func NewAlert(change core.BehavioralChange, now time.Time) Alert {
 		now = now.UTC()
 	}
 	msg := fmt.Sprintf("[%s] %s: %s", strings.ToUpper(string(change.Risk)), change.DeviceID, change.Summary)
+	dest := ""
+	proto := ""
+	if len(change.Evidence) > 0 {
+		dest = change.Evidence[0].Destination
+		proto = change.Evidence[0].Protocol
+	}
 	return Alert{
-		Timestamp: now,
-		DeviceID:  change.DeviceID,
-		Risk:      change.Risk,
-		Severity:  change.Risk,
-		Summary:   change.Summary,
-		ChangeID:  change.ID,
-		Status:    change.Status,
-		Evidence:  append([]core.Observation(nil), change.Evidence...),
-		Text:      msg,
-		Content:   msg,
+		Timestamp:   now,
+		DeviceID:    change.DeviceID,
+		Risk:        change.Risk,
+		Severity:    change.Risk,
+		Summary:     change.Summary,
+		ChangeID:    change.ID,
+		Status:      change.Status,
+		Evidence:    change.Evidence,
+		Text:        msg,
+		Content:     msg,
+		Destination: dest,
+		Protocol:    proto,
 	}
 }
 
-// Sink defines the destination interface for dispatched operational alerts.
+// Sink defines the destination interface for dispatched alerts.
 type Sink interface {
 	Send(ctx context.Context, alert Alert) error
 }
 
-// LogSink outputs single-line structured JSON log entries for each alert.
+// LogSink outputs JSON-serialized alerts to an io.Writer.
 type LogSink struct {
-	writer io.Writer
 	mu     sync.Mutex
+	writer io.Writer
 }
 
-// NewLogSink creates a LogSink writing to the provided io.Writer.
+// NewLogSink creates a Sink that writes alerts as JSON lines to w.
 func NewLogSink(w io.Writer) *LogSink {
 	if w == nil {
 		w = io.Discard
@@ -94,6 +105,7 @@ type dispatchedState struct {
 	dispatchedAt time.Time
 	risk         core.RiskLevel
 	status       core.ChangeStatus
+	failed       bool
 }
 
 // Dispatcher manages alert filtering, deduplication, cooldown, and dispatching to sinks.
@@ -107,6 +119,7 @@ type Dispatcher struct {
 	sinks      []Sink
 	nowFunc    func() time.Time
 	sentAlerts map[string]dispatchedState
+	store      core.ChangeStore
 }
 
 // ResetHistory clears in-process notification deduplication for a fresh network.
@@ -174,6 +187,18 @@ func WithNowFunc(fn func() time.Time) Option {
 	}
 }
 
+// WithStore configures the change store for persisting notification delivery status.
+func WithStore(store core.ChangeStore) Option {
+	return func(d *Dispatcher) {
+		d.store = store
+	}
+}
+
+// WithChangeStore is an alias for WithStore.
+func WithChangeStore(store core.ChangeStore) Option {
+	return WithStore(store)
+}
+
 // NewDispatcher creates a new alert Dispatcher with default settings.
 func NewDispatcher(opts ...Option) *Dispatcher {
 	d := &Dispatcher{
@@ -187,6 +212,20 @@ func NewDispatcher(opts ...Option) *Dispatcher {
 		opt(d)
 	}
 	return d
+}
+
+// SetStore sets the change store for recording notification status.
+func (d *Dispatcher) SetStore(store core.ChangeStore) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	d.store = store
+}
+
+// Store returns the configured change store.
+func (d *Dispatcher) Store() core.ChangeStore {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	return d.store
 }
 
 // AddSink attaches a sink to the dispatcher.
@@ -247,7 +286,7 @@ func (d *Dispatcher) Dispatch(ctx context.Context, changes []core.BehavioralChan
 	minScore := riskScore(d.minRisk)
 
 	var toDispatch []Alert
-	var keys []string
+	var suppressedIDs []string
 
 	for _, change := range changes {
 		// Filter by minimum risk threshold
@@ -258,35 +297,49 @@ func (d *Dispatcher) Dispatch(ctx context.Context, changes []core.BehavioralChan
 		key := changeKey(change)
 		prev, exists := d.sentAlerts[key]
 
-		if exists {
+		// Only apply cooldown suppression if previous attempt succeeded (!prev.failed)
+		if exists && !prev.failed {
 			severityEscalated := riskScore(change.Risk) > riskScore(prev.risk)
 			statusReopened := isStatusReopened(prev.status, change.Status)
 			cooldownExpired := d.cooldown > 0 && now.Sub(prev.dispatchedAt) >= d.cooldown
 
 			if !severityEscalated && !statusReopened && !cooldownExpired {
-				// Suppressed by deduplication cooldown
+				if change.ID != "" {
+					suppressedIDs = append(suppressedIDs, change.ID)
+				}
 				continue
 			}
 		}
 
 		alert := NewAlert(change, now)
 		toDispatch = append(toDispatch, alert)
-		keys = append(keys, key)
-		// Update deduplication state under lock
-		d.sentAlerts[key] = dispatchedState{
-			dispatchedAt: now,
-			risk:         change.Risk,
-			status:       change.Status,
-		}
 	}
 
 	sinks := append([]Sink(nil), d.sinks...)
 	timeout := d.timeout
+	store := d.store
 	d.mu.Unlock()
+
+	// Record cooldown suppression in store
+	if store != nil {
+		for _, id := range suppressedIDs {
+			_, _ = store.UpdateNotification(ctx, id, core.NotificationSuppressedCooldown, now, "suppressed by cooldown")
+		}
+	}
 
 	if len(toDispatch) == 0 || len(sinks) == 0 {
 		return toDispatch, nil
 	}
+
+	// Mark qualifying alerts as queued
+	if store != nil {
+		for _, alert := range toDispatch {
+			if alert.ChangeID != "" {
+				_, _ = store.UpdateNotification(ctx, alert.ChangeID, core.NotificationQueued, now, "")
+			}
+		}
+	}
+
 	d.metricsMu.Lock()
 	d.metrics.Queued += uint64(len(toDispatch))
 	d.metricsMu.Unlock()
@@ -302,11 +355,29 @@ func (d *Dispatcher) Dispatch(ctx context.Context, changes []core.BehavioralChan
 	var dispatchErrors []error
 	for _, alert := range toDispatch {
 		if err := dispatchCtx.Err(); err != nil {
+			if store != nil && alert.ChangeID != "" {
+				_, _ = store.UpdateNotification(ctx, alert.ChangeID, core.NotificationFailed, now, err.Error())
+			}
+			key := alert.ChangeID
+			if key == "" {
+				key = fmt.Sprintf("%s:%s", alert.DeviceID, alert.Summary)
+			}
+			d.mu.Lock()
+			d.sentAlerts[key] = dispatchedState{
+				dispatchedAt: now,
+				risk:         alert.Risk,
+				status:       alert.Status,
+				failed:       true,
+			}
+			d.mu.Unlock()
+
 			if errors.Is(ctx.Err(), context.Canceled) {
 				return toDispatch, ctx.Err()
 			}
 			return toDispatch, err
 		}
+
+		var alertErrors []error
 		for _, sink := range sinks {
 			started := time.Now()
 			err := sink.Send(dispatchCtx, alert)
@@ -317,12 +388,123 @@ func (d *Dispatcher) Dispatch(ctx context.Context, changes []core.BehavioralChan
 				if errors.Is(ctx.Err(), context.Canceled) {
 					return toDispatch, ctx.Err()
 				}
+				alertErrors = append(alertErrors, err)
 				dispatchErrors = append(dispatchErrors, err)
+			}
+		}
+
+		key := alert.ChangeID
+		if key == "" {
+			key = fmt.Sprintf("%s:%s", alert.DeviceID, alert.Summary)
+		}
+
+		d.mu.Lock()
+		if len(alertErrors) > 0 {
+			d.sentAlerts[key] = dispatchedState{
+				dispatchedAt: now,
+				risk:         alert.Risk,
+				status:       alert.Status,
+				failed:       true,
+			}
+		} else {
+			d.sentAlerts[key] = dispatchedState{
+				dispatchedAt: now,
+				risk:         alert.Risk,
+				status:       alert.Status,
+				failed:       false,
+			}
+		}
+		d.mu.Unlock()
+
+		if store != nil && alert.ChangeID != "" {
+			if len(alertErrors) > 0 {
+				errStr := errors.Join(alertErrors...).Error()
+				_, _ = store.UpdateNotification(ctx, alert.ChangeID, core.NotificationFailed, now, errStr)
+			} else {
+				_, _ = store.UpdateNotification(ctx, alert.ChangeID, core.NotificationDelivered, now, "")
 			}
 		}
 	}
 
 	return toDispatch, errors.Join(dispatchErrors...)
+}
+
+// TestAlertResult captures the outcome of sending an operational test alert.
+type TestAlertResult struct {
+	Success bool   `json:"success"`
+	Sinks   int    `json:"sinks"`
+	Message string `json:"message"`
+	Error   string `json:"error,omitempty"`
+}
+
+// SendTestAlert dispatches an operational test alert to all configured sinks to verify delivery.
+func (d *Dispatcher) SendTestAlert(ctx context.Context) (TestAlertResult, error) {
+	if err := ctx.Err(); err != nil {
+		return TestAlertResult{Success: false, Error: err.Error()}, err
+	}
+
+	d.mu.Lock()
+	sinks := append([]Sink(nil), d.sinks...)
+	timeout := d.timeout
+	now := d.nowFunc().UTC()
+	d.mu.Unlock()
+
+	if len(sinks) == 0 {
+		return TestAlertResult{
+			Success: false,
+			Sinks:   0,
+			Message: "no notification sinks configured",
+			Error:   "no notification sinks configured",
+		}, errors.New("no notification sinks configured")
+	}
+
+	testAlert := Alert{
+		ChangeID:    "test-alert-" + strconv.FormatInt(now.UnixNano(), 10),
+		DeviceID:    "sentinel-system",
+		Summary:     "Operational test alert notification from Project Sentinel",
+		Risk:        core.RiskLow,
+		Status:      core.StatusDetected,
+		Timestamp:   now,
+		Destination: "self-test",
+		Protocol:    "internal",
+		Text:        "[INFO] sentinel-system: Operational test alert notification from Project Sentinel",
+		Content:     "[INFO] sentinel-system: Operational test alert notification from Project Sentinel",
+	}
+
+	dispatchCtx := ctx
+	var cancel context.CancelFunc
+	if timeout > 0 {
+		dispatchCtx, cancel = context.WithTimeout(ctx, timeout)
+		defer cancel()
+	}
+
+	var sinkErrors []error
+	for _, sink := range sinks {
+		started := time.Now()
+		err := sink.Send(dispatchCtx, testAlert)
+		if _, ok := sink.(*WebhookSink); ok {
+			d.recordWebhook(started, err)
+		}
+		if err != nil {
+			sinkErrors = append(sinkErrors, err)
+		}
+	}
+
+	if len(sinkErrors) > 0 {
+		err := errors.Join(sinkErrors...)
+		return TestAlertResult{
+			Success: false,
+			Sinks:   len(sinks),
+			Message: fmt.Sprintf("failed to deliver test alert to %d sink(s)", len(sinkErrors)),
+			Error:   err.Error(),
+		}, err
+	}
+
+	return TestAlertResult{
+		Success: true,
+		Sinks:   len(sinks),
+		Message: fmt.Sprintf("test alert successfully delivered to %d sink(s)", len(sinks)),
+	}, nil
 }
 
 func changeKey(c core.BehavioralChange) string {
@@ -348,13 +530,7 @@ func riskScore(r core.RiskLevel) int {
 }
 
 func isStatusReopened(prevStatus, currentStatus core.ChangeStatus) bool {
-	// Transitioned back to detected from another status
-	if prevStatus != currentStatus && currentStatus == core.StatusDetected {
-		return true
-	}
-	// Reopened from an explained or dismissed state into active review
-	if (prevStatus == core.StatusExplained || prevStatus == core.StatusDismissed) && currentStatus == core.StatusReviewing {
-		return true
-	}
-	return false
+	wasClosed := prevStatus == core.StatusExplained || prevStatus == core.StatusDismissed
+	isNowActive := currentStatus == core.StatusDetected || currentStatus == core.StatusReviewing
+	return wasClosed && isNowActive
 }

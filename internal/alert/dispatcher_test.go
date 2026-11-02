@@ -15,6 +15,7 @@ import (
 
 	"project-sentinel/internal/alert"
 	"project-sentinel/internal/core"
+	"project-sentinel/internal/store"
 )
 
 type memorySink struct {
@@ -428,4 +429,206 @@ func TestLogSinkStructuredOutput(t *testing.T) {
 	if parsed["changeId"] != "chg-log" {
 		t.Errorf("expected changeId chg-log, got %v", parsed["changeId"])
 	}
+}
+
+func TestDispatcher_NotificationStatusStoreIntegration(t *testing.T) {
+	ctx := context.Background()
+	chStore := store.NewChangeMemoryStore()
+
+	change := sampleChange("chg-notif-1", "device-1", core.RiskHigh, core.StatusDetected)
+	if err := chStore.Save(ctx, change); err != nil {
+		t.Fatalf("Save failed: %v", err)
+	}
+
+	sink := &memorySink{}
+	now := time.Date(2026, 10, 15, 12, 0, 0, 0, time.UTC)
+	clock := now
+	d := alert.NewDispatcher(
+		alert.WithMinRisk(core.RiskMedium),
+		alert.WithCooldown(time.Hour),
+		alert.WithSink(sink),
+		alert.WithStore(chStore),
+		alert.WithNowFunc(func() time.Time { return clock }),
+	)
+
+	// 1. Initial qualifying dispatch -> NotificationDelivered
+	alerts, err := d.Dispatch(ctx, []core.BehavioralChange{change})
+	if err != nil {
+		t.Fatalf("Dispatch failed: %v", err)
+	}
+	if len(alerts) != 1 {
+		t.Fatalf("expected 1 alert dispatched, got %d", len(alerts))
+	}
+
+	stored, err := chStore.Get(ctx, "chg-notif-1")
+	if err != nil {
+		t.Fatalf("Get failed: %v", err)
+	}
+	if stored.NotificationStatus != core.NotificationDelivered {
+		t.Errorf("expected status delivered, got %q", stored.NotificationStatus)
+	}
+	if !stored.NotifiedAt.Equal(now) {
+		t.Errorf("expected NotifiedAt %v, got %v", now, stored.NotifiedAt)
+	}
+	if stored.NotificationError != "" {
+		t.Errorf("expected empty NotificationError, got %q", stored.NotificationError)
+	}
+
+	// 2. Duplicate dispatch within cooldown -> NotificationSuppressedCooldown
+	clock = clock.Add(10 * time.Minute)
+	alerts, err = d.Dispatch(ctx, []core.BehavioralChange{change})
+	if err != nil {
+		t.Fatalf("Dispatch during cooldown failed: %v", err)
+	}
+	if len(alerts) != 0 {
+		t.Fatalf("expected 0 alerts during cooldown, got %d", len(alerts))
+	}
+
+	stored, err = chStore.Get(ctx, "chg-notif-1")
+	if err != nil {
+		t.Fatalf("Get after cooldown dispatch failed: %v", err)
+	}
+	if stored.NotificationStatus != core.NotificationSuppressedCooldown {
+		t.Errorf("expected status suppressed_cooldown, got %q", stored.NotificationStatus)
+	}
+	if !stored.NotifiedAt.Equal(clock) {
+		t.Errorf("expected NotifiedAt %v, got %v", clock, stored.NotifiedAt)
+	}
+}
+
+func TestDispatcher_RetryHandlingAfterFailure(t *testing.T) {
+	ctx := context.Background()
+	chStore := store.NewChangeMemoryStore()
+
+	change := sampleChange("chg-retry-1", "device-retry", core.RiskHigh, core.StatusDetected)
+	if err := chStore.Save(ctx, change); err != nil {
+		t.Fatalf("Save failed: %v", err)
+	}
+
+	now := time.Date(2026, 10, 15, 12, 0, 0, 0, time.UTC)
+	clock := now
+	flakySink := &memorySink{err: errors.New("upstream sink unavailable")}
+
+	d := alert.NewDispatcher(
+		alert.WithMinRisk(core.RiskMedium),
+		alert.WithCooldown(time.Hour),
+		alert.WithSink(flakySink),
+		alert.WithStore(chStore),
+		alert.WithNowFunc(func() time.Time { return clock }),
+	)
+
+	// 1. Dispatch fails -> NotificationFailed
+	_, err := d.Dispatch(ctx, []core.BehavioralChange{change})
+	if err == nil {
+		t.Fatal("expected dispatch error from flaky sink")
+	}
+
+	stored, err := chStore.Get(ctx, "chg-retry-1")
+	if err != nil {
+		t.Fatalf("Get failed: %v", err)
+	}
+	if stored.NotificationStatus != core.NotificationFailed {
+		t.Errorf("expected failed status, got %q", stored.NotificationStatus)
+	}
+	if !strings.Contains(stored.NotificationError, "upstream sink unavailable") {
+		t.Errorf("expected error message recorded, got %q", stored.NotificationError)
+	}
+
+	// 2. Retry within cooldown period (advance 5 mins):
+	// Because previous attempt failed, cooldown must NOT suppress the retry!
+	clock = clock.Add(5 * time.Minute)
+	flakySink.mu.Lock()
+	flakySink.err = nil // Fix the sink
+	flakySink.mu.Unlock()
+
+	alerts, err := d.Dispatch(ctx, []core.BehavioralChange{change})
+	if err != nil {
+		t.Fatalf("retry dispatch failed: %v", err)
+	}
+	if len(alerts) != 1 {
+		t.Fatalf("expected 1 alert on retry (not blocked by cooldown), got %d", len(alerts))
+	}
+
+	stored, err = chStore.Get(ctx, "chg-retry-1")
+	if err != nil {
+		t.Fatalf("Get after successful retry failed: %v", err)
+	}
+	if stored.NotificationStatus != core.NotificationDelivered {
+		t.Errorf("expected delivered status on retry success, got %q", stored.NotificationStatus)
+	}
+	if stored.NotificationError != "" {
+		t.Errorf("expected cleared error detail, got %q", stored.NotificationError)
+	}
+
+	// 3. Now that retry succeeded, subsequent attempt within cooldown IS suppressed!
+	clock = clock.Add(5 * time.Minute)
+	alerts, err = d.Dispatch(ctx, []core.BehavioralChange{change})
+	if err != nil {
+		t.Fatalf("dispatch after success failed: %v", err)
+	}
+	if len(alerts) != 0 {
+		t.Fatalf("expected suppressed duplicate after success, got %d", len(alerts))
+	}
+	stored, err = chStore.Get(ctx, "chg-retry-1")
+	if err != nil {
+		t.Fatalf("Get failed: %v", err)
+	}
+	if stored.NotificationStatus != core.NotificationSuppressedCooldown {
+		t.Errorf("expected suppressed_cooldown status, got %q", stored.NotificationStatus)
+	}
+}
+
+func TestDispatcher_SendTestAlert(t *testing.T) {
+	ctx := context.Background()
+
+	t.Run("no sinks configured", func(t *testing.T) {
+		d := alert.NewDispatcher()
+		res, err := d.SendTestAlert(ctx)
+		if err == nil {
+			t.Fatal("expected error with no sinks")
+		}
+		if res.Success {
+			t.Error("expected Success to be false")
+		}
+		if res.Sinks != 0 {
+			t.Errorf("expected Sinks 0, got %d", res.Sinks)
+		}
+	})
+
+	t.Run("success with sink", func(t *testing.T) {
+		mem := &memorySink{}
+		d := alert.NewDispatcher(alert.WithSink(mem))
+		res, err := d.SendTestAlert(ctx)
+		if err != nil {
+			t.Fatalf("unexpected error: %v", err)
+		}
+		if !res.Success {
+			t.Error("expected Success to be true")
+		}
+		if res.Sinks != 1 {
+			t.Errorf("expected Sinks 1, got %d", res.Sinks)
+		}
+		if len(mem.getAlerts()) != 1 {
+			t.Fatalf("expected 1 test alert in sink, got %d", len(mem.getAlerts()))
+		}
+		testAlert := mem.getAlerts()[0]
+		if !strings.Contains(testAlert.Summary, "Test") && !strings.Contains(testAlert.Summary, "test") {
+			t.Errorf("expected test alert summary, got %q", testAlert.Summary)
+		}
+	})
+
+	t.Run("sink failure", func(t *testing.T) {
+		errSink := &memorySink{err: errors.New("test webhook timeout")}
+		d := alert.NewDispatcher(alert.WithSink(errSink))
+		res, err := d.SendTestAlert(ctx)
+		if err == nil {
+			t.Fatal("expected error from failing sink")
+		}
+		if res.Success {
+			t.Error("expected Success false on failure")
+		}
+		if !strings.Contains(res.Error, "test webhook timeout") {
+			t.Errorf("expected error message in result, got %q", res.Error)
+		}
+	})
 }

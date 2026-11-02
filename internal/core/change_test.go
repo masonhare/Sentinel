@@ -23,6 +23,9 @@ func TestNewBehavioralChangeDefaultsToDetected(t *testing.T) {
 	if change.Status != StatusDetected {
 		t.Fatalf("expected status %q, got %q", StatusDetected, change.Status)
 	}
+	if change.NotificationStatus != NotificationNone {
+		t.Fatalf("expected default notification status %q, got %q", NotificationNone, change.NotificationStatus)
+	}
 }
 
 func TestBehavioralChangeValidationRejectsInvalidRisk(t *testing.T) {
@@ -36,6 +39,40 @@ func TestBehavioralChangeRequiresEvidence(t *testing.T) {
 	_, err := NewBehavioralChange("chg-1", "laptop-a", "unusual destination", RiskMedium, nil, time.Now())
 	if err == nil {
 		t.Fatal("expected missing evidence error")
+	}
+}
+
+func TestBehavioralChangeNotificationStatusValidation(t *testing.T) {
+	now := time.Date(2026, 9, 19, 12, 0, 0, 0, time.UTC)
+	base := BehavioralChange{
+		ID: "chg-1", DeviceID: "laptop-a", Summary: "unusual destination",
+		Risk: RiskMedium, Status: StatusDetected,
+		Evidence: []Observation{newObservation(now)}, CreatedAt: now, UpdatedAt: now,
+	}
+
+	validStatuses := []NotificationStatus{
+		"",
+		NotificationNone,
+		NotificationQueued,
+		NotificationDelivered,
+		NotificationSuppressedCooldown,
+		NotificationFailed,
+	}
+	for _, st := range validStatuses {
+		c := base
+		c.NotificationStatus = st
+		if err := c.Validate(); err != nil {
+			t.Errorf("expected valid notification status %q, got: %v", st, err)
+		}
+	}
+
+	invalidStatuses := []NotificationStatus{"sent", "unknown", "in_progress", "retry"}
+	for _, st := range invalidStatuses {
+		c := base
+		c.NotificationStatus = st
+		if err := c.Validate(); err == nil {
+			t.Errorf("expected invalid notification status error for %q", st)
+		}
 	}
 }
 
