@@ -26,7 +26,6 @@
   color: var(--text-muted);
 }
 
-
 .reviewer-name {
   display: flex;
   align-items: center;
@@ -42,4 +41,20 @@
   color: var(--text-primary);
   border: 1px solid var(--border);
   border-radius: 8px;
+}
+
+.char-warning {
+  color: var(--yellow);
+  font-size: 12px;
+}
+
+.char-warning.limit-reached {
+  color: var(--orange);
+  font-weight: 600;
+}
+
+.notes-actions {
+  display: flex;
+  gap: 8px;
+  margin-left: auto;
 }
