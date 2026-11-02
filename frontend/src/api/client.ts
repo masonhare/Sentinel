@@ -9,6 +9,7 @@ import type {
   HealthResponse,
   ApiOverview,
   RuntimeConfig,
+  ApiTestAlertResult,
 } from "./types";
 
 export const AUTH_TOKEN_STORAGE_KEY = "sentinel_auth_token";
@@ -155,3 +156,16 @@ export const getExplanation = (id: string, signal?: AbortSignal) =>
 // List views never fetch raw finding evidence or repeat detection baselines.
 export const getChangeSummaries = (signal?: AbortSignal) => getJson<ApiChange[]>("/api/changes?view=summary", { signal });
 export const getActivitySummary = (id: string, start: string, end: string, signal?: AbortSignal) => getJson<ApiActivitySummary>(`/api/observations/summary?${new URLSearchParams({ deviceId: id, start, end })}`, { signal });
+
+export const sendTestAlert = async (signal?: AbortSignal): Promise<ApiTestAlertResult> => {
+  const response = await fetch("/api/alerts/test", applyAuth({
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    signal,
+  }));
+  const body = (await response.json()) as ApiTestAlertResult;
+  if (!response.ok) {
+    throw new Error(body.message || body.error || `Test alert failed with status ${response.status}`);
+  }
+  return body;
+};

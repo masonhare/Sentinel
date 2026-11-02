@@ -667,6 +667,32 @@ export function DeviceDetail({
   );
 }
 
+function NotificationBadge({ change }: { change: ApiChange }) {
+  if (!change.notificationStatus || change.notificationStatus === "none") return null;
+  if (change.notificationStatus === "delivered") {
+    const tooltip = change.notifiedAt
+      ? `Delivered to alert sinks at ${date(change.notifiedAt)}`
+      : "Delivered to alert sinks";
+    return <Badge tone="green" title={tooltip}>Delivered</Badge>;
+  }
+  if (change.notificationStatus === "suppressed_cooldown") {
+    const tooltip = change.notifiedAt
+      ? `Suppressed by cooldown period at ${date(change.notifiedAt)}`
+      : "Suppressed by cooldown period";
+    return <Badge tone="yellow" title={tooltip}>Cooldown throttled</Badge>;
+  }
+  if (change.notificationStatus === "failed") {
+    const tooltip = change.notificationError
+      ? `Delivery failed: ${change.notificationError}`
+      : "Notification delivery failed";
+    return <Badge tone="orange" title={tooltip}>Delivery failed</Badge>;
+  }
+  if (change.notificationStatus === "queued") {
+    return <Badge tone="blue" title="Queued for alert dispatch">Queued</Badge>;
+  }
+  return null;
+}
+
 export function Alerts({findingStorage,devices,changes,search,review,onDevice,preview}: {
  findingStorage?: string;devices:ApiDevice[];changes:ApiChange[];search:string;review:(id:string,status:ApiChange["status"])=>Promise<void>;onDevice:(id:string)=>void;preview:boolean;
 }) {
@@ -718,14 +744,14 @@ export function Alerts({findingStorage,devices,changes,search,review,onDevice,pr
     </div><small>{filtered.length.toLocaleString()} matching findings</small></div>
    <BulkActions selected={checkedFindings} review={review} setChecked={setChecked} preview={preview} />
    {error&&!selectedId&&<p role="alert" className="notice error">{error}</p>}
-   <div ref={tableRef} className="table-wrap"><table className="finding-table"><thead><tr><th><div className="bulk-row"><input type="checkbox" aria-label="Select all findings on this page" checked={allVisibleChecked} onChange={toggleAllVisible} disabled={!visible.length}/><span>Finding / device</span></div></th><th>Risk</th><th>Status</th><th>Detected</th><th>Review</th></tr></thead><tbody>{visible.map(c=><tr key={c.id}><td><div className="bulk-row"><input type="checkbox" aria-label={`Select finding ${c.id}`} checked={checked.includes(c.id)} onChange={()=>toggleChecked(c.id)}/><div><strong>{c.summary}</strong><button className="device-link" onClick={()=>onDevice(c.deviceId)}>{names.get(c.deviceId)||c.deviceId}</button><small>{c.deviceId}</small></div></div></td><td><Badge tone={tone(c.risk)}>{c.risk}</Badge></td><td><Badge>{c.status}</Badge></td><td>{date(c.createdAt)}</td><td><button aria-label={`Inspect finding ${c.id}`} onClick={()=>{setSelected(null);setError("");setInspecting(!preview);setSelectedId(c.id)}}>Inspect & review</button></td></tr>)}</tbody></table></div>
+   <div ref={tableRef} className="table-wrap"><table className="finding-table"><thead><tr><th><div className="bulk-row"><input type="checkbox" aria-label="Select all findings on this page" checked={allVisibleChecked} onChange={toggleAllVisible} disabled={!visible.length}/><span>Finding / device</span></div></th><th>Risk</th><th>Status</th><th>Detected</th><th>Review</th></tr></thead><tbody>{visible.map(c=><tr key={c.id}><td><div className="bulk-row"><input type="checkbox" aria-label={`Select finding ${c.id}`} checked={checked.includes(c.id)} onChange={()=>toggleChecked(c.id)}/><div><strong>{c.summary}</strong><button className="device-link" onClick={()=>onDevice(c.deviceId)}>{names.get(c.deviceId)||c.deviceId}</button><small>{c.deviceId}</small></div></div></td><td><Badge tone={tone(c.risk)}>{c.risk}</Badge></td><td><div className="row" style={{gap:4}}><Badge>{c.status}</Badge><NotificationBadge change={c} /></div></td><td>{date(c.createdAt)}</td><td><button aria-label={`Inspect finding ${c.id}`} onClick={()=>{setSelected(null);setError("");setInspecting(!preview);setSelectedId(c.id)}}>Inspect & review</button></td></tr>)}</tbody></table></div>
    {!filtered.length&&<Empty>No findings match these filters.</Empty>}
    <div className="list-pagination"><span>{filtered.length?currentPage*pageSize+1:0}–{Math.min((currentPage+1)*pageSize,filtered.length)} of {filtered.length.toLocaleString()} · Newest first</span><div className="row"><button disabled={currentPage===0} onClick={()=>setPage(currentPage-1)}>Previous</button><span>Page {currentPage+1} of {lastPage+1}</span><button disabled={currentPage>=lastPage} onClick={()=>setPage(currentPage+1)}>Next</button></div></div>
   </div>
   {selectedId&&<ReviewDialog saving={saving} onClose={close}>
    {inspecting&&!selected?<p role="status">Loading selected finding…</p>:selected?<>
-    <div className="row"><Badge tone={tone(selected.risk)}>{selected.risk}</Badge><Badge>{selected.status}</Badge></div><h2>{selected.summary}</h2><p>{names.get(selected.deviceId)||selected.deviceId} · {selected.deviceId}</p>
-    <dl className="finding-audit"><dt>Detected</dt><dd>{date(selected.createdAt)}</dd><dt>Last updated</dt><dd>{date(selected.updatedAt)}</dd></dl>
+    <div className="row"><Badge tone={tone(selected.risk)}>{selected.risk}</Badge><Badge>{selected.status}</Badge><NotificationBadge change={selected} /></div><h2>{selected.summary}</h2><p>{names.get(selected.deviceId)||selected.deviceId} · {selected.deviceId}</p>
+    <dl className="finding-audit"><dt>Detected</dt><dd>{date(selected.createdAt)}</dd><dt>Last updated</dt><dd>{date(selected.updatedAt)}</dd>{selected.notificationStatus&&selected.notificationStatus!=="none"&&<><dt>Notification</dt><dd title={selected.notificationError||undefined}>{selected.notificationStatus==="delivered"?`Delivered${selected.notifiedAt?` (${date(selected.notifiedAt)})`:""}`:selected.notificationStatus==="suppressed_cooldown"?`Cooldown throttled${selected.notifiedAt?` (${date(selected.notifiedAt)})`:""}`:selected.notificationStatus==="failed"?`Delivery failed: ${selected.notificationError||"Sink error"}`:selected.notificationStatus}</dd></>}</dl>
     <h3>Supporting observations ({selected.evidence.length.toLocaleString()})</h3>
     <div className="review-evidence table-wrap"><table><thead><tr><th>Time</th><th>Destination</th><th>Protocol</th><th>Bytes</th><th>Connections</th></tr></thead><tbody>{selected.evidence.slice(0,25).map((o,i)=><tr key={i}><td>{date(o.observedAt)}</td><td>{o.destination}</td><td>{o.protocol}</td><td>{bytes(o.bytes)}</td><td>{o.connections}</td></tr>)}</tbody></table></div>
     {!selected.evidence.length&&<Empty>No attached observations.</Empty>}

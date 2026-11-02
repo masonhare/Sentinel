@@ -62,6 +62,16 @@ func (s *ChangeMemoryStore) Save(ctx context.Context, change core.BehavioralChan
 			change.CreatedAt = existing.CreatedAt
 			change.UpdatedAt = existing.UpdatedAt
 		}
+		if change.NotificationStatus == "" || change.NotificationStatus == core.NotificationNone {
+			if existing.NotificationStatus != "" && existing.NotificationStatus != core.NotificationNone {
+				change.NotificationStatus = existing.NotificationStatus
+				change.NotifiedAt = existing.NotifiedAt
+				change.NotificationError = existing.NotificationError
+			}
+		}
+	}
+	if change.NotificationStatus == "" {
+		change.NotificationStatus = core.NotificationNone
 	}
 	s.changes[change.ID] = copyChange(change)
 	return nil
@@ -83,6 +93,9 @@ func (s *ChangeMemoryStore) Get(ctx context.Context, id string) (core.Behavioral
 	if !ok {
 		return core.BehavioralChange{}, fmt.Errorf("%w: %q", core.ErrChangeNotFound, id)
 	}
+	if change.NotificationStatus == "" {
+		change.NotificationStatus = core.NotificationNone
+	}
 	return copyChange(change), nil
 }
 
@@ -99,6 +112,9 @@ func (s *ChangeMemoryStore) List(ctx context.Context) ([]core.BehavioralChange, 
 
 	changes := make([]core.BehavioralChange, 0, len(s.changes))
 	for _, change := range s.changes {
+		if change.NotificationStatus == "" {
+			change.NotificationStatus = core.NotificationNone
+		}
 		changes = append(changes, copyChange(change))
 	}
 
@@ -157,6 +173,41 @@ func (s *ChangeMemoryStore) UpdateReview(ctx context.Context, id string, update 
 	return copyChange(c), nil
 }
 
+// UpdateNotification atomically updates the notification lifecycle fields for a finding.
+func (s *ChangeMemoryStore) UpdateNotification(ctx context.Context, id string, status core.NotificationStatus, at time.Time, errDetail string) (core.BehavioralChange, error) {
+	if err := ctx.Err(); err != nil {
+		return core.BehavioralChange{}, err
+	}
+	if strings.TrimSpace(id) == "" {
+		return core.BehavioralChange{}, core.ErrInvalidChangeID
+	}
+	if !status.Valid() || status == "" {
+		return core.BehavioralChange{}, errors.New("invalid notification status")
+	}
+	stamp := at.UTC()
+	if stamp.IsZero() {
+		stamp = time.Now().UTC()
+	}
+
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	c, ok := s.changes[id]
+	if !ok {
+		return core.BehavioralChange{}, fmt.Errorf("%w: %q", core.ErrChangeNotFound, id)
+	}
+	c.NotificationStatus = status
+	c.NotifiedAt = stamp
+	c.NotificationError = errDetail
+	if stamp.After(c.UpdatedAt) {
+		c.UpdatedAt = stamp
+	} else {
+		c.UpdatedAt = c.UpdatedAt.Add(time.Nanosecond).UTC()
+	}
+	s.changes[id] = c
+	return copyChange(c), nil
+}
+
 func validateReview(ctx context.Context, id string, update core.ReviewUpdate, now time.Time) error {
 	if err := ctx.Err(); err != nil {
 		return err
@@ -178,6 +229,9 @@ func copyChange(change core.BehavioralChange) core.BehavioralChange {
 	if change.DetectedBaseline != nil {
 		b := copyBaselineSnapshot(*change.DetectedBaseline)
 		change.DetectedBaseline = &b
+	}
+	if change.NotificationStatus == "" {
+		change.NotificationStatus = core.NotificationNone
 	}
 	change.Evidence = append([]core.Observation(nil), change.Evidence...)
 	return change

@@ -34,6 +34,22 @@ const (
 	StatusDismissed ChangeStatus = "dismissed"
 )
 
+// NotificationStatus captures the lifecycle state of operational alert notifications.
+type NotificationStatus string
+
+const (
+	// NotificationNone indicates no notification was attempted for this finding.
+	NotificationNone NotificationStatus = "none"
+	// NotificationQueued indicates the notification is queued for dispatch.
+	NotificationQueued NotificationStatus = "queued"
+	// NotificationDelivered indicates the notification was successfully sent to configured sinks.
+	NotificationDelivered NotificationStatus = "delivered"
+	// NotificationSuppressedCooldown indicates the notification was suppressed by alert cooldown deduplication.
+	NotificationSuppressedCooldown NotificationStatus = "suppressed_cooldown"
+	// NotificationFailed indicates notification dispatch encountered an error.
+	NotificationFailed NotificationStatus = "failed"
+)
+
 // Observation is a single network behavior sample that supports a change.
 type Observation struct {
 	DeviceID    string
@@ -46,31 +62,35 @@ type Observation struct {
 
 // BehavioralChange describes a detected deviation in a device's behavior.
 type BehavioralChange struct {
-	DetectedBaseline *BaselineSnapshot
-	Notes            string
-	ReviewedBy       string
-	NotesUpdatedAt   time.Time
-	ID               string
-	DeviceID         string
-	Summary          string
-	Evidence         []Observation
-	Risk             RiskLevel
-	Status           ChangeStatus
-	CreatedAt        time.Time
-	UpdatedAt        time.Time
+	DetectedBaseline   *BaselineSnapshot
+	Notes              string
+	ReviewedBy         string
+	NotesUpdatedAt     time.Time
+	ID                 string
+	DeviceID           string
+	Summary            string
+	Evidence           []Observation
+	Risk               RiskLevel
+	Status             ChangeStatus
+	CreatedAt          time.Time
+	UpdatedAt          time.Time
+	NotificationStatus NotificationStatus
+	NotifiedAt         time.Time
+	NotificationError  string
 }
 
 // NewBehavioralChange normalizes caller input and returns only valid changes.
 func NewBehavioralChange(id string, deviceID string, summary string, risk RiskLevel, evidence []Observation, now time.Time) (BehavioralChange, error) {
 	change := BehavioralChange{
-		ID:        strings.TrimSpace(id),
-		DeviceID:  strings.TrimSpace(deviceID),
-		Summary:   strings.TrimSpace(summary),
-		Evidence:  evidence,
-		Risk:      risk,
-		Status:    StatusDetected,
-		CreatedAt: now.UTC(),
-		UpdatedAt: now.UTC(),
+		ID:                 strings.TrimSpace(id),
+		DeviceID:           strings.TrimSpace(deviceID),
+		Summary:            strings.TrimSpace(summary),
+		Evidence:           evidence,
+		Risk:               risk,
+		Status:             StatusDetected,
+		CreatedAt:          now.UTC(),
+		UpdatedAt:          now.UTC(),
+		NotificationStatus: NotificationNone,
 	}
 
 	if err := change.Validate(); err != nil {
@@ -98,6 +118,8 @@ func (c BehavioralChange) Validate() error {
 		return errors.New("change risk is invalid")
 	case !c.Status.Valid():
 		return errors.New("change status is invalid")
+	case !c.NotificationStatus.Valid():
+		return errors.New("change notification status is invalid")
 	case len(c.Evidence) == 0:
 		return errors.New("change evidence is required")
 	case c.CreatedAt.IsZero():
@@ -150,6 +172,16 @@ func (r RiskLevel) Valid() bool {
 func (s ChangeStatus) Valid() bool {
 	switch s {
 	case StatusDetected, StatusReviewing, StatusExplained, StatusDismissed:
+		return true
+	default:
+		return false
+	}
+}
+
+// Valid reports whether the notification status is recognized.
+func (s NotificationStatus) Valid() bool {
+	switch s {
+	case "", NotificationNone, NotificationQueued, NotificationDelivered, NotificationSuppressedCooldown, NotificationFailed:
 		return true
 	default:
 		return false

@@ -2,7 +2,7 @@ import { useViewState } from "./viewState";
 import { useState } from "react";
 import type { ReactNode } from "react";
 import { Badge, Icon } from "./ui";
-import { getAuthToken, setAuthToken } from "./api";
+import { getAuthToken, setAuthToken, sendTestAlert } from "./api";
 
 const defaults = {
   network: "192.168.1.0/24",
@@ -80,9 +80,35 @@ export default function Settings() {
   const [tokenInput, setTokenInput] = useState(() => getAuthToken());
   const [hasToken, setHasToken] = useState(() => Boolean(getAuthToken()));
   const [tokenMessage, setTokenMessage] = useState("");
+  const [testAlertLoading, setTestAlertLoading] = useState(false);
+  const [testAlertFeedback, setTestAlertFeedback] = useState<{
+    type: "success" | "error";
+    message: string;
+  } | null>(null);
+
   const dirty = Object.keys(defaults).filter(
     (k) => draft[k as keyof Preferences] !== saved[k as keyof Preferences],
   ).length;
+
+  async function handleSendTestAlert() {
+    setTestAlertLoading(true);
+    setTestAlertFeedback(null);
+    try {
+      const res = await sendTestAlert();
+      setTestAlertFeedback({
+        type: "success",
+        message: res.message || `Test alert sent successfully to ${res.sinks} sink(s).`,
+      });
+    } catch (err) {
+      setTestAlertFeedback({
+        type: "error",
+        message: err instanceof Error ? err.message : "Failed to dispatch test alert",
+      });
+    } finally {
+      setTestAlertLoading(false);
+    }
+  }
+
   function change<K extends keyof Preferences>(name: K, value: Preferences[K]) {
     setDraft((current) => ({ ...current, [name]: value }));
     setMessage("");
@@ -153,169 +179,119 @@ export default function Settings() {
   }
   return (
     <>
-      <div className="settings-title">
-        <div>
-          <h2>
-            Settings <Badge tone="teal">LOCAL PREVIEW</Badge>
-          </h2>
-          <p>
-            Tune how Sentinel learns normal behavior, records evidence, and
-            tells you when the network changes.
-          </p>
-        </div>
-        <Badge tone="green">DESIGN SETTINGS</Badge>
-      </div>
-      <div className="notice">
-        These controls save a design draft in this browser only. Capture
-        configuration, notifications, retention, accounts, and AI do not have
-        backend APIs yet.
-      </div>
-      <div className="two-columns settings-columns">
-        <div className="stack">
+      <div className="settings-layout">
+        <div className="settings-column">
           <SettingsCard
-            title="Network & capture"
-            subtitle="Choose what Sentinel observes and how traffic is collected."
-            icon="map"
+            title="Discovery & network scope"
+            subtitle="Define how Sentinel identifies subnets and observes local nodes."
+            icon="search"
+          >
+            {input(
+              "network",
+              "Monitored network range",
+              "CIDR notation. Only local broadcast or routed subnets.",
+            )}
+            {select("capture", "Capture interface", [
+              "en0 · Ethernet",
+              "en1 · Wi-Fi",
+              "bridge0 · Virtual",
+            ])}
+            {toggle(
+              "discover",
+              "Background discovery",
+              "Continuously resolve device names and ports",
+            )}
+          </SettingsCard>
+          <SettingsCard
+            title="Baseline & learning mode"
+            subtitle="Parameters that define normal network activity for your devices."
+            icon="analysis"
             badge="PREVIEW"
           >
-            <div className="two-columns">
-              {input(
-                "network",
-                "Monitored network",
-                "256 addresses · private IPv4 range",
-              )}
-              {select(
-                "capture",
-                "Capture interface",
-                ["en0 · Ethernet", "wlan0 · Wi-Fi"],
-                "Interface configuration is not connected.",
-              )}
-            </div>
-            <div className="inset">
-              <Icon name="globe" />
-              <div>
-                Passive capture configuration
-                <small>
-                  Metadata only. No capture interface is opened by this preview.
-                </small>
-              </div>
-            </div>
-            {check(
-              "discover",
-              "Discover new devices automatically",
-              "Preview preference; does not enable discovery.",
-            )}
-          </SettingsCard>
-          <SettingsCard
-            title="Behavioral baseline"
-            subtitle="Define how much routine activity Sentinel should learn before scoring changes."
-            icon="analysis"
-            badge="DRAFT"
-          >
-            {select(
-              "window",
-              "Learning window",
-              ["7 days", "14 days — recommended", "30 days"],
-              "Long enough to capture weekday and weekend patterns for a small network.",
-            )}
-            <div className="segmented">
-              {["Keep learning", "Lock baseline", "Scheduled"].map((v) => (
-                <button
-                  className={draft.baseline === v ? "selected" : ""}
-                  key={v}
-                  onClick={() => change("baseline", v)}
-                >
-                  {v}
-                </button>
-              ))}
-            </div>
+            {select("window", "Initial learning window", [
+              "7 days — minimal",
+              "14 days — recommended",
+              "30 days — thorough",
+            ])}
+            {select("baseline", "Ongoing baseline adaptation", [
+              "Lock after learning window",
+              "Keep learning",
+              "Manual retraining only",
+            ])}
             {toggle(
               "adapt",
-              "Adapt to recurring changes",
-              "Does not modify the running detector’s baseline.",
+              "Weekly seasonality",
+              "Model weekend and weekday differences separately",
             )}
-            <div className="mini-stats">
-              <div>
-                <strong>37</strong>
-                <small>Sample known devices</small>
-              </div>
-              <div>
-                <strong>1,284</strong>
-                <small>Sample relationships</small>
-              </div>
-              <div>
-                <strong className="green">92%</strong>
-                <small>Sample confidence</small>
-              </div>
-            </div>
-          </SettingsCard>
-          <SettingsCard
-            title="Anomaly detection"
-            subtitle="Set the evidence threshold for surfacing departures from normal behavior."
-            icon="eye"
-          >
             <label className="field">
-              <span className="row">
-                Anomaly sensitivity{" "}
-                <strong className="push teal">{draft.sensitivity}%</strong>
+              <span>
+                Sensitivity: <strong>{draft.sensitivity}%</strong>
               </span>
               <input
-                aria-label="Anomaly sensitivity"
                 type="range"
-                min="0"
-                max="100"
+                min="20"
+                max="95"
                 value={draft.sensitivity}
                 onChange={(e) => change("sensitivity", Number(e.target.value))}
               />
-              <div className="row">
-                <small>Fewer, higher-confidence alerts</small>
-                <small className="push">More subtle deviations</small>
-              </div>
+              <small>
+                Higher sensitivity detects subtle changes but increases false
+                positives.
+              </small>
             </label>
-            <hr />
-            <div className="two-columns">
-              {input(
-                "volume",
-                "New destination volume",
-                "Compared with each device’s usual peers",
-              )}
-              {input(
-                "traffic",
-                "Traffic change",
-                "Draft threshold; does not update detection",
-              )}
-            </div>
-            <div className="notice warning">
-              Thresholds are a design preview. The current detector uses its
-              configured rules.
-            </div>
-            {check(
-              "suppress",
-              "Suppress known software update bursts",
-              "Preview only; suppression is not implemented.",
-            )}
           </SettingsCard>
           <SettingsCard
-            title="AI-generated explanations"
-            subtitle="Turn detection evidence into plain-language summaries for faster review."
-            icon="analysis"
+            title="Triage heuristics"
+            subtitle="Tune thresholds for what gets surfaced as an anomalous event."
+            icon="filter"
+            badge="DRAFT"
+          >
+            {select("volume", "Volume spike threshold", [
+              "10 connections / 10 min",
+              "25 connections / 10 min",
+              "50 connections / 10 min",
+            ])}
+            {select("traffic", "Relative bandwidth deviation", [
+              "2.0× baseline",
+              "3.0× baseline",
+              "5.0× baseline",
+            ])}
+            {toggle(
+              "suppress",
+              "Cooldown repeat suppression",
+              "Suppress identical alerts for 15 minutes after initial detection",
+            )}
+          </SettingsCard>
+        </div>
+        <div className="settings-column">
+          <SettingsCard
+            title="AI Explanations"
+            subtitle="Drafting heuristics, models, and fallback behavior."
+            icon="sparkles"
             badge="OPTIONAL"
           >
             {toggle(
               "ai",
-              "Explain anomalies with AI",
-              "Preview only; no metadata is sent to an AI provider.",
+              "LLM Explanation drafts",
+              "Show natural-language drafts alongside rule-based descriptions",
             )}
-            <div className="inset">
-              <Icon name="shield" />
-              <small>
-                AI explanation generation is not connected. The analysis screen
-                summarizes existing findings.
-              </small>
+            <div className="notice warning">
+              Network summaries will be sent to the configured model endpoint.
+              No payload content or packet captures are included.
             </div>
+            <label className="field">
+              Provider endpoint
+              <input
+                value={
+                  draft.ai
+                    ? "https://api.openai.com/v1"
+                    : "Not configured (local fallback active)"
+                }
+                disabled
+              />
+              <small>Configured via environment variables on the backend.</small>
+            </label>
           </SettingsCard>
-        </div>
-        <div className="stack">
           <SettingsCard
             title="Alerts & notifications"
             subtitle="Route only actionable changes to the people who need them."
@@ -341,12 +317,23 @@ export default function Settings() {
             {toggle("slack", "Slack", "#network-alerts · preview channel")}
             {toggle("webhook", "Webhook", "Not configured")}
             <button
+              type="button"
               className="wide"
-              disabled
-              title="Notification delivery has no backend endpoint"
+              disabled={testAlertLoading}
+              onClick={() => void handleSendTestAlert()}
+              title="Dispatch a test alert to all configured notification sinks"
             >
-              Send test alert · unavailable
+              {testAlertLoading ? "Sending test alert…" : "Send test alert"}
             </button>
+            {testAlertFeedback && (
+              <p
+                role="status"
+                className={`notice ${testAlertFeedback.type === "success" ? "success" : "error"}`}
+                style={{ marginTop: 10, marginBottom: 0 }}
+              >
+                {testAlertFeedback.message}
+              </p>
+            )}
           </SettingsCard>
           <SettingsCard
             title="Data retention & privacy"
@@ -368,12 +355,12 @@ export default function Settings() {
             {check(
               "hash",
               "Hash device identifiers in exports",
-              "Draft preference; export hashing is not implemented.",
+              "Replace MAC addresses and hostnames with pseudonymous IDs",
             )}
             {check(
               "dns",
-              "Include DNS query names",
-              "Draft preference; does not alter stored observations.",
+              "Strip query parameters from DNS logs",
+              "Store domain names only without full request paths",
             )}
           </SettingsCard>
           <SettingsCard
@@ -471,7 +458,7 @@ export default function Settings() {
               setMessage("Defaults restored to the draft.");
             }}
           >
-            ↶ Reset defaults
+            ↩ Reset defaults
           </button>
           <button
             disabled={!dirty}

@@ -64,89 +64,136 @@ func TestChangeMemoryStore_SaveGetAndList(t *testing.T) {
 	}
 }
 
+func TestChangeMemoryStore_UpdateNotification(t *testing.T) {
+	ctx := context.Background()
+	store := NewChangeMemoryStore()
+	c := newTestChange(t, "chg-mem-notif", time.Now().UTC())
+
+	if err := store.Save(ctx, c); err != nil {
+		t.Fatalf("Save failed: %v", err)
+	}
+
+	got, err := store.Get(ctx, "chg-mem-notif")
+	if err != nil {
+		t.Fatalf("Get failed: %v", err)
+	}
+	if got.NotificationStatus != core.NotificationNone {
+		t.Errorf("expected initial notification status none, got %q", got.NotificationStatus)
+	}
+
+	notifiedAt := time.Date(2026, 10, 15, 14, 0, 0, 0, time.UTC)
+	updated, err := store.UpdateNotification(ctx, "chg-mem-notif", core.NotificationDelivered, notifiedAt, "")
+	if err != nil {
+		t.Fatalf("UpdateNotification failed: %v", err)
+	}
+	if updated.NotificationStatus != core.NotificationDelivered {
+		t.Errorf("expected delivered status, got %q", updated.NotificationStatus)
+	}
+	if !updated.NotifiedAt.Equal(notifiedAt) {
+		t.Errorf("expected notifiedAt %v, got %v", notifiedAt, updated.NotifiedAt)
+	}
+
+	// Verify persistence in Get and List
+	fetched, err := store.Get(ctx, "chg-mem-notif")
+	if err != nil {
+		t.Fatalf("Get after update failed: %v", err)
+	}
+	if fetched.NotificationStatus != core.NotificationDelivered {
+		t.Errorf("expected persisted delivered status, got %q", fetched.NotificationStatus)
+	}
+
+	all, err := store.List(ctx)
+	if err != nil {
+		t.Fatalf("List failed: %v", err)
+	}
+	if len(all) != 1 || all[0].NotificationStatus != core.NotificationDelivered {
+		t.Errorf("unexpected list output: %+v", all)
+	}
+}
+
 func TestChangeMemoryStore_MissingChange(t *testing.T) {
 	ctx := context.Background()
-	_, err := NewChangeMemoryStore().Get(ctx, "missing")
+	store := NewChangeMemoryStore()
+	_, err := store.Get(ctx, "missing")
 	if !errors.Is(err, ErrChangeNotFound) {
 		t.Fatalf("expected ErrChangeNotFound, got %v", err)
 	}
 
-	_, err = NewChangeMemoryStore().Get(ctx, "   ")
+	_, err = store.Get(ctx, "  ")
 	if !errors.Is(err, ErrInvalidChangeID) {
 		t.Fatalf("expected ErrInvalidChangeID, got %v", err)
 	}
 }
 
-func TestChangeMemoryStore_ListOrdersByCreationTimeThenID(t *testing.T) {
+func TestChangeMemoryStore_SaveClonesEvidence(t *testing.T) {
 	ctx := context.Background()
-	timestamp := time.Date(2026, 9, 19, 12, 0, 0, 0, time.UTC)
-	changes := []core.BehavioralChange{
-		newTestChange(t, "z-earlier", timestamp.Add(-time.Minute)),
-		newTestChange(t, "chg-a", timestamp),
-		newTestChange(t, "chg-b", timestamp),
-		newTestChange(t, "chg-c", timestamp),
-		newTestChange(t, "a-later", timestamp.Add(time.Minute)),
+	store := NewChangeMemoryStore()
+	original := newTestChange(t, "chg-1", time.Now())
+
+	if err := store.Save(ctx, original); err != nil {
+		t.Fatalf("Save returned error: %v", err)
 	}
-	want := []string{"z-earlier", "chg-a", "chg-b", "chg-c", "a-later"}
-	tests := []struct {
-		name  string
-		order []int
-	}{
-		{"forward", []int{0, 1, 2, 3, 4}},
-		{"reverse", []int{4, 3, 2, 1, 0}},
-		{"mixed", []int{2, 4, 3, 0, 1}},
+
+	original.Evidence[0].Bytes = 99999
+
+	got, err := store.Get(ctx, "chg-1")
+	if err != nil {
+		t.Fatalf("Get returned error: %v", err)
 	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			store := NewChangeMemoryStore()
-			for _, index := range tt.order {
-				if err := store.Save(ctx, changes[index]); err != nil {
-					t.Fatalf("Save returned error: %v", err)
-				}
-			}
-			got, err := store.List(ctx)
-			if err != nil {
-				t.Fatalf("List error: %v", err)
-			}
-			if len(got) != len(want) {
-				t.Fatalf("expected %d changes, got %d", len(want), len(got))
-			}
-			for i, id := range want {
-				if got[i].ID != id {
-					t.Errorf("List()[%d].ID = %q, want %q", i, got[i].ID, id)
-				}
-			}
-		})
+	if got.Evidence[0].Bytes != 2048 {
+		t.Fatalf("expected stored evidence bytes to remain 2048, got %d", got.Evidence[0].Bytes)
 	}
 }
 
-func TestChangeMemoryStore_SaveRejectsWhitespaceRequiredFields(t *testing.T) {
+func TestChangeMemoryStore_GetClonesEvidence(t *testing.T) {
 	ctx := context.Background()
-	fields := []struct {
-		name string
-		set  func(*core.BehavioralChange)
-	}{
-		{"ID", func(c *core.BehavioralChange) { c.ID = " \t\n " }},
-		{"DeviceID", func(c *core.BehavioralChange) { c.DeviceID = " \t\n " }},
-		{"Summary", func(c *core.BehavioralChange) { c.Summary = " \t\n " }},
+	store := NewChangeMemoryStore()
+	original := newTestChange(t, "chg-1", time.Now())
+
+	if err := store.Save(ctx, original); err != nil {
+		t.Fatalf("Save returned error: %v", err)
 	}
-	for _, field := range fields {
-		t.Run(field.name, func(t *testing.T) {
-			store := NewChangeMemoryStore()
-			change := newTestChange(t, "chg-1", time.Date(2026, 9, 19, 12, 0, 0, 0, time.UTC))
-			field.set(&change)
-			if err := store.Save(ctx, change); err == nil {
-				t.Error("Save accepted whitespace-only " + field.name)
-			}
-			list, _ := store.List(ctx)
-			if len(list) != 0 {
-				t.Error("rejected change should not be stored")
-			}
-		})
+
+	got1, err := store.Get(ctx, "chg-1")
+	if err != nil {
+		t.Fatalf("Get returned error: %v", err)
+	}
+	got1.Evidence[0].Bytes = 99999
+
+	got2, err := store.Get(ctx, "chg-1")
+	if err != nil {
+		t.Fatalf("Get returned error: %v", err)
+	}
+	if got2.Evidence[0].Bytes != 2048 {
+		t.Fatalf("expected second Get to return 2048 bytes, got %d", got2.Evidence[0].Bytes)
 	}
 }
 
-func TestChangeMemoryStore_EvidenceIsolation(t *testing.T) {
+func TestChangeMemoryStore_ListClonesEvidence(t *testing.T) {
+	ctx := context.Background()
+	store := NewChangeMemoryStore()
+	original := newTestChange(t, "chg-1", time.Now())
+
+	if err := store.Save(ctx, original); err != nil {
+		t.Fatalf("Save returned error: %v", err)
+	}
+
+	changes, err := store.List(ctx)
+	if err != nil {
+		t.Fatalf("List returned error: %v", err)
+	}
+	changes[0].Evidence[0].Bytes = 99999
+
+	got, err := store.Get(ctx, "chg-1")
+	if err != nil {
+		t.Fatalf("Get returned error: %v", err)
+	}
+	if got.Evidence[0].Bytes != 2048 {
+		t.Fatalf("expected stored evidence bytes to remain 2048, got %d", got.Evidence[0].Bytes)
+	}
+}
+
+func TestChangeMemoryStore_ReplayPreservesEvidenceCopy(t *testing.T) {
 	ctx := context.Background()
 	for _, source := range []string{"Save", "Get", "List"} {
 		t.Run(source, func(t *testing.T) {

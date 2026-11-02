@@ -78,6 +78,9 @@ func WithBaselineStore(s core.BaselineStore) Option {
 func WithChangeStore(s core.ChangeStore) Option {
 	return func(a *App) {
 		a.changeStore = s
+		if a.alertDispatcher != nil {
+			a.alertDispatcher.SetStore(s)
+		}
 	}
 }
 
@@ -99,6 +102,9 @@ func WithHealthChecker(h health.Checker) Option {
 func WithAlertDispatcher(d *alert.Dispatcher) Option {
 	return func(a *App) {
 		a.alertDispatcher = d
+		if a.alertDispatcher != nil && a.changeStore != nil {
+			a.alertDispatcher.SetStore(a.changeStore)
+		}
 	}
 }
 
@@ -152,6 +158,7 @@ func New(cfg config.Config, opts ...Option) (*App, error) {
 		alert.WithTimeout(timeout),
 		alert.WithCooldown(cooldown),
 		alert.WithSinks(sinks...),
+		alert.WithStore(chStore),
 	)
 
 	a := &App{
@@ -186,6 +193,9 @@ func New(cfg config.Config, opts ...Option) (*App, error) {
 		a.baselineStore = sBase
 		a.changeStore = sChange
 		a.detector, _ = detect.New(sBase, detect.DefaultConfig())
+		if a.alertDispatcher != nil {
+			a.alertDispatcher.SetStore(sChange)
+		}
 	}
 
 	// Wire configured collector source
@@ -195,6 +205,10 @@ func New(cfg config.Config, opts ...Option) (*App, error) {
 
 	for _, opt := range opts {
 		opt(a)
+	}
+
+	if a.alertDispatcher != nil && a.changeStore != nil {
+		a.alertDispatcher.SetStore(a.changeStore)
 	}
 
 	// Update derived services if components changed

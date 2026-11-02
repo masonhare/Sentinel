@@ -54,7 +54,6 @@ all evaluation metrics into final release demonstration artifacts.
 
 | ID | Priority | Task | Outcome |
 | --- | --- | --- | --- |
-| W7-01 | Highest | Operational Notification Delivery Status API & UI Indicators | Persists alert dispatch outcomes and exposes delivery state via HTTP API and finding review dialog badges (`Delivered`, `Cooldown Throttled`, `Failed`). |
 | W7-02 | High | Frontend Quality, Accessibility & Workflow Test Suite | Automated component and triage workflow test suite with Vitest / Testing Library, WCAG 2.1 AA accessibility verification, and keyboard navigation. |
 | W7-03 | High | Live System Diagnostics & Operational Telemetry Dashboard | Frontend diagnostics view consuming `GET /api/health/diagnostics` displaying streaming buffer capacity, packet drop rates, SQLite WAL checkpoints, and webhook latency. |
 | W7-04 | Medium | Automated Baseline Drift Detection & Re-baselining Proposals | Background drift analyzer identifying legitimate device behavior evolution and generating reviewable re-baselining candidates without network resets. |
@@ -72,7 +71,9 @@ None
 
 ## Done
 
-None
+| ID | Priority | Task | Outcome | Completed |
+| --- | --- | --- | --- | --- |
+| W7-01 | Highest | Operational Notification Delivery Status API & UI Indicators | Persists alert dispatch outcomes (`delivered`, `suppressed_cooldown`, `failed`, `queued`, `none`) in core types and SQLite database with backward-compatible schema migration; exposes notification fields across `GET /api/changes` endpoints; implements `POST /api/alerts/test` for live sink validation; renders status badges with hover tooltips in finding review modals and table rows; activates interactive "Send test alert" control in Settings. | Week 7 |
 
 ---
 
@@ -85,7 +86,7 @@ Acceptance criteria:
 - SQLite finding schema migration adds notification audit columns preserving backward compatibility with existing databases.
 - `GET /api/changes` and `GET /api/changes/{id}` serialize notification fields in camelCase JSON.
 - `POST /api/alerts/test` triggers a controlled test alert to all configured sinks with validation feedback, activating the disabled "Send test alert" control in Settings.
-- Finding detail modal in `frontend/src/pages.tsx` renders a visual notification status badge with tooltip details (e.g., "Delivered to Slack webhook at 14:02 UTC", "Suppressed by 15m cooldown").
+- Finding detail modal in `frontend/src/pages.tsx` renders a visual notification status badge with tooltip details (e.g., "Delivered to alert sinks at ...", "Suppressed by cooldown period", "Delivery failed: ...").
 - Unit and HTTP integration tests verify notification persistence, retry handling, status serialization, and UI rendering.
 
 Files expected:

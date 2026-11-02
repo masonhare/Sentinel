@@ -145,3 +145,8 @@ li {
   white-space: nowrap;
   border: 0;
 }
+.notice.success {
+  background: #102d24;
+  border-color: #1a5c4c;
+  color: #a4ebd8;
+}

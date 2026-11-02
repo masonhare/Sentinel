@@ -7,6 +7,7 @@ import (
 	"net/http/httptest"
 	"path/filepath"
 	"reflect"
+	"strings"
 	"testing"
 	"time"
 
@@ -94,12 +95,12 @@ func TestChangesListFiltersAndDetail(t *testing.T) {
 			if err := json.Unmarshal(w.Body.Bytes(), &fields); err != nil {
 				t.Fatal(err)
 			}
-			for _, key := range []string{"id", "deviceId", "summary", "evidence", "risk", "status", "createdAt", "updatedAt", "notes", "reviewedBy", "notesUpdatedAt"} {
+			for _, key := range []string{"id", "deviceId", "summary", "evidence", "risk", "status", "createdAt", "updatedAt", "notes", "reviewedBy", "notesUpdatedAt", "notificationStatus", "notifiedAt"} {
 				if fields[key] == nil {
 					t.Fatalf("missing %s", key)
 				}
 			}
-			if len(fields) != 11 {
+			if len(fields) != 13 {
 				t.Fatalf("unexpected fields: %v", fields)
 			}
 			var detail changeResponse
@@ -182,5 +183,66 @@ func TestChangesStoreFailure(t *testing.T) {
 	s.Handler().ServeHTTP(wList, httptest.NewRequest("GET", "/api/changes", nil))
 	if wList.Code != 500 || wList.Body.String() != "{\"error\":\"unable to retrieve behavioral changes\"}\n" {
 		t.Fatalf("error response: %d %s", wList.Code, wList.Body.String())
+	}
+}
+
+func TestChangesSerialization_NotificationFields(t *testing.T) {
+	for _, target := range createTestChangeStores(t) {
+		t.Run(target.name, func(t *testing.T) {
+			s, _ := New(8080, time.Second, nil)
+			now := time.Date(2026, 10, 15, 12, 0, 0, 0, time.UTC)
+			notified := now.Add(5 * time.Minute)
+
+			c := core.BehavioralChange{
+				ID:                 "chg-notif-test",
+				DeviceID:           "printer-1",
+				Summary:            "abnormal print spool volume",
+				Risk:               core.RiskHigh,
+				Status:             core.StatusDetected,
+				CreatedAt:          now,
+				UpdatedAt:          now,
+				NotificationStatus: core.NotificationDelivered,
+				NotifiedAt:         notified,
+				NotificationError:  "",
+				Evidence: []core.Observation{
+					{DeviceID: "printer-1", Destination: "print.local", Protocol: "raw", Bytes: 10000, Connections: 1, ObservedAt: now},
+				},
+			}
+			if err := target.store.Save(context.Background(), c); err != nil {
+				t.Fatal(err)
+			}
+			s.RegisterChanges(target.store)
+
+			// 1. Check GET /api/changes/{id}
+			w := httptest.NewRecorder()
+			s.Handler().ServeHTTP(w, httptest.NewRequest("GET", "/api/changes/chg-notif-test", nil))
+			if w.Code != 200 {
+				t.Fatalf("expected 200, got %d", w.Code)
+			}
+			var detail map[string]any
+			if err := json.Unmarshal(w.Body.Bytes(), &detail); err != nil {
+				t.Fatalf("unmarshal detail: %v", err)
+			}
+			if detail["notificationStatus"] != "delivered" {
+				t.Errorf("expected notificationStatus delivered, got %v", detail["notificationStatus"])
+			}
+			if detail["notifiedAt"] == nil || !strings.Contains(detail["notifiedAt"].(string), "2026-10-15T12:05:00Z") {
+				t.Errorf("expected notifiedAt RFC3339 timestamp, got %v", detail["notifiedAt"])
+			}
+
+			// 2. Check GET /api/changes
+			wList := httptest.NewRecorder()
+			s.Handler().ServeHTTP(wList, httptest.NewRequest("GET", "/api/changes", nil))
+			if wList.Code != 200 {
+				t.Fatalf("expected 200, got %d", wList.Code)
+			}
+			var list []map[string]any
+			if err := json.Unmarshal(wList.Body.Bytes(), &list); err != nil {
+				t.Fatalf("unmarshal list: %v", err)
+			}
+			if len(list) != 1 || list[0]["notificationStatus"] != "delivered" {
+				t.Errorf("expected notificationStatus in list, got %+v", list)
+			}
+		})
 	}
 }

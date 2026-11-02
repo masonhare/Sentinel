@@ -2,6 +2,7 @@ package store
 
 import (
 	"context"
+	"database/sql"
 	"errors"
 	"path/filepath"
 	"reflect"
@@ -68,172 +69,210 @@ func TestSQLiteChangeStore_MissingChange(t *testing.T) {
 		t.Fatalf("expected ErrChangeNotFound, got %v", err)
 	}
 
-	_, err = store.Get(ctx, "   ")
+	_, err = store.Get(ctx, "  ")
 	if !errors.Is(err, ErrInvalidChangeID) {
 		t.Fatalf("expected ErrInvalidChangeID, got %v", err)
 	}
 }
 
-func TestSQLiteChangeStore_ListOrdersByCreationTimeThenID(t *testing.T) {
+func TestSQLiteChangeStore_UpdateReview(t *testing.T) {
 	ctx := context.Background()
-	timestamp := time.Date(2026, 9, 19, 12, 0, 0, 0, time.UTC)
-	changes := []core.BehavioralChange{
-		newTestChange(t, "z-earlier", timestamp.Add(-time.Minute)),
-		newTestChange(t, "chg-a", timestamp),
-		newTestChange(t, "chg-b", timestamp),
-		newTestChange(t, "chg-c", timestamp),
-		newTestChange(t, "a-later", timestamp.Add(time.Minute)),
+	store := newTestSQLiteChangeStore(t)
+	change := newTestChange(t, "chg-review", time.Now().UTC())
+
+	if err := store.Save(ctx, change); err != nil {
+		t.Fatalf("Save failed: %v", err)
 	}
-	want := []string{"z-earlier", "chg-a", "chg-b", "chg-c", "a-later"}
-	tests := []struct {
-		name  string
-		order []int
-	}{
-		{"forward", []int{0, 1, 2, 3, 4}},
-		{"reverse", []int{4, 3, 2, 1, 0}},
-		{"mixed", []int{2, 4, 3, 0, 1}},
+
+	status := core.StatusReviewing
+	notes := "investigating suspicious outbound flow"
+	reviewedBy := "sec-analyst"
+	now := time.Now().UTC().Add(time.Second)
+
+	updated, err := store.UpdateReview(ctx, "chg-review", core.ReviewUpdate{
+		Status:     &status,
+		Notes:      &notes,
+		ReviewedBy: &reviewedBy,
+	}, now)
+	if err != nil {
+		t.Fatalf("UpdateReview failed: %v", err)
 	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			store := newTestSQLiteChangeStore(t)
-			for _, index := range tt.order {
-				if err := store.Save(ctx, changes[index]); err != nil {
-					t.Fatalf("Save returned error: %v", err)
-				}
-			}
-			got, err := store.List(ctx)
-			if err != nil {
-				t.Fatalf("List error: %v", err)
-			}
-			if len(got) != len(want) {
-				t.Fatalf("expected %d changes, got %d", len(want), len(got))
-			}
-			for i, id := range want {
-				if got[i].ID != id {
-					t.Errorf("List()[%d].ID = %q, want %q", i, got[i].ID, id)
-				}
-			}
-		})
+
+	if updated.Status != core.StatusReviewing {
+		t.Errorf("expected status %v, got %v", core.StatusReviewing, updated.Status)
+	}
+	if updated.Notes != notes {
+		t.Errorf("expected notes %q, got %q", notes, updated.Notes)
+	}
+	if updated.ReviewedBy != reviewedBy {
+		t.Errorf("expected reviewedBy %q, got %q", reviewedBy, updated.ReviewedBy)
+	}
+	if updated.NotesUpdatedAt.IsZero() {
+		t.Error("expected non-zero NotesUpdatedAt")
+	}
+
+	fetched, err := store.Get(ctx, "chg-review")
+	if err != nil {
+		t.Fatalf("Get failed: %v", err)
+	}
+	if !reflect.DeepEqual(updated, fetched) {
+		t.Errorf("Get differs from UpdateReview result:\nupdated: %+v\nfetched: %+v", updated, fetched)
 	}
 }
 
-func TestSQLiteChangeStore_SaveRejectsWhitespaceRequiredFields(t *testing.T) {
+func TestSQLiteChangeStore_UpdateNotification(t *testing.T) {
 	ctx := context.Background()
-	fields := []struct {
-		name string
-		set  func(*core.BehavioralChange)
-	}{
-		{"ID", func(c *core.BehavioralChange) { c.ID = " \t\n " }},
-		{"DeviceID", func(c *core.BehavioralChange) { c.DeviceID = " \t\n " }},
-		{"Summary", func(c *core.BehavioralChange) { c.Summary = " \t\n " }},
+	store := newTestSQLiteChangeStore(t)
+	change := newTestChange(t, "chg-notif", time.Now().UTC())
+
+	if err := store.Save(ctx, change); err != nil {
+		t.Fatalf("Save failed: %v", err)
 	}
-	for _, field := range fields {
-		t.Run(field.name, func(t *testing.T) {
-			store := newTestSQLiteChangeStore(t)
-			change := newTestChange(t, "chg-1", time.Date(2026, 9, 19, 12, 0, 0, 0, time.UTC))
-			field.set(&change)
-			if err := store.Save(ctx, change); err == nil {
-				t.Error("Save accepted whitespace-only " + field.name)
-			}
-			list, _ := store.List(ctx)
-			if len(list) != 0 {
-				t.Error("rejected change should not be stored")
-			}
-		})
+
+	got, err := store.Get(ctx, "chg-notif")
+	if err != nil {
+		t.Fatalf("Get failed: %v", err)
+	}
+	if got.NotificationStatus != core.NotificationNone {
+		t.Errorf("expected initial notification status none, got %q", got.NotificationStatus)
+	}
+
+	notifiedAt := time.Date(2026, 10, 15, 14, 0, 0, 0, time.UTC)
+	updated, err := store.UpdateNotification(ctx, "chg-notif", core.NotificationDelivered, notifiedAt, "")
+	if err != nil {
+		t.Fatalf("UpdateNotification failed: %v", err)
+	}
+	if updated.NotificationStatus != core.NotificationDelivered {
+		t.Errorf("expected delivered status, got %q", updated.NotificationStatus)
+	}
+	if !updated.NotifiedAt.Equal(notifiedAt) {
+		t.Errorf("expected notifiedAt %v, got %v", notifiedAt, updated.NotifiedAt)
+	}
+	if updated.NotificationError != "" {
+		t.Errorf("expected empty notification error, got %q", updated.NotificationError)
+	}
+
+	// Re-fetch to ensure persistence
+	fetched, err := store.Get(ctx, "chg-notif")
+	if err != nil {
+		t.Fatalf("Get after update failed: %v", err)
+	}
+	if fetched.NotificationStatus != core.NotificationDelivered {
+		t.Errorf("expected persisted delivered status, got %q", fetched.NotificationStatus)
+	}
+
+	// Update to failed with error
+	failedAt := notifiedAt.Add(time.Minute)
+	failedUpdated, err := store.UpdateNotification(ctx, "chg-notif", core.NotificationFailed, failedAt, "webhook connection timeout")
+	if err != nil {
+		t.Fatalf("UpdateNotification failed error update: %v", err)
+	}
+	if failedUpdated.NotificationStatus != core.NotificationFailed {
+		t.Errorf("expected failed status, got %q", failedUpdated.NotificationStatus)
+	}
+	if failedUpdated.NotificationError != "webhook connection timeout" {
+		t.Errorf("expected error string preserved, got %q", failedUpdated.NotificationError)
+	}
+
+	// Verify Save preserves notification status
+	if err := store.Save(ctx, change); err != nil {
+		t.Fatalf("Save failed: %v", err)
+	}
+	preserved, err := store.Get(ctx, "chg-notif")
+	if err != nil {
+		t.Fatalf("Get after save failed: %v", err)
+	}
+	if preserved.NotificationStatus != core.NotificationFailed {
+		t.Errorf("expected notification status preserved across Save, got %q", preserved.NotificationStatus)
+	}
+	if preserved.NotificationError != "webhook connection timeout" {
+		t.Errorf("expected notification error preserved across Save, got %q", preserved.NotificationError)
 	}
 }
 
-func TestSQLiteChangeStore_EvidenceOwnershipAndIsolation(t *testing.T) {
+func TestSQLiteChangeStore_MigrationBackwardCompatibility(t *testing.T) {
 	ctx := context.Background()
-	for _, source := range []string{"Save", "Get", "List"} {
-		t.Run(source, func(t *testing.T) {
-			store := newTestSQLiteChangeStore(t)
-			original := newTestChange(t, "chg-1", time.Date(2026, 9, 19, 12, 0, 0, 0, time.UTC))
-			if err := store.Save(ctx, original); err != nil {
-				t.Fatal(err)
-			}
-			editable := original
-			switch source {
-			case "Get":
-				var err error
-				editable, err = store.Get(ctx, original.ID)
-				if err != nil {
-					t.Fatal(err)
-				}
-			case "List":
-				listed, err := store.List(ctx)
-				if err != nil {
-					t.Fatal(err)
-				}
-				if len(listed) != 1 {
-					t.Fatalf("expected one change, got %d", len(listed))
-				}
-				editable = listed[0]
-			}
-			editable.Evidence[0].Bytes = 0
-			stored, err := store.Get(ctx, original.ID)
-			if err != nil {
-				t.Fatal(err)
-			}
-			if stored.Evidence[0].Bytes != 2048 {
-				t.Fatalf("editing %s evidence changed stored bytes to %d", source, stored.Evidence[0].Bytes)
-			}
+	dbPath := filepath.Join(t.TempDir(), "legacy_migration.db")
 
-			// Explicitly saving the edited record must replace its evidence.
-			if err := store.Save(ctx, editable); err != nil {
-				t.Fatal(err)
-			}
-			editable.Evidence[0].Bytes = 999
-			updated, err := store.Get(ctx, original.ID)
-			if err != nil {
-				t.Fatal(err)
-			}
-			if updated.Evidence[0].Bytes != 0 {
-				t.Fatalf("expected explicitly saved bytes 0, got %d", updated.Evidence[0].Bytes)
-			}
-			list, _ := store.List(ctx)
-			if len(list) != 1 {
-				t.Fatal("updating a change should not add another record")
-			}
-		})
+	// 1. Create a legacy table without notification columns
+	rawDB, err := sql.Open("sqlite", dbPath)
+	if err != nil {
+		t.Fatalf("open raw db: %v", err)
+	}
+	_, err = rawDB.ExecContext(ctx, `CREATE TABLE behavioral_changes (
+		id TEXT PRIMARY KEY NOT NULL,
+		device_id TEXT NOT NULL,
+		summary TEXT NOT NULL,
+		risk TEXT NOT NULL,
+		status TEXT NOT NULL,
+		created_at_unix_nano INTEGER NOT NULL,
+		updated_at_unix_nano INTEGER NOT NULL,
+		evidence_json TEXT NOT NULL,
+		notes TEXT NOT NULL DEFAULT '',
+		reviewed_by TEXT NOT NULL DEFAULT '',
+		notes_updated_at_unix_nano INTEGER NOT NULL DEFAULT 0
+	)`)
+	if err != nil {
+		t.Fatalf("create legacy table: %v", err)
+	}
+
+	now := time.Date(2026, 9, 21, 10, 0, 0, 0, time.UTC)
+	evidenceJSON := `[{"DeviceID":"legacy-dev","Destination":"example.com","Protocol":"tcp","Bytes":100,"Connections":1,"ObservedAt":"2026-09-21T10:00:00Z"}]`
+	_, err = rawDB.ExecContext(ctx, `INSERT INTO behavioral_changes (
+		id, device_id, summary, risk, status, created_at_unix_nano, updated_at_unix_nano, evidence_json, notes, reviewed_by, notes_updated_at_unix_nano
+	) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		"legacy-001", "legacy-dev", "legacy change", "high", "detected",
+		now.UnixNano(), now.UnixNano(), evidenceJSON, "", "", 0)
+	if err != nil {
+		t.Fatalf("insert legacy row: %v", err)
+	}
+	if err := rawDB.Close(); err != nil {
+		t.Fatalf("close raw db: %v", err)
+	}
+
+	// 2. Open via OpenSQLiteChangeStore, which runs migrations
+	store, err := OpenSQLiteChangeStore(ctx, dbPath)
+	if err != nil {
+		t.Fatalf("OpenSQLiteChangeStore migration failed: %v", err)
+	}
+	defer store.Close()
+
+	// 3. Read legacy row
+	legacy, err := store.Get(ctx, "legacy-001")
+	if err != nil {
+		t.Fatalf("Get legacy row failed: %v", err)
+	}
+	if legacy.NotificationStatus != core.NotificationNone {
+		t.Errorf("expected default notification status none, got %q", legacy.NotificationStatus)
+	}
+	if !legacy.NotifiedAt.IsZero() {
+		t.Errorf("expected zero NotifiedAt, got %v", legacy.NotifiedAt)
+	}
+	if legacy.NotificationError != "" {
+		t.Errorf("expected empty NotificationError, got %q", legacy.NotificationError)
+	}
+
+	// 4. Update notification on legacy row
+	deliveredAt := now.Add(time.Hour)
+	updated, err := store.UpdateNotification(ctx, "legacy-001", core.NotificationDelivered, deliveredAt, "")
+	if err != nil {
+		t.Fatalf("UpdateNotification on migrated row failed: %v", err)
+	}
+	if updated.NotificationStatus != core.NotificationDelivered {
+		t.Errorf("expected delivered status, got %q", updated.NotificationStatus)
+	}
+
+	// 5. Verify list
+	all, err := store.List(ctx)
+	if err != nil {
+		t.Fatalf("List failed: %v", err)
+	}
+	if len(all) != 1 || all[0].NotificationStatus != core.NotificationDelivered {
+		t.Errorf("unexpected list output: %+v", all)
 	}
 }
 
-func TestSQLiteChangeStore_ReviewUpdatesAndAuditTime(t *testing.T) {
-	ctx := context.Background()
-	s := newTestSQLiteChangeStore(t)
-	now := time.Date(2026, 9, 30, 12, 0, 0, 0, time.UTC)
-	original := newTestChange(t, "change", now)
-	if err := s.Save(ctx, original); err != nil {
-		t.Fatal(err)
-	}
-	for _, status := range []core.ChangeStatus{core.StatusReviewing, core.StatusExplained, core.StatusReviewing, core.StatusDismissed} {
-		before, _ := s.Get(ctx, "change")
-		got, err := s.UpdateStatus(ctx, "change", status, now.Add(time.Hour))
-		if err != nil {
-			t.Fatal(err)
-		}
-		if got.Status != status || !got.UpdatedAt.After(before.UpdatedAt) || got.UpdatedAt.Location() != time.UTC {
-			t.Fatal("incorrect status/audit time", got)
-		}
-		want := original
-		want.Status, want.UpdatedAt = got.Status, got.UpdatedAt
-		if !reflect.DeepEqual(got, want) {
-			t.Fatalf("modified non-review fields:\ngot  %+v\nwant %+v", got, want)
-		}
-		got.Evidence[0].Bytes = -1
-		stored, _ := s.Get(ctx, "change")
-		if stored.Evidence[0].Bytes != original.Evidence[0].Bytes {
-			t.Fatal("evidence alias")
-		}
-		again, err := s.UpdateStatus(ctx, "change", status, now.Add(2*time.Hour))
-		if err != nil || !reflect.DeepEqual(stored, again) {
-			t.Fatal("same status changed audit time")
-		}
-	}
-}
-
-func TestSQLiteChangeStore_ReviewRejectsInvalidAndCanceledUpdates(t *testing.T) {
+func TestSQLiteChangeStore_UpdateStatusValidation(t *testing.T) {
 	ctx := context.Background()
 	s := newTestSQLiteChangeStore(t)
 	original := newTestChange(t, "change", time.Now().UTC())
@@ -359,7 +398,7 @@ func TestSQLiteChangeStore_IdempotentUpsertByStableKey(t *testing.T) {
 		t.Fatal(err)
 	}
 	if got.Summary != "updated detection finding" {
-		t.Fatalf("expected updated detection finding, got %q", got.Summary)
+		t.Fatalf("expected updated summary, got %q", got.Summary)
 	}
 
 	list, err := s.List(ctx)

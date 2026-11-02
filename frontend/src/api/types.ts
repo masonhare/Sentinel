@@ -28,6 +28,16 @@ export type ApiChange = {
   reviewedBy?: string;
   notesUpdatedAt?: string | null;
   detectedBaseline?: ApiBaseline;
+  notificationStatus?: "none" | "queued" | "delivered" | "suppressed_cooldown" | "failed";
+  notifiedAt?: string | null;
+  notificationError?: string | null;
+};
+
+export type ApiTestAlertResult = {
+  success: boolean;
+  sinks: number;
+  message: string;
+  error?: string;
 };
 
 export type ApiDevice = {

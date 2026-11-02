@@ -152,11 +152,17 @@ export function DeviceStatusWheel({ online, anomalous, offline, unit = "devices"
 export function Badge({
   children,
   tone = "muted",
+  title,
 }: {
   children: ReactNode;
   tone?: string;
+  title?: string;
 }) {
-  return <span className={`badge ${tone}`}>{children}</span>;
+  return (
+    <span className={`badge ${tone}`} title={title}>
+      {children}
+    </span>
+  );
 }
 export function Empty({ children }: { children: ReactNode }) {
   return <div className="empty">{children}</div>;

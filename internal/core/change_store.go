@@ -43,11 +43,17 @@ type ChangeReviewer interface {
 	UpdateStatus(ctx context.Context, id string, status ChangeStatus, now time.Time) (BehavioralChange, error)
 }
 
+// ChangeNotificationStore updates notification lifecycle status for a finding.
+type ChangeNotificationStore interface {
+	UpdateNotification(ctx context.Context, id string, status NotificationStatus, at time.Time, errDetail string) (BehavioralChange, error)
+}
+
 // ChangeStore persists and retrieves behavioral changes and triage workflow states.
 type ChangeStore interface {
 	ChangeReader
 	ChangeReviewer
 	ChangeAnnotator
+	ChangeNotificationStore
 
 	// Save validates change with BehavioralChange.Validate, then saves or updates the record.
 	// Duplicate detected records refresh evidence and descriptive fields but atomically
