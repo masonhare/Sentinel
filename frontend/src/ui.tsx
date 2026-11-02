@@ -179,14 +179,67 @@ export function ReviewDialog({
   const ref = useRef<HTMLDialogElement>(null);
   useEffect(() => {
     const dialog = ref.current;
-    dialog?.showModal();
-    return () => dialog?.close();
+    if (dialog && typeof dialog.showModal === "function") {
+      try {
+        dialog.showModal();
+      } catch {
+        dialog.setAttribute("open", "");
+      }
+    }
+    const closeBtn = dialog?.querySelector<HTMLElement>("button.close");
+    closeBtn?.focus();
+    return () => {
+      if (dialog && typeof dialog.close === "function") {
+        try {
+          dialog.close();
+        } catch {
+          dialog.removeAttribute("open");
+        }
+      }
+    };
   }, []);
+
+  const handleKeyDown = (e: React.KeyboardEvent<HTMLDialogElement>) => {
+    if (e.key === "Escape") {
+      e.preventDefault();
+      e.stopPropagation();
+      if (!saving) onClose();
+      return;
+    }
+    if (e.key === "Tab") {
+      const dialog = ref.current;
+      if (!dialog) return;
+      const focusable = Array.from(
+        dialog.querySelectorAll<HTMLElement>(
+          'button:not([disabled]), [href], input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])'
+        )
+      );
+      if (focusable.length === 0) return;
+      const first = focusable[0];
+      const last = focusable[focusable.length - 1];
+
+      if (e.shiftKey) {
+        if (document.activeElement === first) {
+          e.preventDefault();
+          last.focus();
+        }
+      } else {
+        if (document.activeElement === last) {
+          e.preventDefault();
+          first.focus();
+        }
+      }
+    }
+  };
+
   return (
     <dialog
       ref={ref}
+      role="dialog"
+      aria-modal="true"
       className="panel modal"
       aria-label="Review finding"
+      onKeyDown={handleKeyDown}
       onCancel={(e) => {
         e.preventDefault();
         if (!saving) onClose();

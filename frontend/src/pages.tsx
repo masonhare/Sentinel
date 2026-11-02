@@ -711,6 +711,7 @@ export function Alerts({findingStorage,devices,changes,search,review,onDevice,pr
  const selected=preview?changes.find(c=>c.id===selectedId)||null:loaded;
  const [error,setError]=useState("");
  const [saving,setSaving]=useState(false);
+ const [reviewNotice,setReviewNotice]=useState("");
  const [inspecting,setInspecting]=useState(!!selectedId&&!preview);
  const pageSize=25;
  const names=new Map(devices.map(d=>[d.deviceId,d.name]));
@@ -729,8 +730,8 @@ export function Alerts({findingStorage,devices,changes,search,review,onDevice,pr
   getChange(selectedId,controller.signal).then(value=>{if(!controller.signal.aborted)setSelected(value)}).catch(e=>{if(!controller.signal.aborted)setError(e instanceof Error?e.message:"Cannot load finding")}).finally(()=>{if(!controller.signal.aborted)setInspecting(false)});
   return ()=>controller.abort();
  },[selectedId,preview,changes]);
- function close(){setSelectedId("");setSelected(null);setError("");}
- async function save(next:ApiChange["status"]){if(!selected)return;setSaving(true);setError("");try{await review(selected.id,next);setSelected({...selected,status:next})}catch(e){setError(e instanceof Error?e.message:"Cannot save review")}finally{setSaving(false)}}
+ function close(){setSelectedId("");setSelected(null);setError("");setReviewNotice("");}
+ async function save(next:ApiChange["status"]){if(!selected)return;setSaving(true);setError("");setReviewNotice("");try{await review(selected.id,next);setSelected({...selected,status:next});setReviewNotice("Finding status updated to " + next);}catch(e){setError(e instanceof Error?e.message:"Cannot save review")}finally{setSaving(false)}}
  return <>
   <div className="finding-heading"><div><h2>Findings</h2><p>Review recorded deviations and their supporting evidence. A finding does not establish an attack.</p></div><Badge>{changes.filter(isOpen).length} open findings</Badge></div>
   <div className="finding-risk-grid">{["critical","high","medium","low"].map(value=><button key={value} className={`panel severity-card ${risk===value?"chosen":""}`} onClick={()=>{setRisk(risk===value?"all":value);setPage(0)}}><span className={`dot ${tone(value as ApiChange["risk"])}`}/><div><small>{value.toUpperCase()}</small><strong>{changes.filter(c=>c.risk===value).length.toLocaleString()}</strong></div></button>)}</div>
@@ -738,13 +739,13 @@ export function Alerts({findingStorage,devices,changes,search,review,onDevice,pr
     <FilteredPresets active={preset} onChange={id=>{setPreset(id);setPage(0)}} />
    <div className="toolbar finding-filters"><div className="row">
     <label>Device <select aria-label="Finding device" value={deviceFilter} onChange={e=>{setDeviceFilter(e.target.value);setPage(0)}}><option value="">All devices</option>{devices.filter(d=>d.deviceId!=="0.0.0.0"&&d.deviceId!=="::").map(d=><option key={d.deviceId} value={d.deviceId}>{d.name} · {d.deviceId}</option>)}</select></label>
-    <label>Risk <select value={risk} onChange={e=>{setRisk(e.target.value);setPage(0)}}><option value="all">All risks</option>{["low","medium","high","critical"].map(v=><option key={v}>{v}</option>)}</select></label>
-    <label>Status <select value={status} onChange={e=>{setStatus(e.target.value);setPage(0)}}><option value="all">All statuses</option>{["detected","reviewing","explained","dismissed"].map(v=><option key={v}>{v}</option>)}</select></label>
+    <label>Risk <select aria-label="Finding risk" value={risk} onChange={e=>{setRisk(e.target.value);setPage(0)}}><option value="all">All risks</option>{["low","medium","high","critical"].map(v=><option key={v}>{v}</option>)}</select></label>
+    <label>Status <select aria-label="Finding status" value={status} onChange={e=>{setStatus(e.target.value);setPage(0)}}><option value="all">All statuses</option>{["detected","reviewing","explained","dismissed"].map(v=><option key={v}>{v}</option>)}</select></label>
     <button onClick={()=>{setPreset("");setDeviceFilter("");setRisk("all");setStatus("all");setPage(0)}}>Reset filters</button>   
-    </div><small>{filtered.length.toLocaleString()} matching findings</small></div>
+    </div><small role="status" aria-live="polite">{filtered.length.toLocaleString()} matching findings</small></div>
    <BulkActions selected={checkedFindings} review={review} setChecked={setChecked} preview={preview} />
    {error&&!selectedId&&<p role="alert" className="notice error">{error}</p>}
-   <div ref={tableRef} className="table-wrap"><table className="finding-table"><thead><tr><th><div className="bulk-row"><input type="checkbox" aria-label="Select all findings on this page" checked={allVisibleChecked} onChange={toggleAllVisible} disabled={!visible.length}/><span>Finding / device</span></div></th><th>Risk</th><th>Status</th><th>Detected</th><th>Review</th></tr></thead><tbody>{visible.map(c=><tr key={c.id}><td><div className="bulk-row"><input type="checkbox" aria-label={`Select finding ${c.id}`} checked={checked.includes(c.id)} onChange={()=>toggleChecked(c.id)}/><div><strong>{c.summary}</strong><button className="device-link" onClick={()=>onDevice(c.deviceId)}>{names.get(c.deviceId)||c.deviceId}</button><small>{c.deviceId}</small></div></div></td><td><Badge tone={tone(c.risk)}>{c.risk}</Badge></td><td><div className="row" style={{gap:4}}><Badge>{c.status}</Badge><NotificationBadge change={c} /></div></td><td>{date(c.createdAt)}</td><td><button aria-label={`Inspect finding ${c.id}`} onClick={()=>{setSelected(null);setError("");setInspecting(!preview);setSelectedId(c.id)}}>Inspect & review</button></td></tr>)}</tbody></table></div>
+   <div ref={tableRef} className="table-wrap"><table className="finding-table"><thead><tr><th><div className="bulk-row"><input type="checkbox" aria-label="Select all findings on this page" checked={allVisibleChecked} onChange={toggleAllVisible} disabled={!visible.length}/><span>Finding / device</span></div></th><th>Risk</th><th>Status</th><th>Detected</th><th>Review</th></tr></thead><tbody>{visible.map(c=><tr key={c.id}><td><div className="bulk-row"><input type="checkbox" aria-label={`Select finding ${c.id}`} checked={checked.includes(c.id)} onChange={()=>toggleChecked(c.id)}/><div><strong>{c.summary}</strong><button className="device-link" onClick={()=>onDevice(c.deviceId)}>{names.get(c.deviceId)||c.deviceId}</button><small>{c.deviceId}</small></div></div></td><td><Badge tone={tone(c.risk)}>{c.risk}</Badge></td><td><div className="row" style={{gap:4}}><Badge>{c.status}</Badge><NotificationBadge change={c} /></div></td><td>{date(c.createdAt)}</td><td><button aria-label={`Inspect finding ${c.id}`} onClick={()=>{setSelected(null);setError("");setReviewNotice("");setInspecting(!preview);setSelectedId(c.id)}}>Inspect & review</button></td></tr>)}</tbody></table></div>
    {!filtered.length&&<Empty>No findings match these filters.</Empty>}
    <div className="list-pagination"><span>{filtered.length?currentPage*pageSize+1:0}–{Math.min((currentPage+1)*pageSize,filtered.length)} of {filtered.length.toLocaleString()} · Newest first</span><div className="row"><button disabled={currentPage===0} onClick={()=>setPage(currentPage-1)}>Previous</button><span>Page {currentPage+1} of {lastPage+1}</span><button disabled={currentPage>=lastPage} onClick={()=>setPage(currentPage+1)}>Next</button></div></div>
   </div>
@@ -762,6 +763,7 @@ export function Alerts({findingStorage,devices,changes,search,review,onDevice,pr
      <NotesEditor key={selected.id} change={selected} onSaved={setSelected} disabled={preview} />
     <RememberDetails stateKey={`finding.id.${selected.id}`}><summary>Finding identifier</summary><p className="identity-history-note">{selected.id}</p></RememberDetails>
     <p className="footnote">{preview?"Design preview only.":findingStorage==="sqlite"?"Reviews are saved in SQLite and survive restarts with the same database.":"Reviews use the configured backend store."}</p>
+    {reviewNotice&&<p role="status" aria-live="polite" className="notice success">{reviewNotice}</p>}
     <div className="row">{(["reviewing","explained","dismissed"] as const).map(v=><button key={v} disabled={saving} onClick={()=>void save(v)}>{v==="reviewing"?"Mark reviewing":v==="explained"?"Mark explained":"Dismiss finding"}</button>)}</div>
    </>:null}
    {error&&<p role="alert" className="notice error">{error}</p>}

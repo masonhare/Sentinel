@@ -48,13 +48,12 @@ all evaluation metrics into final release demonstration artifacts.
   - **W7-06:** Expands platform readiness to ARM64 appliances (Raspberry Pi 4/5, small-office
     appliances) with dedicated port-mirroring / SPAN tap guides.
   - **W7-07:** Consolidates multi-day benchmark data and detection accuracy metrics into
-    conclusive documentation defending the core research question in `Sentinel.pdf`.
+    conclusive documentation defending the core research question in `Sentinel.pdf`..
 
 ## Backlog
 
 | ID | Priority | Task | Outcome |
 | --- | --- | --- | --- |
-| W7-02 | High | Frontend Quality, Accessibility & Workflow Test Suite | Automated component and triage workflow test suite with Vitest / Testing Library, WCAG 2.1 AA accessibility verification, and keyboard navigation. |
 | W7-03 | High | Live System Diagnostics & Operational Telemetry Dashboard | Frontend diagnostics view consuming `GET /api/health/diagnostics` displaying streaming buffer capacity, packet drop rates, SQLite WAL checkpoints, and webhook latency. |
 | W7-04 | Medium | Automated Baseline Drift Detection & Re-baselining Proposals | Background drift analyzer identifying legitimate device behavior evolution and generating reviewable re-baselining candidates without network resets. |
 | W7-05 | Medium | Executive Audit HTML Export & Scheduled Digest Dispatch | Generates self-contained printable HTML audit reports with inline visual charts and dispatches scheduled weekly digest summaries to webhook sinks. |
@@ -74,6 +73,7 @@ None
 | ID | Priority | Task | Outcome | Completed |
 | --- | --- | --- | --- | --- |
 | W7-01 | Highest | Operational Notification Delivery Status API & UI Indicators | Persists alert dispatch outcomes (`delivered`, `suppressed_cooldown`, `failed`, `queued`, `none`) in core types and SQLite database with backward-compatible schema migration; exposes notification fields across `GET /api/changes` endpoints; implements `POST /api/alerts/test` for live sink validation; renders status badges with hover tooltips in finding review modals and table rows; activates interactive "Send test alert" control in Settings. | Week 7 |
+| W7-02 | High | Frontend Quality, Accessibility & Workflow Test Suite | Automated component and triage workflow test harness using Vitest, React Testing Library, and jsdom (29 test cases across 4 suites); unit coverage for `NotesEditor`, `BaselineComparison`, and `ExplanationCard`; end-to-end triage integration testing with reviewer persistence; WCAG 2.1 AA color contrast compliance (muted text ratio raised to 5.51:1/6.01:1); keyboard focus trap and Escape dismissal in `ReviewDialog`; dynamic ARIA live regions and labels; responsive layout verification across mobile, tablet, and desktop breakpoints. | Week 7 |
 
 ---
 
@@ -123,11 +123,14 @@ Acceptance criteria:
 - Responsive breakpoint checks verifying usable layout across mobile (375px), tablet (768px), and desktop (1280px).
 
 Files expected:
+- `frontend/src/test/setup.ts`
+- `frontend/src/components/BaselineComparison/baselineHelpers.ts`
 - `frontend/src/components/NotesEditor/NotesEditor.test.tsx`
 - `frontend/src/components/BaselineComparison/BaselineComparison.test.tsx`
 - `frontend/src/ExplanationCard.test.tsx`
 - `frontend/src/pages.test.tsx`
 - `frontend/package.json`
+- `frontend/vite.config.ts`
 - `docs/kanban/week-7.md`
 
 ---
@@ -158,107 +161,3 @@ Files expected:
 - `frontend/src/api/types.ts`
 - `frontend/src/api/client.ts`
 - `docs/kanban/week-7.md`
-
----
-
-### W7-04 task details
-
-Description: Implement an automated baseline drift analyzer that detects sustained, legitimate changes in device activity and proposes reviewable candidate baseline updates.
-
-Acceptance criteria:
-- Drift evaluation algorithm compares recent observation windows (e.g. 7 days) against the active baseline snapshot:
-  - Detects benign destination growth (e.g. routine cloud CDN shifts).
-  - Detects schedule shifts (e.g. permanent changes in business hours).
-  - Differentiates transient spikes from sustained structural behavioral shifts.
-- Generates a "Baseline Re-learning Candidate" when drift criteria are met, without modifying the active baseline automatically.
-- Surfaces proposed changes in `LearningPanel.tsx` with side-by-side metric comparison (current baseline vs. proposed candidate).
-- Operators can approve the candidate with one click, preserving version history and provenance (`core.BaselineVersion`).
-- Re-baselining operates without requiring database wipes or network resets.
-
-Files expected:
-- `internal/baseline/drift.go`
-- `internal/baseline/drift_test.go`
-- `internal/httpapi/learning.go`
-- `internal/httpapi/learning_test.go`
-- `frontend/src/LearningPanel.tsx`
-- `docs/kanban/week-7.md`
-
----
-
-### W7-05 task details
-
-Description: Expand behavioral audit reporting to produce self-contained printable HTML executive summaries and automated periodic webhook digests.
-
-Acceptance criteria:
-- `GET /api/reports/summary?format=html` and `cmd/report-summary -format html` generate a standalone, responsive HTML report with embedded CSS and vector SVG charts.
-- HTML report sections:
-  - Executive Risk Overview (monitored devices, total volume, open finding count, baseline coverage).
-  - Risk & Deviation Breakdown (distribution by severity and detection rule).
-  - Triage Resolution Metrics (closure rate, explained vs. dismissed breakdown, average review turnaround).
-  - Monitored Device Inventory and active baseline drift observations.
-- Scheduled digest dispatcher (`SENTINEL_DIGEST_INTERVAL="168h"` / weekly) compiles summary metrics and posts a concise executive briefing payload to configured alert webhook sinks.
-- Tests verify HTML rendering, SVG generation, date boundary filtering, and digest dispatching.
-
-Files expected:
-- `internal/report/html.go`
-- `internal/report/html_test.go`
-- `internal/report/digest.go`
-- `internal/report/digest_test.go`
-- `cmd/report-summary/main.go`
-- `internal/httpapi/reports.go`
-- `docs/kanban/week-7.md`
-
----
-
-### W7-06 task details
-
-Description: Create production packaging and operational field guides for headless edge appliances (ARM64 / Raspberry Pi) capturing from mirror or SPAN ports.
-
-Acceptance criteria:
-- Multi-architecture container build workflow supporting `linux/amd64` and `linux/arm64`.
-- Docker Compose configuration optimized for edge appliances (`packaging/docker/docker-compose.arm64.yml`) with bounded memory limits and host network capture mode.
-- Operational guide in `docs/edge-deployment.md` detailing:
-  - Managed switch SPAN / port mirroring configuration for passive capture.
-  - Dedicated capture interface configuration without IP assignment (`promiscuous mode`).
-  - Low-power hardware tuning (SD card write minimization via WAL tuning, tmpfs capture buffers).
-- Verification of cross-compiled Go binaries and Docker images on ARM64 environments.
-
-Files expected:
-- `Dockerfile`
-- `packaging/docker/docker-compose.arm64.yml`
-- `docs/edge-deployment.md`
-- `docs/kanban/week-7.md`
-
----
-
-### W7-07 task details
-
-Description: Consolidate empirical validation results, multi-day benchmark data, and presentation walkthroughs into final project defense documentation and demo guides.
-
-Acceptance criteria:
-- Final evaluation document (`docs/evaluation-report.md`) updated with comprehensive data from `cmd/evaluate-benchmark` and `cmd/benchmark-stream`:
-  - Quantifies detection accuracy, false positive / false negative rates across 1-day, 7-day, 14-day, and 30-day baseline windows.
-  - Contrasts conventional threshold-based network monitoring against Project Sentinel's historical behavioral baseline model.
-  - Documents streaming collection throughput scaling (up to 95,000 pkts/sec) and bounded memory ceilings.
-- End-to-end demonstration script (`docs/demo-script.md`) providing step-by-step presentation commands for live capture, baseline training, anomaly injection, triage review, and AI explanation.
-- Final release smoke check script (`scripts/check-release-week7.ps1` / `scripts/check-release-week7.sh`) validating all binaries, test suites, container images, and documentation links.
-
-Files expected:
-- `docs/evaluation-report.md`
-- `docs/demo-script.md`
-- `docs/demo.md`
-- `scripts/check-release-week7.ps1`
-- `README.md`
-- `docs/kanban/week-7.md`
-
----
-
-## Week 7 Acceptance Criteria
-
-- Alert notification delivery status and errors are persisted and displayed as visual indicators in the triage review UI.
-- Frontend test suite passes cleanly with automated component tests, triage workflow coverage, and verified WCAG 2.1 AA accessibility.
-- Live telemetry dashboard provides real-time visibility into collection buffers, database metrics, and webhook delivery latency.
-- Non-destructive baseline drift re-baselining enables seamless long-term adaptation to evolving device behavior.
-- Executive audit reports export cleanly to standalone HTML with visual charts, and scheduled digest summaries dispatch to webhooks.
-- Multi-architecture edge container deployment (`linux/arm64`) is documented and validated.
-- All Go tests, benchmarks, frontend tests/builds, and release smoke scripts pass with zero failures.
