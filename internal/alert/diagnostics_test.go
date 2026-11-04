@@ -19,6 +19,9 @@ func TestWebhookTelemetryTracksSuccessAndFailure(t *testing.T) {
 		if m.Queued != 1 || m.WebhookAttempts != 1 || m.LastAttempt.IsZero() {
 			t.Fatal(m)
 		}
+		if m.TargetURL != s.URL {
+			t.Fatalf("expected target URL %s, got %s", s.URL, m.TargetURL)
+		}
 		if code == 200 {
 			if err != nil || m.Delivered != 1 || m.Failed != 0 || m.LastDelivery.IsZero() {
 				t.Fatal(m, err)

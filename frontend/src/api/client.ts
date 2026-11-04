@@ -10,6 +10,7 @@ import type {
   ApiOverview,
   RuntimeConfig,
   ApiTestAlertResult,
+  ApiDiagnostics,
 } from "./types";
 
 export const AUTH_TOKEN_STORAGE_KEY = "sentinel_auth_token";
@@ -169,3 +170,6 @@ export const sendTestAlert = async (signal?: AbortSignal): Promise<ApiTestAlertR
   }
   return body;
 };
+
+export const getDiagnostics = (signal?: AbortSignal) =>
+  getJson<ApiDiagnostics>("/api/health/diagnostics", { signal });

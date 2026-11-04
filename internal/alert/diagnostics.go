@@ -7,8 +7,19 @@ import (
 
 func (d *Dispatcher) Diagnostics() health.DispatcherDiagnostics {
 	d.metricsMu.Lock()
-	defer d.metricsMu.Unlock()
-	return d.metrics
+	m := d.metrics
+	d.metricsMu.Unlock()
+
+	d.mu.Lock()
+	for _, s := range d.sinks {
+		if ws, ok := s.(*WebhookSink); ok {
+			m.TargetURL = ws.URL()
+			break
+		}
+	}
+	d.mu.Unlock()
+
+	return m
 }
 func (d *Dispatcher) recordWebhook(start time.Time, err error) {
 	d.metricsMu.Lock()

@@ -122,6 +122,8 @@ export type RuntimeConfig = {
   corsOrigins: string[];
   authEnabled?: boolean;
   authRequireRead?: boolean;
+  retentionDays?: number;
+  retentionInterval?: string;
 };
 
 export type ApiExplanation = {
@@ -137,3 +139,55 @@ export type ApiExplanation = {
 
 export type ActivityBucket = { name: string; observations: number; bytes: number; connections: number };
 export type ApiActivitySummary = { deviceId: string; start: string; end: string; observations: number; bytes: number; connections: number; uniqueDestinations: number; protocols: ActivityBucket[]; destinations: ActivityBucket[] };
+
+export type ApiCollectionDiagnostics = {
+  available: boolean;
+  running: boolean;
+  unit: string;
+  ingested: number;
+  capacityRejections: number;
+  droppedRecords: number;
+  flushFailures: number;
+  bufferEntries: number;
+  bufferCapacity: number;
+  bufferUtilizationPercent: number;
+  flushInterval: string;
+  driverDropsAvailable: boolean;
+  note: string;
+};
+
+export type ApiStorageDiagnostics = {
+  mode: string;
+  databaseBytes: number;
+  walBytes: number;
+  rows: Record<string, number>;
+  openConnections: number;
+  inUseConnections: number;
+  connectionWaitCount: number;
+  connectionWaitSeconds: number;
+  freelistPages?: number;
+  vacuumStatus?: string;
+  retentionDays?: number;
+  retentionStatus?: string;
+};
+
+export type ApiDispatcherDiagnostics = {
+  alertsQueued: number;
+  webhookAttempts: number;
+  webhookDelivered: number;
+  webhookFailed: number;
+  lastAttemptAt?: string;
+  lastDeliveryAt?: string;
+  lastAttemptLatencyMs: number;
+  targetUrl?: string;
+};
+
+export type ApiDiagnostics = {
+  startedAt: string;
+  checkedAt: string;
+  uptimeSeconds: number;
+  collection: ApiCollectionDiagnostics;
+  storage: ApiStorageDiagnostics;
+  dispatcher: ApiDispatcherDiagnostics;
+  errors: string[];
+};

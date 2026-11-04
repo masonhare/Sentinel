@@ -54,7 +54,6 @@ all evaluation metrics into final release demonstration artifacts.
 
 | ID | Priority | Task | Outcome |
 | --- | --- | --- | --- |
-| W7-03 | High | Live System Diagnostics & Operational Telemetry Dashboard | Frontend diagnostics view consuming `GET /api/health/diagnostics` displaying streaming buffer capacity, packet drop rates, SQLite WAL checkpoints, and webhook latency. |
 | W7-04 | Medium | Automated Baseline Drift Detection & Re-baselining Proposals | Background drift analyzer identifying legitimate device behavior evolution and generating reviewable re-baselining candidates without network resets. |
 | W7-05 | Medium | Executive Audit HTML Export & Scheduled Digest Dispatch | Generates self-contained printable HTML audit reports with inline visual charts and dispatches scheduled weekly digest summaries to webhook sinks. |
 | W7-06 | Low | Edge Appliance Packaging (ARM64 / Raspberry Pi) & Field Guide | Multi-arch Docker container builds (`linux/arm64`) and documented operational procedures for passive SPAN / mirror port network deployments. |
@@ -74,6 +73,7 @@ None
 | --- | --- | --- | --- | --- |
 | W7-01 | Highest | Operational Notification Delivery Status API & UI Indicators | Persists alert dispatch outcomes (`delivered`, `suppressed_cooldown`, `failed`, `queued`, `none`) in core types and SQLite database with backward-compatible schema migration; exposes notification fields across `GET /api/changes` endpoints; implements `POST /api/alerts/test` for live sink validation; renders status badges with hover tooltips in finding review modals and table rows; activates interactive "Send test alert" control in Settings. | Week 7 |
 | W7-02 | High | Frontend Quality, Accessibility & Workflow Test Suite | Automated component and triage workflow test harness using Vitest, React Testing Library, and jsdom (29 test cases across 4 suites); unit coverage for `NotesEditor`, `BaselineComparison`, and `ExplanationCard`; end-to-end triage integration testing with reviewer persistence; WCAG 2.1 AA color contrast compliance (muted text ratio raised to 5.51:1/6.01:1); keyboard focus trap and Escape dismissal in `ReviewDialog`; dynamic ARIA live regions and labels; responsive layout verification across mobile, tablet, and desktop breakpoints. | Week 7 |
+| W7-03 | High | Live System Diagnostics & Operational Telemetry Dashboard | Real-time diagnostics dashboard embedded into Service Settings and Topbar navigation; streams collection buffer capacity gauge with >80% warning state, packet ingestion & drop rates per second, live flush cadence and failures; visualizes SQLite database size, WAL growth indicator, row counts by table, freelist page vacuum status, and retention policy; monitors webhook dispatcher delivery counters, HTTP latency, and sanitized webhook URL preview; clean 5-second polling cadence with automatic pause on document visibility change and zero polling leak. | Week 7 |
 
 ---
 

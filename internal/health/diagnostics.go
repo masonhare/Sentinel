@@ -26,6 +26,10 @@ type StorageDiagnostics struct {
 	InUseConnections int              `json:"inUseConnections"`
 	WaitCount        int64            `json:"connectionWaitCount"`
 	WaitSeconds      float64          `json:"connectionWaitSeconds"`
+	FreelistPages    int64            `json:"freelistPages,omitempty"`
+	VacuumStatus     string           `json:"vacuumStatus,omitempty"`
+	RetentionDays    int              `json:"retentionDays,omitempty"`
+	RetentionStatus  string           `json:"retentionStatus,omitempty"`
 }
 type DispatcherDiagnostics struct {
 	Queued          uint64    `json:"alertsQueued"`
@@ -35,6 +39,7 @@ type DispatcherDiagnostics struct {
 	LastAttempt     time.Time `json:"lastAttemptAt,omitempty"`
 	LastDelivery    time.Time `json:"lastDeliveryAt,omitempty"`
 	LastLatencyMS   float64   `json:"lastAttemptLatencyMs"`
+	TargetURL       string    `json:"targetUrl,omitempty"`
 }
 type Diagnostics struct {
 	StartedAt     time.Time             `json:"startedAt"`

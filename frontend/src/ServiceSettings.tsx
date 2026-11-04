@@ -2,6 +2,7 @@ import type { HealthResponse, RuntimeConfig } from "./api/types";
 import { Badge, Empty, Panel } from "./ui";
 import { collectorLabel, date, storageLabel } from "./format";
 import NetworkReset from "./NetworkReset";
+import { DiagnosticsPanel } from "./DiagnosticsPanel";
 
 export default function ServiceSettings({
   runtime,
@@ -14,6 +15,7 @@ export default function ServiceSettings({
 }) {
   return (
     <>
+      <DiagnosticsPanel preview={false} />
       <div className="settings-title">
         <div>
           <h2>
