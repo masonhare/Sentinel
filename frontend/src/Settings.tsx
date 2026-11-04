@@ -3,6 +3,7 @@ import { useState } from "react";
 import type { ReactNode } from "react";
 import { Badge, Icon } from "./ui";
 import { getAuthToken, setAuthToken, sendTestAlert } from "./api";
+import { DiagnosticsPanel } from "./DiagnosticsPanel";
 
 const defaults = {
   network: "192.168.1.0/24",
@@ -161,8 +162,7 @@ export default function Settings() {
             <option key={o}>{o}</option>
           ))}
         </select>
-        {note && <small>{note}</small>}
-      </label>
+        {note && <small>{note}</small>}\n      </label>
     );
   }
   function input(name: keyof Preferences, label: string, note?: string) {
@@ -179,6 +179,7 @@ export default function Settings() {
   }
   return (
     <>
+      <DiagnosticsPanel preview={true} />
       <div className="settings-layout">
         <div className="settings-column">
           <SettingsCard

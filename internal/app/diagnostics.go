@@ -3,6 +3,7 @@ package app
 import (
 	"context"
 	"database/sql"
+	"fmt"
 	"project-sentinel/internal/health"
 	"time"
 )
@@ -40,6 +41,12 @@ func (a *App) Diagnostics(ctx context.Context) (health.Diagnostics, error) {
 		if s, ok := a.changeStore.(interface{ RowCount() int64 }); ok {
 			r.Storage.Rows["behavioral_changes"] = s.RowCount()
 		}
+	}
+	if a.config.RetentionDays > 0 {
+		r.Storage.RetentionDays = a.config.RetentionDays
+		r.Storage.RetentionStatus = fmt.Sprintf("Active: %d days (cleanup every %s)", a.config.RetentionDays, a.config.RetentionInterval)
+	} else {
+		r.Storage.RetentionStatus = "Disabled (indefinite retention)"
 	}
 	if a.alertDispatcher != nil {
 		r.Dispatcher = a.alertDispatcher.Diagnostics()

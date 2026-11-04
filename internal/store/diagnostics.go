@@ -8,7 +8,7 @@ import (
 )
 
 func (s *SQLiteObservationStore) StorageDiagnostics(ctx context.Context) (health.StorageDiagnostics, error) {
-	r := health.StorageDiagnostics{Mode: "sqlite", Rows: map[string]int64{}}
+	r := health.StorageDiagnostics{Mode: "sqlite", Rows: map[string]int64{}, VacuumStatus: "incremental_page_reuse"}
 	var seq int
 	var name, path string
 	if err := s.db.QueryRowContext(ctx, "PRAGMA database_list").Scan(&seq, &name, &path); err != nil {
@@ -21,6 +21,10 @@ func (s *SQLiteObservationStore) StorageDiagnostics(ctx context.Context) (health
 		if f, err := os.Stat(path + "-wal"); err == nil {
 			r.WALBytes = f.Size()
 		}
+	}
+	var freelist int64
+	if err := s.db.QueryRowContext(ctx, "PRAGMA freelist_count").Scan(&freelist); err == nil {
+		r.FreelistPages = freelist
 	}
 	for _, table := range []string{"observations", "baseline_snapshots", "behavioral_changes", "live_learning_state", "imported_batches"} {
 		var exists int
@@ -46,7 +50,7 @@ func (s *SQLiteObservationStore) StorageDiagnostics(ctx context.Context) (health
 func (s *ObservationMemoryStore) StorageDiagnostics(ctx context.Context) (health.StorageDiagnostics, error) {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
-	return health.StorageDiagnostics{Mode: "memory", Rows: map[string]int64{"observations": int64(len(s.observations))}}, ctx.Err()
+	return health.StorageDiagnostics{Mode: "memory", VacuumStatus: "in_memory", Rows: map[string]int64{"observations": int64(len(s.observations))}}, ctx.Err()
 }
 func (s *SQLiteBaselineStore) DatabaseStats() sql.DBStats { return s.db.Stats() }
 func (s *SQLiteChangeStore) DatabaseStats() sql.DBStats   { return s.db.Stats() }

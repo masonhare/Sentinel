@@ -98,6 +98,9 @@ const paths: Record<string, ReactNode> = {
       <path d="M4 5v14c0 4 16 4 16 0V5M4 12c0 4 16 4 16 0" />
     </>
   ),
+  activity: (
+    <polyline points="22 12 18 12 15 21 9 3 6 12 2 12" />
+  ),
 };
 export function Icon({ name, size = 19 }: { name: string; size?: number }) {
   return (

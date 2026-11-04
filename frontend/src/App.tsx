@@ -211,6 +211,16 @@ export default function App() {
           </h1>
           <Badge>S-O_LAN_01</Badge>
           <div className="header-controls">
+            <button
+              type="button"
+              className="topbar-diagnostics-btn"
+              onClick={() => navigate("Settings")}
+              title="Open System Diagnostics & Operational Telemetry"
+              aria-label="System Diagnostics"
+            >
+              <Icon name="activity" size={15} />
+              <span>Diagnostics</span>
+            </button>
             <label className="search">
               <Icon name="search" size={16} />
               <input
