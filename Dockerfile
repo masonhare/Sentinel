@@ -1,6 +1,6 @@
 # Multi-stage production container for Project Sentinel
 # Stage 1: Build the Vite React TypeScript frontend
-FROM node:22-alpine AS frontend-builder
+FROM --platform=$BUILDPLATFORM node:22-alpine AS frontend-builder
 WORKDIR /app/frontend
 
 COPY frontend/package*.json ./
@@ -10,7 +10,9 @@ COPY frontend/ ./
 RUN npm run build
 
 # Stage 2: Build the static Go backend
-FROM golang:1.26-alpine AS backend-builder
+FROM --platform=$BUILDPLATFORM golang:1.26-alpine AS backend-builder
+ARG TARGETOS
+ARG TARGETARCH
 WORKDIR /build
 
 RUN apk add --no-cache ca-certificates tzdata
@@ -20,8 +22,15 @@ RUN go mod download
 
 COPY . .
 
-RUN CGO_ENABLED=0 GOOS=linux go build -trimpath -ldflags="-s -w" -o /build/sentinel ./cmd/sentinel
-RUN CGO_ENABLED=0 GOOS=linux go build -trimpath -ldflags="-s -w" -o /build/sentinel-prune ./cmd/sentinel-prune
+RUN CGO_ENABLED=0 GOOS=$TARGETOS GOARCH=$TARGETARCH go build -trimpath -ldflags="-s -w" -o /build/sentinel ./cmd/sentinel
+RUN CGO_ENABLED=0 GOOS=$TARGETOS GOARCH=$TARGETARCH go build -trimpath -ldflags="-s -w" -o /build/sentinel-prune ./cmd/sentinel-prune
+RUN CGO_ENABLED=0 GOOS=$TARGETOS GOARCH=$TARGETARCH go build -trimpath -ldflags="-s -w" -o /build/report-summary ./cmd/report-summary
+
+# Optional native edge binaries: buildx --target binaries --output type=local,...
+FROM scratch AS binaries
+COPY --from=backend-builder /build/sentinel /sentinel
+COPY --from=backend-builder /build/sentinel-prune /sentinel-prune
+COPY --from=backend-builder /build/report-summary /report-summary
 
 # Stage 3: Minimal, rootless-capable Alpine runtime image
 FROM alpine:3.21 AS runtime
@@ -35,6 +44,7 @@ RUN apk add --no-cache ca-certificates tzdata \
 # Copy compiled backend binary and pre-built frontend static assets
 COPY --from=backend-builder --chown=sentinel:sentinel /build/sentinel /app/sentinel
 COPY --from=backend-builder --chown=sentinel:sentinel /build/sentinel-prune /app/sentinel-prune
+COPY --from=backend-builder --chown=sentinel:sentinel /build/report-summary /app/report-summary
 COPY --from=frontend-builder --chown=sentinel:sentinel /app/frontend/dist /app/web
 
 # Capture privileges are supplied by deployment configuration when needed.

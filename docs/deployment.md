@@ -230,3 +230,11 @@ Sentinel is configured via `SENTINEL_*` environment variables:
 | `SENTINEL_LLM_API_KEY` | string | `""` | API authentication key for LLM queries. |
 | `SENTINEL_LLM_TIMEOUT` | duration | `2s` | Timeout for AI explanation queries before falling back to local reasoning. |
 | `SENTINEL_CORS_ORIGINS` | string | `http://localhost:5173,...` | Comma-separated list of allowed CORS origins for browser API clients. |
+
+
+## ARM64 edge appliances (W7-06)
+
+Use [the edge deployment guide](edge-deployment.md) for tested multi-platform
+packaging, authenticated receiver/file-feed templates, SPAN/TAP acceptance and
+precise live-capture/learning limitations. Container host networking alone does
+not capture packets, and the image does not include dumpcap.

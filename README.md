@@ -955,3 +955,45 @@ current saved baselines, findings created in the period, and current review/note
 metrics. They explain capture limitations and do not claim whole-network coverage,
 attack confirmation, detection accuracy, or historical review-state reconstruction.
 See `docs/demo.md` for the test commands.
+
+
+### W7-05: Printable audits and scheduled digests
+
+Dashboard **Export audit HTML** downloads an audit for the selected overview period.
+The standalone HTML includes inline charts and print styling; open it and use
+**Print > Save as PDF**. API: `GET /api/reports/summary?format=html`. CLI:
+`go run ./cmd/report-summary -format html -out audit.html` (existing files are
+not overwritten). CLI authentication reads `SENTINEL_AUTH_TOKEN`.
+
+Scheduled delivery is opt-in via `SENTINEL_DIGEST_WEBHOOK_URL`. The separate
+`SENTINEL_DIGEST_INTERVAL` defaults to `168h`. Restart after configuring. The
+receiver gets JSON `{id, summary, html}`, including network identities and review
+notes. SQLite preserves the due time across restarts; failures retry after 15
+minutes. Receivers should deduplicate the stable Idempotency-Key. Inspect
+`GET /api/reports/digest` or Dashboard **Check digest schedule**. See
+[demo.md](docs/demo.md) for commands and isolated tests.
+
+
+### W7-06: Linux ARM64 edge package
+
+Run `powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\check-edge.ps1`
+(or `sh scripts/check-edge.sh`) with Docker running. It builds and checks Linux
+AMD64/ARM64 images, runs fixture API/site/HTML export checks and writes a local
+multi-platform OCI archive under `.sentinel/edge-*/`. No registry push occurs.
+
+See [edge-deployment.md](docs/edge-deployment.md) for 64-bit Raspberry Pi
+prerequisites, image transfer, authenticated NetFlow v5/file-feed Compose
+configuration, mirror/TAP setup and field acceptance limits. ARM64 emulation
+is not a physical appliance throughput test. These templates do not install a
+capture supervisor or provide verified live-learning coverage heartbeats.
+
+
+## Evaluation and presentation (W7-07)
+
+See the [evaluation synthesis](docs/project-synthesis.md) and [timed demo script](docs/presentation-demo.md) for verified results, commands, expected outcomes and limitations.
+
+```powershell
+node .\scripts\collect-defense-evidence.mjs
+```
+
+This writes a fresh synthetic evidence bundle under `.sentinel/defense-...`; it does not modify live network data.

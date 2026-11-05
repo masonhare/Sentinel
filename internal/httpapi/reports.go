@@ -9,7 +9,7 @@ import (
 	"time"
 )
 
-// RegisterReports exposes read-only JSON and Markdown summaries over any store.
+// RegisterReports exposes read-only JSON, Markdown and HTML summaries over any store.
 func (s *Server) RegisterReports(observations report.ObservationReader, baselines core.BaselineReader, changes core.ChangeReader, identities report.IdentityReader) {
 	s.Router.HandleFunc("/api/reports/summary", func(w http.ResponseWriter, r *http.Request) {
 		if !readMethod(w, r) {
@@ -18,7 +18,7 @@ func (s *Server) RegisterReports(observations report.ObservationReader, baseline
 		query := r.URL.Query()
 		for key, values := range query {
 			if (key != "start" && key != "end" && key != "format") || len(values) != 1 || values[0] == "" {
-				writeJSON(w, 400, map[string]string{"error": "use single start/end RFC3339 timestamps and format=json or markdown"})
+				writeJSON(w, 400, map[string]string{"error": "use single start/end RFC3339 timestamps and format=json, markdown or html"})
 				return
 			}
 		}
@@ -26,8 +26,8 @@ func (s *Server) RegisterReports(observations report.ObservationReader, baseline
 		if format == "" {
 			format = "json"
 		}
-		if format != "json" && format != "markdown" {
-			writeJSON(w, 400, map[string]string{"error": "format must be json or markdown"})
+		if format != "json" && format != "markdown" && format != "html" {
+			writeJSON(w, 400, map[string]string{"error": "format must be json, markdown or html"})
 			return
 		}
 		now := time.Now().UTC()
@@ -59,6 +59,14 @@ func (s *Server) RegisterReports(observations report.ObservationReader, baseline
 				message = "report request canceled"
 			}
 			writeJSON(w, status, map[string]string{"error": message})
+			return
+		}
+		if format == "html" {
+			w.Header().Set("Content-Type", "text/html; charset=utf-8")
+			w.Header().Set("Cache-Control", "no-store")
+			w.Header().Set("Content-Disposition", `attachment; filename="sentinel-summary.html"`)
+			w.Header().Set("Content-Security-Policy", "default-src 'none'; style-src 'unsafe-inline'; img-src data:; base-uri 'none'; frame-ancestors 'none'")
+			_ = summary.HTML(w)
 			return
 		}
 		if format == "markdown" {

@@ -18,6 +18,9 @@ type Snapshot = {
 type Profile = { deviceId: string; eligible: boolean; approved: boolean; reason: string; snapshot: Snapshot };
 type Version = { snapshot: Snapshot; approvedAt: string; sessionId: string };
 type LearningStatus = {
+  drift?: { id: string; deviceId: string; base: Snapshot; candidate: Snapshot; reasons: string[]; status: string; createdAt: string }[];
+  driftCheckedAt?: string;
+  driftError?: string;
   enabled: boolean; phase: string; captureHealthy: boolean; coveredSeconds: number;
   untrainedDevices?: string[];
   session?: { id: string; mode: string; start: string; end: string; phase: string };
@@ -132,6 +135,30 @@ export default function LearningPanel({ devices, onDevice }: { devices: ApiDevic
       </article>;
     })}</div>
     {!groups.length && <p>{devices.length ? "No local devices available for baseline learning." : "Waiting for the local device inventory…"}</p>}
+    <section aria-label="Baseline drift proposals">
+      <h3>Baseline drift review</h3>
+      {status?.driftError && <p role="status">{status.driftError}</p>}
+      <p>Every 15 minutes, Sentinel checks the last three complete hours for sustained changes. Each hour needs at least 54 covered minutes and five active minutes. Observed persistence does not establish safety. Review before approving; capture and findings continue.</p>
+      <p>Last check: {status?.driftCheckedAt && !status.driftCheckedAt.startsWith("0001") ? date(status.driftCheckedAt) : "Waiting for the first check"}</p>
+      {!(status?.drift || []).some(p => p.status === "pending") && <p>No pending proposals. A device needs an approved baseline and three subsequent covered hours. Short demo sessions are insufficient.</p>}
+      {(status?.drift || []).filter(p => p.status === "pending").map(p => <article className="learning-profile" key={p.id}>
+        <h4><button className="text-button" onClick={() => onDevice(p.deviceId)}>{deviceForAddress(p.deviceId)?.name || p.deviceId}</button></h4>
+        <p>Proposed {date(p.createdAt)} · approval expires after 24 hours</p>
+        <ul>{p.reasons.map(reason => <li key={reason}>{reason}</li>)}</ul>
+        <p>Approved P95: {bytes(p.base.NormalVolume.Max)} / {p.base.MeasurementWindow / 1e9}s → proposed: {bytes(p.candidate.NormalVolume.Max)} / {p.candidate.MeasurementWindow / 1e9}s. Compare rates when window sizes differ.</p>
+        <p>Candidate: {p.candidate.SampleWindows} covered minutes, {p.candidate.ActiveWindows} active minutes · {date(p.candidate.LearnedFrom)} to {date(p.candidate.LearnedUntil)}. Existing activity-hour rules are retained.</p>
+        <RememberDetails stateKey={`drift.${p.id}`}><summary>Review candidate destinations and protocols</summary>
+          <p>Destinations: {(p.candidate.NormalDestinations || []).join(", ")}</p>
+          <p>Protocols: {(p.candidate.NormalProtocols || []).join(", ")}</p>
+          <p>Approval replaces this address profile with the reviewed candidate, including all destinations recorded during its covered training windows. The previous version and existing findings remain saved.</p>
+        </RememberDetails>
+        <button disabled={busy || phase === "learning"} onClick={() => void action("drift-approve", { target: p.id })}>Approve replacement baseline</button>{" "}
+        <button disabled={busy || phase === "learning"} onClick={() => void action("drift-dismiss", { target: p.id })}>Dismiss proposal</button>
+      </article>)}
+      <RememberDetails stateKey="drift.history"><summary>Drift decision history</summary>
+        {(status?.drift || []).filter(p => p.status !== "pending").map(p => <p key={p.id}>{p.deviceId} · {p.status} · {p.id}</p>)}
+      </RememberDetails>
+    </section>
     <RememberDetails stateKey="learning.history"><summary>Approved baseline history ({versions.length})</summary>
       {versions.map(v => <p key={v.snapshot.Version}><button className="text-button" onClick={() => onDevice(deviceForAddress(v.snapshot.DeviceID)?.deviceId || v.snapshot.DeviceID)}>{deviceForAddress(v.snapshot.DeviceID)?.name || v.snapshot.DeviceID}</button> · {v.snapshot.Version} · approved {date(v.approvedAt)} · {v.snapshot.SampleWindows} windows · {v.snapshot.Quality} · trained {date(v.snapshot.LearnedFrom)} to {date(v.snapshot.LearnedUntil)}</p>)}
     </RememberDetails>

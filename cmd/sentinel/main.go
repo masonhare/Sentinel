@@ -15,6 +15,7 @@ import (
 	"project-sentinel/internal/discovery"
 	"project-sentinel/internal/explain"
 	"project-sentinel/internal/httpapi"
+	"project-sentinel/internal/report"
 )
 
 func main() {
@@ -87,6 +88,19 @@ func runWithConfig(ctx context.Context, cancel context.CancelFunc, cfg config.Co
 	server.RegisterEvaluation()
 	server.RegisterOverview(sentinel.ObservationStore(), sentinel.BaselineStore(), sentinel.ChangeStore())
 	server.RegisterReports(sentinel.ObservationStore(), sentinel.BaselineStore(), sentinel.ChangeStore(), sentinel.Learning())
+	digest, err := report.NewDigest(ctx, cfg.DatabasePath, cfg.DigestWebhookURL, cfg.DigestInterval, func(c context.Context, start, end, now time.Time) (report.Summary, error) {
+		return report.Generate(c, sentinel.ObservationStore(), sentinel.BaselineStore(), sentinel.ChangeStore(), sentinel.Learning(), start, end, now)
+	}, time.Now().UTC())
+	if err != nil {
+		return fmt.Errorf("initialize digest schedule: %w", err)
+	}
+	server.RegisterDigest(digest)
+	if digest != nil {
+		digestCtx, stopDigest := context.WithCancel(ctx)
+		digestDone := make(chan struct{})
+		go func() { defer close(digestDone); digest.Run(digestCtx) }()
+		defer func() { stopDigest(); <-digestDone; _ = digest.Close() }()
+	}
 	server.RegisterNetworkReset(sentinel.ResetNetwork, sentinel.Learning() != nil)
 	server.RegisterRuntime(cfg)
 	server.RegisterLearning(sentinel.Learning(), cfg.CaptureToken)
@@ -101,7 +115,9 @@ func runWithConfig(ctx context.Context, cancel context.CancelFunc, cfg config.Co
 			defer close(done)
 			discovery.Run(discoveryCtx, sentinel.ObservationStore(), sentinel.Learning())
 		}()
-		defer func() { stopDiscovery(); <-done }()
+		driftDone := make(chan struct{})
+		go func() { defer close(driftDone); sentinel.Learning().RunDrift(discoveryCtx) }()
+		defer func() { stopDiscovery(); <-done; <-driftDone }()
 	}
 	var scheduled <-chan error
 	if cfg.AnalysisInterval > 0 {

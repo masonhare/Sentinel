@@ -73,6 +73,8 @@ func (s *Server) RegisterLearning(service *learning.Service, token string) {
 		now := time.Now().UTC()
 		var err error
 		switch r.PathValue("action") {
+		case "drift-approve", "drift-dismiss":
+			err = service.ResolveDrift(r.Context(), request.Target, r.PathValue("action") == "drift-approve", now)
 		case "label":
 			err = service.Label(r.Context(), request.DeviceID, request.Name)
 		case "start":
