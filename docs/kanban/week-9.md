@@ -1,0 +1,317 @@
+# Week 9 - Project Polishing, Technical Debt Retirement, and System Refinement
+
+## Overview
+
+Week 9 is dedicated entirely to holistic project polishing, technical debt retirement,
+and user/operator experience refinement across all of Project Sentinel.
+
+While Weeks 1 through 7 established core behavioral detection, persistence, alerting,
+explainability, container packaging, and operational diagnostics, and Week 8 delivered the
+release candidate with test automation and defense demo seeder, Week 9 ensures that the
+entire system is cohesive, robust, performant, and delightfully crafted.
+
+This milestone targets six core dimensions of system excellence:
+1. **Frontend Bundle & Render Optimization**: Eliminating bundle size advisories via lazy
+   loading and code-splitting, preventing layout shifts, and polishing loading transitions.
+2. **Backend Concurrency & Database Index Tuning**: Optimizing SQLite query execution plans,
+   statement caching, and reducing collector memory residency during idle lulls.
+3. **Edge Case Resilience & Defensive Recovery**: Hardening packet collectors against network
+   interface drops, sleep/wake cycles, corrupted PCAP headers, and disk-full edge conditions.
+4. **UI Copy Harmonization & Deep Accessibility**: Standardizing terminology across screens,
+   adding contextual technical tooltips, and completing full WCAG 2.1 AA keyboard/screen-reader audits.
+5. **CLI Ergonomics & Terminal Formatting**: Unifying command-line flags, structured color output,
+   and descriptive error diagnostics across all five CLI utilities.
+6. **Codebase Hygiene & Documentation Matrix**: Eliminating dead code, consolidating duplicate
+   utilities, and authoring an exhaustive operational troubleshooting guide.
+
+### Milestone Scope & Boundaries
+
+- **Focus**: Bundle optimization and code splitting, SQLite index and query tuning, interface
+  disconnect/reconnect resilience, defensive packet parser recovery, UI copy and terminology
+  standardization, keyboard navigation and screen-reader ARIA polish, CLI output ergonomics,
+  dead code retirement, and an operational troubleshooting matrix.
+- **Out of Scope for Week 9**: Adding major new exploratory features (such as active packet
+  blocking, raw payload decryption, or complex multi-tenant cloud orchestration). Sentinel's
+  scope is intentionally locked to ensure thorough hardening, elegance, and reliability of
+  existing capabilities.
+
+## Prioritization Rationale
+
+- **Highest — W9-01 (Frontend Bundle Optimization, Code-Splitting, & Asset Polishing) & W9-02 (Backend Concurrency, Database Index Tuning, & Resource Footprint):**
+  - **W9-01:** Directly resolves the persistent Vite bundle size advisory (>500 kB chunk warning)
+    noted throughout development. Implements dynamic code-splitting (`React.lazy` and `Suspense`)
+    for heavy panels (`DiagnosticsPanel`, `Settings`, `BaselineCandidate`, and `AuditReport`),
+    optimizes vendor dependencies, and adds skeleton loaders to eliminate Cumulative Layout Shift (CLS).
+  - **W9-02:** Maximizes backend responsiveness and efficiency. Profiles and optimizes SQLite
+    query plans with composite indexes for large observation aggregations and finding filters;
+    implements prepared statement caching, and optimizes collector memory footprint during idle capture.
+- **High — W9-03 (Edge Case Resilience, Interface Reconnection, & Failure Recovery) & W9-04 (UI Copy Harmonization, Micro-Interactions, & Deep Accessibility Audit):**
+  - **W9-03:** Guarantees production robustness. Hardens live packet collection against OS sleep/wake
+    cycles, Wi-Fi disconnect/reconnect events, truncated/corrupted PCAP frames, and disk-full
+    storage conditions with graceful operator notifications rather than crashes.
+  - **W9-04:** Elevates the user experience. Standardizes terminology throughout the application
+    (e.g., consistent use of "Open findings", "Discovered inventory", "Baseline profiles"), adds
+    helpful technical tooltips explaining network protocols and category assignments, and executes
+    a comprehensive WCAG 2.1 AA accessibility pass ensuring complete keyboard focus trapping and ARIA support.
+- **Medium — W9-05 (CLI Suite Ergonomics, Terminal Formatting, & Operator Diagnostics) & W9-06 (Codebase Hygiene, Dead Code Retirement, & Static Analysis Hardening):**
+  - **W9-05:** Polishes the developer and sysadmin experience across all five CLI tools (`sentinel`,
+    `sentinel-prune`, `report-summary`, `benchmark-stream`, `evaluate-benchmark`), standardizing
+    flag conventions, ANSI color output, progress bars for long batch runs, and standardized exit codes.
+  - **W9-06:** Pays down accumulated technical debt. Retires obsolete helper functions, consolidates
+    duplicated network parsing utilities, eliminates unused CSS classes and npm packages, and enforces
+    strict static analysis checks with zero linter warnings.
+- **Low — W9-07 (Operational Troubleshooting Matrix, Packaging Verification, & Final Polish):**
+  - Consolidates an exhaustive operational troubleshooting guide (`docs/troubleshooting.md`) covering
+    Npcap permissions, Docker host networking quirks, port collisions, and database locks, ensuring
+    turnkey operational success.
+
+## Backlog
+
+| ID | Priority | Task | Outcome |
+| --- | --- | --- | --- |
+| W9-01 | Highest | Frontend Bundle Optimization, Code-Splitting, & Asset Polishing | Code-splitting with `React.lazy` for heavy views, eliminating Vite chunk warnings; vendor bundle tree-shaking; smooth skeleton loaders preventing layout shifts. |
+| W9-02 | Highest | Backend Concurrency, Database Index Tuning, & Resource Footprint | SQLite composite indexes and query optimization for high-volume observation aggregation; prepared statement caching; collector idle memory footprint reduction. |
+| W9-03 | High | Edge Case Resilience, Interface Reconnection, & Failure Recovery | Automatic recovery from network interface drops and sleep/wake cycles; defensive parsing of corrupted/truncated PCAP frames; graceful handling of disk-full storage. |
+| W9-04 | High | UI Copy Harmonization, Micro-Interactions, & Deep Accessibility Audit | Consistent terminology across all views; contextual protocol/evidence tooltips; complete WCAG 2.1 AA keyboard navigation, focus management, and screen-reader audit. |
+| W9-05 | Medium | CLI Suite Ergonomics, Terminal Formatting, & Operator Diagnostics | Standardized flag conventions, formatted ANSI color output, batch progress bars, and uniform exit codes across all 5 CLI executables. |
+| W9-06 | Medium | Codebase Hygiene, Dead Code Retirement, & Static Analysis Hardening | Removal of deprecated utilities and unused CSS classes; consolidation of shared address helpers; strict zero-warning linter enforcement across Go and TypeScript. |
+| W9-07 | Low | Operational Troubleshooting Matrix, Packaging Verification, & Final Polish | Exhaustive troubleshooting guide (`docs/troubleshooting.md`) for interface permissions, container networking, and database locks; final idempotent launcher verification. |
+
+## Ready
+
+None
+
+## In Progress
+
+None
+
+## Done
+
+None
+
+---
+
+### W9-01 task details
+
+Description: Optimize the frontend build and rendering pipeline through code-splitting, lazy loading, vendor tree-shaking, and skeleton loading states, resolving bundle size advisories and eliminating layout shifts.
+
+Acceptance criteria:
+- Code-splitting with `React.lazy` and `Suspense`:
+  - Heavy, non-critical panels (`DiagnosticsPanel`, `ServiceSettings`, `BaselineComparison`, `ExplanationCard`, and HTML report export preview) are dynamically imported on demand.
+  - Production build chunk sizes are kept strictly under 400 kB per chunk, completely resolving the Vite chunk size advisory during `npm run build`.
+- Asset and dependency optimization:
+  - Tree-shake unused icons and chart components, verifying that only referenced glyphs and visualization modules are bundled into vendor assets.
+  - Purge unused CSS rules across `frontend/src/*.css` and eliminate duplicate style definitions.
+- Loading experience and Cumulative Layout Shift (CLS) elimination:
+  - Replace jarring layout shifts during data fetches with lightweight, responsive skeleton placeholders matching table rows, summary metric cards, and badge shapes.
+  - Implement smooth CSS transitions for accordion expansions and modal openings without animation lag or jank.
+- Production build and test verification:
+  - `npm run build` completes with zero chunk size warnings.
+  - All existing Vitest component and workflow tests (`npm test`) pass cleanly with lazy-loaded components wrapped in appropriate test harnesses.
+
+Files expected:
+- `frontend/src/App.tsx`
+- `frontend/src/pages.tsx`
+- `frontend/src/DiagnosticsPanel.tsx`
+- `frontend/src/Settings.tsx`
+- `frontend/src/components/SkeletonLoader.tsx`
+- `frontend/src/components/SkeletonLoader.css`
+- `frontend/vite.config.ts`
+- `docs/kanban/week-9.md`
+
+---
+
+### W9-02 task details
+
+Description: Tune backend concurrency, optimize SQLite query execution plans, implement statement caching, and minimize collector memory overhead during idle periods.
+
+Acceptance criteria:
+- SQLite query optimization and composite indexes:
+  - Run `EXPLAIN QUERY PLAN` on hot query paths: observation aggregation by device/window, finding queries by risk and review status, and historical baseline lookup.
+  - Add targeted database schema indexes:
+    - `CREATE INDEX IF NOT EXISTS idx_obs_device_time ON observations(device_id, start_time, end_time);`
+    - `CREATE INDEX IF NOT EXISTS idx_changes_status_risk ON changes(status, risk, first_seen);`
+    - `CREATE INDEX IF NOT EXISTS idx_baselines_device_version ON baselines(device_id, version);`
+  - Demonstrates measurable reduction in query execution time for multi-day observation summaries on large test databases (>100,000 observations).
+- Prepared statement and connection management:
+  - Maintain reusable prepared statements for frequent batch insertions and metric rollups, eliminating repeated SQL parsing overhead.
+  - Fine-tune SQLite connection pool limits and busy-wait timeouts to eliminate database lock contention under simultaneous capture ingestion and dashboard polling.
+- Collector memory optimization:
+  - Implement opportunistic buffer compaction and slice truncation in `StreamingBuffer` during traffic lulls, releasing unused capacity back to the Go runtime.
+  - Validate that long-running idle capture processes maintain an RSS footprint below 35 MB without creeping upward.
+- Backend benchmark tests confirm zero performance regressions and reduced query latencies.
+
+Files expected:
+- `internal/store/sqlite_observation.go`
+- `internal/store/sqlite_change.go`
+- `internal/store/sqlite_baseline.go`
+- `internal/store/sqlite_helpers.go`
+- `internal/collect/streaming_packet.go`
+- `internal/collect/streaming_packet_test.go`
+- `docs/kanban/week-9.md`
+
+---
+
+### W9-03 task details
+
+Description: Harden network collection adapters, packet decoders, and storage layers against real-world edge cases including network interface disconnects, OS sleep/wake cycles, corrupted PCAP headers, and disk-full errors.
+
+Acceptance criteria:
+- Interface disconnect and sleep/wake resilience:
+  - When the monitored physical network interface temporarily loses carrier signal (e.g. Wi-Fi reconnection, laptop lid close/open, or cable re-plug), the collector supervisor detects socket EOF or interface read errors, enters a bounded retry backoff, and automatically rebinds when the interface becomes ready.
+  - Logs informative, throttled status messages without spamming error logs or terminating the Sentinel daemon.
+- Defensive PCAP and packet decoding:
+  - Parser gracefully handles truncated packet slices, malformed Ethernet/IP frame headers, non-standard link types (e.g., Linux Cooked v2), and invalid TCP/UDP options without panics or memory leaks.
+  - Malformed packets are counted in a dedicated diagnostics telemetry counter (`malformedPackets`) and dropped cleanly.
+- Storage edge-case resilience:
+  - Detects SQLite disk-full (`SQLITE_FULL`) and read-only (`SQLITE_READONLY`) conditions gracefully.
+  - If disk space is exhausted, gracefully buffers pending observations up to memory limits, rejects new non-critical writes with clear HTTP `507 Insufficient Storage` error responses, and warns the operator in the diagnostics telemetry endpoint.
+- Unit and chaos simulation tests verify interface reconnect recovery, malformed packet tolerance, and storage exhaustion error handling.
+
+Files expected:
+- `internal/collect/pcap_decoder.go`
+- `internal/collect/pcap_decoder_test.go`
+- `internal/collect/streaming_packet.go`
+- `internal/collect/supervisor.go`
+- `internal/store/sqlite_helpers.go`
+- `internal/store/sqlite_error_test.go`
+- `internal/health/diagnostics.go`
+- `docs/kanban/week-9.md`
+
+---
+
+### W9-04 task details
+
+Description: Perform an exhaustive user experience and accessibility polish pass, standardizing copy and terminology across all screens, adding technical explainer tooltips, and ensuring full WCAG 2.1 AA compliance.
+
+Acceptance criteria:
+- Terminology harmonization:
+  - Ensure uniform language across all UI panels, modals, and exported reports:
+    - Standardize on "Open findings" (never "Active alerts" or "Unresolved anomalies").
+    - Standardize on "Discovered devices" and "Grouped device identities".
+    - Standardize on "Observed communication destinations".
+    - Standardize on "Baseline version history" and "Continuous drift proposals".
+- Contextual explainer tooltips and micro-copy:
+  - Add interactive tooltips for technical terms and protocol abbreviations across the UI (e.g., explaining mDNS, LLMNR, ARP, NetFlow v5, EUI-64, and ICMP in plain language for small-network operators).
+  - Clear explanations beside device category classifications detailing *why* a device is classified as a laptop, printer, IoT device, or marked "Unknown".
+  - Add clear hover tooltips on all severity badges explaining risk criteria.
+- Deep accessibility audit (WCAG 2.1 AA):
+  - 100% keyboard accessibility: all interactive controls (buttons, links, form inputs, modal dismissals, accordion headers) are focusable with clearly visible, high-contrast focus rings.
+  - Focus trapping and restoration: all modals (`ReviewDialog`, `NotesEditor`, `Settings`, confirmation dialogs) trap focus when open and restore focus to the triggering element upon dismissal.
+  - ARIA markup and live regions: dynamic state updates (live packet rates, new findings, toast notifications, status saves) announce clearly to screen readers via `aria-live="polite"`.
+  - Contrast ratios meet or exceed 4.5:1 for standard text and 3:1 for large text / graphical borders in both light and dark themes.
+
+Files expected:
+- `frontend/src/pages.tsx`
+- `frontend/src/Settings.tsx`
+- `frontend/src/DiagnosticsPanel.tsx`
+- `frontend/src/components/Tooltip.tsx`
+- `frontend/src/components/Tooltip.css`
+- `frontend/src/components/BaselineComparison/BaselineComparison.tsx`
+- `frontend/src/components/NotesEditor/NotesEditor.tsx`
+- `frontend/src/test/accessibility.test.tsx`
+- `docs/kanban/week-9.md`
+
+---
+
+### W9-05 task details
+
+Description: Refine the ergonomics, flag conventions, ANSI terminal formatting, and progress indicators across the entire Sentinel CLI suite.
+
+Acceptance criteria:
+- Standardized CLI flag conventions across all five binaries (`sentinel`, `sentinel-prune`, `report-summary`, `benchmark-stream`, `evaluate-benchmark`):
+  - Standard flags supported consistently: `-help` / `--help`, `-version` / `--version`, `-config <path>`, `-db <path>`, `-json`, and `-verbose`.
+  - Consistent flag syntax: supports both single dash (`-flag`) and double dash (`--flag`) transparently.
+- Rich ANSI terminal output:
+  - Uses subtle, professional ANSI terminal styling: colored severity badges (green for success, yellow for warning/medium, red for high/critical), bold headers, and dim muted metadata.
+  - Automatically disables color and formatting when stdout is not a TTY (piped to another command or file) or when `NO_COLOR=1` is set.
+- Progress indicators for batch commands:
+  - `sentinel-prune`: displays an interactive progress bar showing row deletion progress across batched transactions.
+  - `benchmark-stream`: displays live packet throughput and memory usage counters during stress tests.
+  - `evaluate-benchmark`: displays execution phase indicators (training, evaluation, scoring) with timing breakdowns.
+- Standardized exit codes:
+  - `0`: Successful execution.
+  - `1`: Operational error (database lock, network timeout, capture failure).
+  - `2`: Configuration or argument error (invalid flag, missing required parameter, unreadable file).
+- Unit and CLI invocation tests verify flag parsing, color suppression, progress updates, and exit code accuracy.
+
+Files expected:
+- `cmd/sentinel/main.go`
+- `cmd/sentinel-prune/main.go`
+- `cmd/report-summary/main.go`
+- `cmd/benchmark-stream/main.go`
+- `cmd/evaluate-benchmark/main.go`
+- `internal/cli/term.go`
+- `internal/cli/term_test.go`
+- `docs/kanban/week-9.md`
+
+---
+
+### W9-06 task details
+
+Description: Perform comprehensive codebase cleanup, retire deprecated code paths and orphaned styles, eliminate duplication in shared utilities, and enforce strict zero-warning static analysis.
+
+Acceptance criteria:
+- Dead code and artifact elimination:
+  - Search for and delete unused functions, unreferenced struct fields, legacy mock helpers, and commented-out code blocks across Go packages.
+  - Audit `frontend/package.json` to prune unused dependencies, and remove unused CSS selectors across `frontend/src/`.
+- Utility consolidation:
+  - Consolidate redundant IP address normalization, subnet masking, and MAC formatting routines between `internal/collect`, `internal/core`, `internal/baseline`, and `internal/discovery` into a unified `internal/netutil` package.
+  - Consolidate common date/time formatting and duration parsing helpers into a shared package.
+- Static analysis and lint enforcement:
+  - Go: runs `golangci-lint` (or `go vet`, `staticcheck`, `revive`) with strict rules: mandatory comments on all exported types/functions, error wrapping with `%w`, checking all error returns, and zero unhandled errors.
+  - TypeScript/React: runs `npm run lint` with strict TypeScript rules: zero `any` types, exhaustive `switch` statements, and compliant React hook dependencies.
+- Regression verification:
+  - Full backend test suite (`go test ./...`) passes with zero failures.
+  - Frontend test suite (`npm test`) and production build (`npm run build`) pass with zero warnings.
+
+Files expected:
+- `internal/netutil/ip.go`
+- `internal/netutil/ip_test.go`
+- `internal/netutil/mac.go`
+- `internal/netutil/mac_test.go`
+- `internal/core/types.go`
+- `internal/collect/collector.go`
+- `frontend/package.json`
+- `frontend/src/api/types.ts`
+- `docs/kanban/week-9.md`
+
+---
+
+### W9-07 task details
+
+Description: Compile an exhaustive operational troubleshooting guide, verify packaging reproducibility, and execute final delivery validation for the completed project.
+
+Acceptance criteria:
+- Comprehensive troubleshooting manual in `docs/troubleshooting.md`:
+  - Detailed diagnostic workflows and error resolution for:
+    - Npcap installation, driver binding, and administrative capture permissions on Windows.
+    - Linux socket privileges (`CAP_NET_RAW`, `CAP_NET_ADMIN`) and systemd service sandboxing.
+    - Docker container networking limitations (host network mode vs. port mapping, bridge limitations).
+    - Port collisions (loopback port `8080` or `5173` occupied by other applications).
+    - SQLite database locking (`database is locked`, WAL journal synchronization, and stale locks).
+    - Webhook delivery failures, firewall blocks, and timeout tuning.
+- One-click launcher hardening:
+  - Verify that `start.cmd` and `start.sh` handle unexpected termination, port preflight checks, missing dependencies, and clean child process shutdown reliably without leaving orphaned background processes.
+- Final project delivery check:
+  - Complete check ensuring `README.md`, all `docs/kanban/` milestones, architecture documents, and licenses are consistent and up to date.
+  - Working directory is clean, and automated release scripts confirm the build is ready for public distribution and oral defense.
+
+Files expected:
+- `docs/troubleshooting.md`
+- `start.cmd`
+- `start.sh`
+- `README.md`
+- `docs/kanban/week-9.md`
+
+---
+
+## Week 9 Acceptance Criteria
+
+- Frontend production build completes without bundle size warnings; views load smoothly without layout shifts.
+- SQLite queries for large historical observation datasets run with optimized composite indexes and prepared statements.
+- Packet collection survives temporary interface loss, sleep/wake cycles, and malformed frames without crashing.
+- UI terminology is unified; technical explainer tooltips clarify network metadata; WCAG 2.1 AA accessibility is verified.
+- All five CLI utilities feature consistent flags, elegant ANSI formatting, progress bars, and standardized exit codes.
+- Dead code and orphaned styles are purged; shared network utilities are consolidated; static analysis reports zero warnings.
+- Exhaustive operational troubleshooting guide is published, and one-click startup scripts operate cleanly and idempotently.
