@@ -32,7 +32,7 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 	endpoint := flags.String("url", "http://localhost:8080", "running Sentinel base URL (uses its current SQLite or memory stores)")
 	start := flags.String("start", "", "inclusive RFC3339 start; omit both dates for last 24 hours")
 	end := flags.String("end", "", "exclusive RFC3339 end")
-	format := flags.String("format", "markdown", "markdown or json")
+	format := flags.String("format", "markdown", "markdown, json or html")
 	output := flags.String("out", "", "new output file; omit for stdout; existing files are never overwritten")
 	timeout := flags.Duration("timeout", 30*time.Second, "HTTP request timeout")
 	if err := flags.Parse(args); err != nil {
@@ -44,8 +44,8 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 	if flags.NArg() != 0 {
 		return errors.New("unexpected positional arguments")
 	}
-	if *format != "json" && *format != "markdown" {
-		return errors.New("-format must be json or markdown")
+	if *format != "json" && *format != "markdown" && *format != "html" {
+		return errors.New("-format must be json, markdown or html")
 	}
 	if *timeout <= 0 {
 		return errors.New("-timeout must be positive")
@@ -75,6 +75,9 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 	request, err := http.NewRequestWithContext(ctx, http.MethodGet, base.String(), nil)
 	if err != nil {
 		return err
+	}
+	if token := os.Getenv("SENTINEL_AUTH_TOKEN"); token != "" {
+		request.Header.Set("Authorization", "Bearer "+token)
 	}
 	client := http.Client{Timeout: *timeout, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
 	response, err := client.Do(request)
@@ -108,7 +111,9 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 		return errors.New("unsupported summary schema version")
 	}
 	var buffer bytes.Buffer
-	if *format == "markdown" {
+	if *format == "html" {
+		err = summary.HTML(&buffer)
+	} else if *format == "markdown" {
 		err = summary.Markdown(&buffer)
 	} else {
 		encoder := json.NewEncoder(&buffer)

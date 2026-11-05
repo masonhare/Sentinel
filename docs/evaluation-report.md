@@ -1,100 +1,34 @@
-# Evaluation metrics report
+# Evaluation tools and metric definitions
 
-Project Sentinel includes two evaluation test harnesses:
-1. **Canonical Fixture Regression Suite (W2-11 / W3-12):** Fast unit-level regression check verifying detector rules against fixed 1-hour fixtures.
-2. **Multi-Day Behavioral Evaluation & Comparative Experiment Suite (W5-01):** Full-scale empirical evaluation validating the core thesis of `Sentinel.pdf` across multi-day observation windows, baseline drift, and a side-by-side comparison with conventional raw network monitoring.
+The current defense and verified results are in [Project synthesis](project-synthesis.md),
+with the [presentation script](presentation-demo.md) and
+[checked-in evidence](evidence/w7-07-summary.json). This replaces earlier broad
+claims of real-world superiority, constant-time latency and elimination of alert
+fatigue. The experiments use controlled synthetic inputs, not real multi-day capture.
 
----
-
-## 1. Multi-Day Evaluation & Comparative Experiment (W5-01)
-
-### Overview & Core Research Question
-
-`Sentinel.pdf` (Sections 6 & 7) frames the central research question:
-> *Can historical behavioral analysis make significant changes in a small network easier to identify and understand than conventional network monitoring alone?*
-
-W5-01 delivers an automated evaluation framework and comparative benchmark that simulates multi-day network activity, establishes historical baselines, injects controlled deviations, and quantitatively contrasts raw/current network monitoring against historical behavioral analysis.
-
-### Running the Benchmark
-
-Run the comparative experiment from repository root:
+## Comparative simulation
 
 ```powershell
-go run ./cmd/evaluate-benchmark
+node .\scripts\collect-defense-evidence.mjs
+go run ./cmd/evaluate-benchmark -json -baseline-days=7 -eval-days=1 -seed=42
 ```
 
-Output formatted JSON report directly to stdout:
+The first command collects fresh fixture, five-seed, threshold-sensitivity and
+streaming evidence into a unique ignored directory. The second prints a single
+simulation report. Its narrative/conclusion fields are legacy generated text;
+interpret numeric results using the limitations in the synthesis. A successful
+comparative CLI exit means execution completed, not that accuracy targets passed.
 
-```powershell
-go run ./cmd/evaluate-benchmark -json
-```
+The simulation trains five supplied device IDs, then evaluates four injected rule
+changes. The comparator uses static 50 MiB/100-connection hourly thresholds.
+See `go run ./cmd/evaluate-benchmark -h` for configurable days, drift, seed and
+thresholds. `-out` overwrites the named file; choose a new output path.
 
-Generate both formatted console summary and save JSON report artifact:
-
-```powershell
-go run ./cmd/evaluate-benchmark -baseline-days=7 -eval-days=1 -out=benchmark-report.json
-```
-
-### CLI Configuration Flags
-
-| Flag | Default | Description |
-| --- | --- | --- |
-| `-baseline-days` | `7` | Duration of Phase 1 baseline training in days. |
-| `-eval-days` | `1` | Duration of Phase 2 evaluation in days. |
-| `-drift` | `true` | Simulates natural day-to-day variance/drift in volumes and timings. |
-| `-drift-ratio` | `0.05` | Maximum ratio for baseline drift (e.g. 0.05 for 5% variance). |
-| `-seed` | `42` | PRNG seed ensuring 100% deterministic, repeatable dataset generation. |
-| `-bandwidth-threshold` | `52428800` (50MB) | Static bandwidth threshold per window for conventional monitoring. |
-| `-connection-threshold` | `100` | Static connection count threshold per window for conventional monitoring. |
-| `-json` | `false` | Print JSON report to stdout instead of text table. |
-| `-out` | `""` | File path to write JSON report artifact. |
-
-### Evaluation Methodology & Phases
-
-The benchmark executes the evaluation phases defined in `Sentinel.pdf`:
-
-1. **Phase 1 — Establish Baseline:**
-   - Simulates multi-day network metadata across realistic small-network devices (`laptop-a`, `camera-front`, `printer-office`, `nas-backup`, `phone-user`).
-   - Normal traffic features include active UTC hours, customary destinations, protocols, and volume/connection distributions.
-   - Natural daily drift is incorporated to test baseline tolerance.
-   - Sentinel learns device-specific `BaselineSnapshot` records stored in memory or SQLite.
-
-2. **Phase 2 — Introduce Controlled Changes:**
-   - Routine background traffic continues for all known devices.
-   - Controlled deviations are injected across the evaluation period:
-     - **Unusual Timing:** `printer-office` transmits at 03:00 UTC (outside normal 10:00–16:00 UTC schedule).
-     - **New Device:** `rogue-laptop` connects and transmits without prior baseline history.
-     - **Volume Spike:** `laptop-a` uploads 150MB during working hours (>3x historical baseline maximum).
-     - **New Destination:** `camera-front` contacts unauthorized foreign host `exfil.malicious.darknet.example`.
-
-3. **Phase 3 — Quantitative Evaluation & Comparison:**
-   - **Conventional Monitoring:** Uses static point-in-time bandwidth (>50MB/hr) and connection (>100 conns/hr) thresholds typical of basic network monitors lacking behavioral baselines.
-   - **Project Sentinel:** Employs learned behavioral baselines with multi-rule detection (`new-device`, `volume-spike`, `new-destination`, `unusual-timing`).
-
-### Empirical Results & Comparison
-
-Results from a 7-day baseline training window and 1-day controlled evaluation:
-
-| Metric | Raw/Current Monitor | Project Sentinel Behavioral Analysis | Advantage |
-| --- | --- | --- | --- |
-| **Total Alerts Generated** | 5 | 4 | -20.0% alert volume |
-| **True Positives (Accurate)** | 1 | 4 | +300.0% true deviations caught |
-| **False Positives (Noise)** | 4 | 0 | -100.0% false alarms |
-| **False Negatives (Missed)** | 3 | 0 | 0 missed anomalies |
-| **Precision** | 20.0% | 100.0% | +80.0% precision |
-| **Recall** | 25.0% | 100.0% | +75.0% recall |
-| **F1 Score** | 0.222 | 1.000 | +0.778 |
-| **Signal-to-Noise Ratio (SNR)** | 20.0% | 100.0% | 5.0x improvement |
-| **Missed Stealthy Deviations** | 3 | 0 | 100% stealthy anomalies caught |
-| **Routine High-Volume False Alarms** | 4 | 0 | Zero false alarms on NAS backups |
-
-### Key Empirical Findings
-
-1. **Elimination of Alert Fatigue:** Conventional static monitoring produces frequent false alarms on legitimate, routine high-volume operations (such as nightly NAS backups). Sentinel learns each device's specific normal range, eliminating 100% of routine false alarms.
-2. **Identification of Stealthy Threats:** Subtle anomalies (a security camera sending 9MB to an unauthorized host, or an office printer beaconing 550KB at 3 AM) fall far below global bandwidth thresholds and are completely missed by raw monitoring (75% false negative rate). Sentinel detects 100% of these deviations because they violate device-specific behavioral baselines.
-3. **Historical Data Scaling:** As historical observation volume scales from 1 day (~120 observations) to 30 days (~3,700 observations), detection latency remains constant $O(1)$ (~20 µs/window). Sentinel evaluates incoming windows against precomputed `BaselineSnapshot` records rather than repeatedly scanning the entire raw observation log.
-
----
+Important: simulated ID coverage is not real device-identification accuracy;
+`baselineLookupLatencyNs` is derived rather than measured; nonpositive timer
+samples receive fallback durations. Neither fixture nor simulated detector timing
+is capture-to-alert latency. No confidence interval or commercial comparison is
+provided. See the synthesis for scoring granularity and workload limits.
 
 ## 2. Canonical Fixture Regression Suite (W2-11 / W3-12)
 

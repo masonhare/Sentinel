@@ -1,3 +1,4 @@
+import AuditExport from "./AuditExport";
 import { useViewState } from "./viewState";
 import { useEffect, useState } from "react";
 import LearningPanel from "./LearningPanel";
@@ -180,6 +181,7 @@ export default function LiveDashboard({
       </div>
       <p><strong>{inventoryRows(devices, true).length} probable device groups</strong> in inventory from {inventoryRows(devices, false).length} non-unspecified address identities. The Devices page groups matching IPv4/IPv6 addresses; dashboard traffic and baseline totals count stored address identities.</p>
       {runtime?.collector === "pcap" && runtime.pcapStreaming && <DiscoveryPanel />}
+      <AuditExport start={report?.start} end={report?.end} />
       <LearningPanel devices={devices} onDevice={onDevice} />
       <div className="dashboard-grid">
         <section>

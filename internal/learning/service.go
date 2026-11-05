@@ -73,16 +73,22 @@ type DNSBinding struct {
 	Expires  time.Time `json:"expires"`
 }
 type State struct {
-	ResetAt    time.Time           `json:"resetAt,omitempty"`
-	Session    *Session            `json:"session"`
-	Candidates []Profile           `json:"candidates"`
-	Versions   []Version           `json:"versions"`
-	Coverage   []Coverage          `json:"coverage"`
-	Identities map[string]Identity `json:"identities"`
-	Aliases    map[string]string   `json:"aliases"`
-	DNS        []DNSBinding        `json:"dns"`
+	DriftError     string              `json:"driftError,omitempty"`
+	Drift          []DriftProposal     `json:"drift"`
+	DriftCheckedAt time.Time           `json:"driftCheckedAt"`
+	ResetAt        time.Time           `json:"resetAt,omitempty"`
+	Session        *Session            `json:"session"`
+	Candidates     []Profile           `json:"candidates"`
+	Versions       []Version           `json:"versions"`
+	Coverage       []Coverage          `json:"coverage"`
+	Identities     map[string]Identity `json:"identities"`
+	Aliases        map[string]string   `json:"aliases"`
+	DNS            []DNSBinding        `json:"dns"`
 }
 type Status struct {
+	DriftError       string                 `json:"driftError,omitempty"`
+	Drift            []DriftProposal        `json:"drift"`
+	DriftCheckedAt   time.Time              `json:"driftCheckedAt"`
 	UntrainedDevices []string               `json:"untrainedDevices"`
 	Enabled          bool                   `json:"enabled"`
 	Phase            string                 `json:"phase"`
@@ -374,7 +380,7 @@ func (s *Service) Status(ctx context.Context, now time.Time) (Status, error) {
 	if stale {
 		return Status{}, ErrConflict
 	}
-	return Status{UntrainedDevices: untrained, Enabled: true, Phase: phase, Session: state.Session, Profiles: profiles, Versions: versions, CoveredSeconds: seconds, CaptureHealthy: !lastHeartbeat.IsZero() && now.Sub(lastHeartbeat) <= 6*time.Second, Identities: state.Identities, Aliases: state.Aliases, DNS: dns}, ctx.Err()
+	return Status{DriftError: state.DriftError, Drift: state.Drift, DriftCheckedAt: state.DriftCheckedAt, UntrainedDevices: untrained, Enabled: true, Phase: phase, Session: state.Session, Profiles: profiles, Versions: versions, CoveredSeconds: seconds, CaptureHealthy: !lastHeartbeat.IsZero() && now.Sub(lastHeartbeat) <= 6*time.Second, Identities: state.Identities, Aliases: state.Aliases, DNS: dns}, ctx.Err()
 }
 func sameSession(a, b *Session) bool {
 	if a == nil || b == nil {

@@ -31,6 +31,8 @@ const (
 )
 
 type Config struct {
+	DigestWebhookURL    string
+	DigestInterval      time.Duration
 	RetentionDays       int
 	RetentionInterval   time.Duration
 	NetFlowExporterIP   string
@@ -140,6 +142,8 @@ func LoadFromEnv() Config {
 	authRequireRead := envBool("SENTINEL_AUTH_REQUIRE_READ", false)
 
 	return Config{
+		DigestWebhookURL:    strings.TrimSpace(os.Getenv("SENTINEL_DIGEST_WEBHOOK_URL")),
+		DigestInterval:      digestInterval(),
 		RetentionDays:       retentionDays(),
 		RetentionInterval:   retentionInterval(),
 		NetFlowExporterIP:   os.Getenv("SENTINEL_NETFLOW_EXPORTER_IP"),
@@ -176,6 +180,9 @@ func LoadFromEnv() Config {
 
 // Validate checks for contradictory or invalid collector and runtime configuration.
 func (c Config) Validate() error {
+	if err := validateDigestConfig(c.DigestWebhookURL, c.DigestInterval); err != nil {
+		return err
+	}
 	if c.RetentionDays < 0 || c.RetentionDays > 36500 || c.RetentionInterval < 0 {
 		return errors.New("retention requires SENTINEL_RETENTION_DAYS between 0 and 36500 and a positive SENTINEL_RETENTION_INTERVAL")
 	}

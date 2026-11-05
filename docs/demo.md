@@ -594,3 +594,119 @@ Remove-Item Env:SENTINEL_RETENTION_DAYS -ErrorAction SilentlyContinue
 ```
 
 See `docs/release-readiness.md` and `docs/deployment.md` for authentication, container deployment and Linux commands.
+
+## W7-04: Baseline drift proposals
+
+1. Run deterministic tests using temporary data (no three-hour wait):
+
+```powershell
+go test ./internal/learning -run Drift -count=1 -v
+go test ./internal/httpapi -run Drift -count=1 -v
+npm --prefix frontend run test -- LearningPanel.test.tsx
+```
+
+2. Restart the site with ` .\start.cmd ` and open Dashboard > Live baseline learning > Baseline drift review.
+3. Learn and approve a baseline normally. Keep live capture connected. Proposals require three complete subsequent UTC hours, each with at least 54 covered minutes and five active minutes. A sustained new destination/protocol or P95 byte-rate shift must occur in every hour. Scans run every 15 minutes. No proposal is expected from a short demo or isolated download.
+4. Inspect scan status and proposals:
+
+```powershell
+Invoke-RestMethod "http://localhost:8080/api/live/learning" |
+    Select-Object driftCheckedAt, driftError, drift | ConvertTo-Json -Depth 12
+```
+
+5. Review the full candidate evidence in the dashboard. Choose Approve replacement baseline only if expected, or Dismiss proposal. Confirm the old version remains in Approved baseline history. Existing findings remain historical records; they are not automatically resolved. Approval expires after 24 hours. This workflow preserves existing activity-hour rules.
+
+The same actions are available through POST `/api/live/learning/drift-approve` and `/api/live/learning/drift-dismiss` with JSON `{"target":"proposal-id"}`. Supply configured bearer authorization when enabled.
+
+## W7-05: HTML audit exports and weekly digests
+
+1. Restart the site:
+
+```powershell
+.\start.cmd
+```
+
+2. Dashboard: choose an overview period, click Export audit HTML, and open the downloaded file. Use the browser's Print > Save as PDF. It contains recorded inventory, drift, findings, review metrics and capture limitations.
+3. Or export from another terminal (choose a new filename; existing files are protected):
+
+```powershell
+$auditFile = ".\sentinel-audit-$(Get-Date -Format yyyyMMdd-HHmmss).html"
+go run ./cmd/report-summary -format html -out $auditFile
+Start-Process $auditFile
+```
+
+For an authenticated service, set `SENTINEL_AUTH_TOKEN` in the export terminal. Optional CLI `-start` and `-end` accept explicit RFC3339 timestamps.
+
+4. API export/status:
+
+```powershell
+Invoke-WebRequest -UseBasicParsing "http://localhost:8080/api/reports/summary?format=html" -OutFile ".\audit-api.html"
+Invoke-RestMethod "http://localhost:8080/api/reports/digest" | ConvertTo-Json
+```
+
+Supply your bearer header if read authentication is enabled. Digest `enabled: false` is the default.
+
+5. Run quick, isolated tests without sending network data to an external service or waiting a week:
+
+```powershell
+go test ./internal/report -run "HTML|Digest" -count=1 -v
+go test ./internal/config -run Digest -count=1 -v
+go test ./internal/httpapi -run HTMLReport -count=1 -v
+go test ./cmd/report-summary -run CLIHTML -count=1 -v
+npm --prefix frontend run test -- AuditExport.test.tsx
+```
+
+6. Optional real scheduled delivery: stop Sentinel, set `SENTINEL_DIGEST_WEBHOOK_URL` to your own report receiver, then:
+
+```powershell
+$env:SENTINEL_DIGEST_INTERVAL = "168h"
+.\start.cmd
+```
+
+First delivery is due one week after enabling. Dashboard > Check digest schedule shows the persisted due time and delivery results. Receiver must accept JSON `{id, summary, html}`; this is not a Slack/Discord-specific payload. It contains network identities and review notes. Failures retry after 15 minutes with a stable ID; receiver-side deduplication is recommended.
+
+To disable digest delivery, stop Sentinel and remove its configuration before restarting:
+
+```powershell
+Remove-Item Env:SENTINEL_DIGEST_WEBHOOK_URL, Env:SENTINEL_DIGEST_INTERVAL -ErrorAction SilentlyContinue
+.\start.cmd
+```
+
+## W7-06: AMD64 / ARM64 edge packaging
+
+1. Start Docker Desktop and run:
+
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\check-edge.ps1
+```
+
+Linux/macOS equivalent (requires Node and Docker):
+
+```sh
+sh scripts/check-edge.sh
+```
+
+2. Expect `EDGE PACKAGING CHECK PASSED`. Inspect images and the latest report:
+
+```powershell
+docker image inspect sentinel-edge:amd64 --format '{{.Os}}/{{.Architecture}}'
+docker image inspect sentinel-edge:arm64 --format '{{.Os}}/{{.Architecture}}'
+$edgeReport = Get-ChildItem ".sentinel/edge-*/report.json" |
+    Sort-Object LastWriteTime -Descending | Select-Object -First 1
+Get-Content -LiteralPath $edgeReport.FullName
+```
+
+Expect `linux/amd64`, `linux/arm64`, both runtime checks passed, `complete: true`, and `physicalHardwareTested: false`. The OCI archive is beside the report. No host network database or packet capture is used for these fixture checks; images are not published.
+
+3. For an actual Linux/Pi appliance, follow `docs/edge-deployment.md`. It provides authenticated NetFlow v5 and host-PCAP Compose modes, mirror/TAP instructions and a bounded capture acceptance procedure. Use 64-bit Pi OS. Emulation does not verify physical Pi performance, switch mirroring or complete network coverage. Website learning requires verified capture supervision, which these edge feed templates do not fabricate.
+
+
+## Final presentation and reproducible evidence (W7-07)
+
+See the [evaluation synthesis](project-synthesis.md) and [timed demo script](presentation-demo.md) for verified results, commands, expected outcomes and limitations.
+
+```powershell
+node .\scripts\collect-defense-evidence.mjs
+```
+
+This writes a fresh synthetic evidence bundle under `.sentinel/defense-...`; it does not modify live network data.

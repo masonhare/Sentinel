@@ -54,10 +54,7 @@ all evaluation metrics into final release demonstration artifacts.
 
 | ID | Priority | Task | Outcome |
 | --- | --- | --- | --- |
-| W7-04 | Medium | Automated Baseline Drift Detection & Re-baselining Proposals | Background drift analyzer identifying legitimate device behavior evolution and generating reviewable re-baselining candidates without network resets. |
-| W7-05 | Medium | Executive Audit HTML Export & Scheduled Digest Dispatch | Generates self-contained printable HTML audit reports with inline visual charts and dispatches scheduled weekly digest summaries to webhook sinks. |
-| W7-06 | Low | Edge Appliance Packaging (ARM64 / Raspberry Pi) & Field Guide | Multi-arch Docker container builds (`linux/arm64`) and documented operational procedures for passive SPAN / mirror port network deployments. |
-| W7-07 | Low | Project Synthesis, Empirical Validation Defense & Demo Script | Comprehensive evaluation summary document consolidating scaling benchmarks, detection latency, accuracy metrics, and updated project presentation script. |
+None
 
 ## Ready
 
@@ -71,6 +68,10 @@ None
 
 | ID | Priority | Task | Outcome | Completed |
 | --- | --- | --- | --- | --- |
+| W7-07 | Low | Project Synthesis, Empirical Validation Defense & Demo Script | Evidence-backed synthesis, five-seed/sensitivity and streaming snapshot, repeatable evidence command, qualified metrics and timed presentation/demo with failure fallbacks. | Week 7 |
+| W7-06 | Low | Edge Appliance Packaging (ARM64 / Raspberry Pi) & Field Guide | Explicit AMD64/ARM64 builds, tested runtime images and multi-platform OCI archive; authenticated edge Compose templates and mirror/TAP field guide. Physical appliance performance remains unqualified. | Week 7 |
+| W7-05 | Medium | Executive Audit HTML Export & Scheduled Digest Dispatch | Standalone printable HTML with inline charts, dashboard/API/CLI exports and opt-in durable weekly JSON/HTML webhook digests with retries and status. | Week 7 |
+| W7-04 | Medium | Automated Baseline Drift Detection & Re-baselining Proposals | Covered-window drift analyzer with durable proposals, dashboard review/approve/dismiss, version-preserving approval and stale/expired guards. | Week 7 |
 | W7-01 | Highest | Operational Notification Delivery Status API & UI Indicators | Persists alert dispatch outcomes (`delivered`, `suppressed_cooldown`, `failed`, `queued`, `none`) in core types and SQLite database with backward-compatible schema migration; exposes notification fields across `GET /api/changes` endpoints; implements `POST /api/alerts/test` for live sink validation; renders status badges with hover tooltips in finding review modals and table rows; activates interactive "Send test alert" control in Settings. | Week 7 |
 | W7-02 | High | Frontend Quality, Accessibility & Workflow Test Suite | Automated component and triage workflow test harness using Vitest, React Testing Library, and jsdom (29 test cases across 4 suites); unit coverage for `NotesEditor`, `BaselineComparison`, and `ExplanationCard`; end-to-end triage integration testing with reviewer persistence; WCAG 2.1 AA color contrast compliance (muted text ratio raised to 5.51:1/6.01:1); keyboard focus trap and Escape dismissal in `ReviewDialog`; dynamic ARIA live regions and labels; responsive layout verification across mobile, tablet, and desktop breakpoints. | Week 7 |
 | W7-03 | High | Live System Diagnostics & Operational Telemetry Dashboard | Real-time diagnostics dashboard embedded into Service Settings and Topbar navigation; streams collection buffer capacity gauge with >80% warning state, packet ingestion & drop rates per second, live flush cadence and failures; visualizes SQLite database size, WAL growth indicator, row counts by table, freelist page vacuum status, and retention policy; monitors webhook dispatcher delivery counters, HTTP latency, and sanitized webhook URL preview; clean 5-second polling cadence with automatic pause on document visibility change and zero polling leak. | Week 7 |
@@ -161,3 +162,45 @@ Files expected:
 - `frontend/src/api/types.ts`
 - `frontend/src/api/client.ts`
 - `docs/kanban/week-7.md`
+
+
+### W7-04 implementation and verification
+
+- Runs at startup and every 15 minutes for live-capture learning services. Skips active learning. Reads the three most recent complete UTC hours, ending before the capture flush grace period. Queries have a two-minute deadline; failed scans retry and expose a generic error in learning status.
+- Each hour requires at least 54 fully covered one-minute windows and five active minutes. Evidence must be later than the current baseline's training and build times. Only identities within the selected capture LAN qualify.
+- Proposes new destinations/protocols present in all three hours, or an active-window P95 byte rate at least 1.5x (or at most 1/1.5x) the approved rate in every hour. Byte rates normalize different measurement-window sizes. Isolated spikes and missing coverage do not qualify.
+- Proposals are evidence of persistence, not proof that activity is legitimate. The candidate includes all covered training-window destinations/protocols; users must review its full contents. Three hours are insufficient for relearning weekly schedules, so current activity-hour rules remain unchanged.
+- Dashboard > Live baseline learning > Baseline drift review shows old/proposed volume, window durations, candidate evidence, reasons and decision history. GET `/api/live/learning` exposes `drift`, `driftCheckedAt`, and `driftError`.
+- POST `/api/live/learning/drift-approve` or `/drift-dismiss` accepts `{"target":"proposal-id"}` and follows configured mutation auth. Approval atomically writes the replacement and appends history through the existing learning repository; previous versions, observations, findings and notes are retained. Dismissal changes no baseline.
+- Changed baselines/identity links, active learning and proposals older than 24 hours block approval. Pending proposals are frozen and must be dismissed before replacing them. Identical reasons for a given baseline are deduplicated per UTC day, including dismissed decisions; continued drift can produce a new proposal on a later day.
+- Memory/SQLite tests cover coverage gaps, isolated spikes, proposal deduplication, explicit approval, previous versions, restart persistence, stale/expired rejection and dismissal; HTTP tests verify auth and request validation; frontend tests verify explicit actions and rejected approvals.
+
+
+### W7-05 implementation and verification
+
+- HTML uses the existing audit summary, preserving its historical-period and capture-visibility limitations. Includes executive totals, an inline SVG risk chart, resolution metrics, inventory, baseline drift and findings/review notes. Network/analyst strings are escaped by html/template. No JavaScript or external resources. Print CSS supports browser Print > Save as PDF; a native PDF renderer is not included.
+- GET `/api/reports/summary?format=html` supports the existing start/end parameters and read-auth policy, with attachment/no-store/CSP headers. `cmd/report-summary -format html` exports the same format; `SENTINEL_AUTH_TOKEN` supplies CLI bearer auth. Dashboard's Export audit HTML uses the selected overview period.
+- Digests are disabled by default. Set `SENTINEL_DIGEST_WEBHOOK_URL` explicitly to an HTTP(S) receiver and restart. This is separate from finding-alert webhooks. `SENTINEL_DIGEST_INTERVAL` defaults to `168h` (one week); valid range is 1 minute to 366 days. Delivery includes network addresses, names and analyst notes.
+- The first due time is one interval after enabling. The worker checks every minute. SQLite stores schedule state in `digest_schedule`; memory mode retains it only until restart. Endpoint and interval determine schedule identity, without storing the endpoint in schedule rows.
+- Each digest covers [scheduled due minus interval, scheduled due). JSON body is `{id, summary, html}`; compatible receivers must accept that schema. Success requires HTTP 2xx. Redirects are rejected; delivery body is capped at 8 MiB, HTTP timeout is 30 seconds, whole generation/delivery has a two-minute deadline. Generic errors/status avoid disclosing webhook secrets.
+- Failure retries after 15 minutes with the same period and Idempotency-Key. A five-minute SQLite lease avoids simultaneous sends by cooperating processes. Delivery is at-least-once: a crash after the receiver accepts but before saving success may resend. Receivers should deduplicate by ID. After success the next due is one interval later than processing time; long downtime produces one overdue report, not a catch-up storm.
+- GET `/api/reports/digest` returns enabled/due/retry/last attempt/last success/failure state under configured read auth. Dashboard's Check digest schedule displays it. This state is separate from individual finding-notification metrics. Clear the digest URL and restart to disable delivery.
+- Tests cover HTML escaping/inline chart/print markup, authenticated API/CLI export, disabled schedules, persistence across restart, due-time selection, retries, stable delivery ID, duplicate prevention, redirects and cancellation. Release fixture smoke now exports HTML alongside JSON/Markdown.
+
+
+### W7-06 implementation and verification
+
+- Docker build stages use BUILDPLATFORM with explicit TARGETOS/TARGETARCH Go cross-compilation. Runtime images include backend, static website, pruning and audit-export CLIs and retain the non-root runtime. An optional binaries target exports native Linux executables.
+- `scripts/check-edge.ps1` / `scripts/check-edge.sh` build and load Linux AMD64/ARM64 images, inspect architecture and run isolated fixture containers without host mounts/ports/network or extra capabilities. Health, SQLite diagnostics, static website and HTML CLI exports are verified. A two-platform OCI archive is exported locally; no registry push occurs.
+- `packaging/edge/compose.yml` receives a configured NetFlow v5 exporter. `compose-pcap.yml` follows a host-produced classic-PCAP feed. Both require API tokens, default API exposure to loopback, drop capabilities, mount persistent databases, and bound service logs. They do not create a live packet capture process or publish artificial coverage heartbeats.
+- `docs/edge-deployment.md` covers 64-bit Pi OS prerequisites, image transfer/native artifacts, actual NetFlow/SPAN/TAP wiring, separate management/capture interfaces, PCAP format/permissions, capture visibility, storage/backup/recovery and field acceptance. Coverage-aware Linux capture supervision is explicitly separate from these receive/file-feed deployment modes.
+- Validation November 4, 2026: AMD64 and emulated ARM64 image builds and runtime smoke passed; Compose configuration validation passed; OCI archive contents independently confirmed to include AMD64 and ARM64. Report: `.sentinel/edge-2026-11-05T02-52-06-595Z-29520/report.json`. `complete: true`, `physicalHardwareTested: false`. Physical Raspberry Pi runtime, real mirror traffic and line-rate throughput are not claimed.
+
+
+### W7-07 implementation and verification
+
+- `docs/project-synthesis.md` consolidates controlled detection, comparator threshold sensitivity, 1/7/14/30 generated-day scaling, streaming measurements and prior release/edge checks. Clearly separates simulations, desktop visibility, emulation and unperformed field/user studies.
+- `scripts/collect-defense-evidence.mjs` builds isolated evaluation tools, runs canonical fixtures, seeds 42–46, two alternative comparator thresholds and eight buffer/PCAP scenarios. Creates a unique ignored evidence directory and fails on subprocess errors; no live database access or network delivery.
+- `docs/evidence/w7-07-summary.json` records fresh numeric results, environment, source hashes and dirty-tree provenance. All five seeds: behavioral 4 TP / 0 FP / 0 FN; default comparator 1 TP / 4 FP / 3 FN. These are controlled cases, not real-world accuracy guarantees.
+- Documents timer fallback values, derived lookup estimates, different matching granularity, offered versus received rate, sampled heap limits and missing end-to-end latency/driver-loss measurement. Replaces older overbroad evaluation prose.
+- `docs/presentation-demo.md` provides a ten-minute walkthrough, expected outcomes, AI/provider fallback, coverage/identity limitations, defense questions and verification commands. README and demo guide link the material.

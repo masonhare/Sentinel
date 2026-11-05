@@ -1,0 +1,869 @@
+{
+  "generatedAt": "2026-11-05T03:08:47.089Z",
+  "kind": "synthetic-not-field-validation",
+  "revision": "ea6af70e7832775d41f5592fa44eb68d510e0787",
+  "workingTree": " M .dockerignore\n M Dockerfile\n M README.md\n M cmd/report-summary/main.go\n M cmd/sentinel/main.go\n M docs/demo.md\n M docs/deployment.md\n M docs/kanban/week-7.md\n M frontend/src/LearningPanel.tsx\n M frontend/src/LiveDashboard.tsx\n M internal/config/config.go\n M internal/httpapi/learning.go\n M internal/httpapi/reports.go\n M internal/learning/service.go\n M scripts/check-release-week6.mjs\n?? audit.json\n?? audit.md\n?? baseline-demo.db\n?? cmd/report-summary/html_test.go\n?? docs/edge-deployment.md\n?? frontend/src/AuditExport.test.tsx\n?? frontend/src/AuditExport.tsx\n?? frontend/src/LearningPanel.test.tsx\n?? internal/config/digest.go\n?? internal/config/digest_test.go\n?? internal/httpapi/digest.go\n?? internal/httpapi/drift_test.go\n?? internal/httpapi/report_html_test.go\n?? internal/learning/drift.go\n?? internal/learning/drift_test.go\n?? internal/report/digest.go\n?? internal/report/digest_test.go\n?? internal/report/html.go\n?? internal/report/html_test.go\n?? live-capture-20261018-175737-3c266fd6.pcap\n?? netflow-demo.db\n?? packaging/edge/\n?? scripts/check-edge.mjs\n?? scripts/check-edge.ps1\n?? scripts/check-edge.sh\n?? scripts/collect-defense-evidence.mjs\n?? scripts/edge.test.mjs\n?? sentinel-test-2.pcap\n?? sentinel-test.pcap\n?? sentinel.db\n",
+  "host": {
+    "platform": "win32",
+    "arch": "x64",
+    "logicalCPUs": 16,
+    "go": "go version go1.27.1 windows/amd64"
+  },
+  "sourceHashes": {
+    "internal/evaluate/multiday.go": "f2c2ec298ef750565289cc3dfc87c733b0f49b57fd2493f28b75e744068e7550",
+    "internal/evaluate/comparative.go": "f32e48c2efab152ddbd984e82f6be185cf6083a9b05a7629e89113820c943307",
+    "internal/evaluate/report.go": "f45b7feb33fc85a5eafeba9322eea1ad5ffa2024024ddf1d61c3cc0457409d30",
+    "internal/collect/streaming_benchmark.go": "5f941b5036e91447e3f878a6f0eea5b14b6a1bd5f171f33a406acab734d64e48",
+    "scripts/collect-defense-evidence.mjs": "17f4ad30af696aa3c0d7db766aed9b1a73ecf19402cbc9eb96d008ac328f7c62"
+  },
+  "fixture": {
+    "scenarios": [
+      {
+        "name": "normal-network",
+        "expected": [],
+        "detected": [],
+        "metrics": {
+          "expectedChanges": 0,
+          "detectedChanges": 0,
+          "truePositives": 0,
+          "falsePositives": 0,
+          "falseNegatives": 0
+        },
+        "detectionLatencyNs": 0
+      },
+      {
+        "name": "new-device",
+        "expected": [
+          {
+            "rule": "new-device",
+            "deviceId": "unknown-phone"
+          }
+        ],
+        "detected": [
+          {
+            "rule": "new-device",
+            "deviceId": "unknown-phone"
+          }
+        ],
+        "metrics": {
+          "expectedChanges": 1,
+          "detectedChanges": 1,
+          "truePositives": 1,
+          "falsePositives": 0,
+          "falseNegatives": 0
+        },
+        "detectionLatencyNs": 527400
+      },
+      {
+        "name": "volume-spike",
+        "expected": [
+          {
+            "rule": "volume-spike",
+            "deviceId": "laptop-a"
+          }
+        ],
+        "detected": [
+          {
+            "rule": "volume-spike",
+            "deviceId": "laptop-a"
+          }
+        ],
+        "metrics": {
+          "expectedChanges": 1,
+          "detectedChanges": 1,
+          "truePositives": 1,
+          "falsePositives": 0,
+          "falseNegatives": 0
+        },
+        "detectionLatencyNs": 0
+      },
+      {
+        "name": "new-destination",
+        "expected": [
+          {
+            "rule": "new-destination",
+            "deviceId": "camera-front",
+            "destination": "storage.unrecognized.example"
+          }
+        ],
+        "detected": [
+          {
+            "rule": "new-destination",
+            "deviceId": "camera-front",
+            "destination": "storage.unrecognized.example"
+          }
+        ],
+        "metrics": {
+          "expectedChanges": 1,
+          "detectedChanges": 1,
+          "truePositives": 1,
+          "falsePositives": 0,
+          "falseNegatives": 0
+        },
+        "detectionLatencyNs": 0
+      },
+      {
+        "name": "unusual-timing",
+        "expected": [
+          {
+            "rule": "unusual-timing",
+            "deviceId": "printer-office"
+          }
+        ],
+        "detected": [
+          {
+            "rule": "unusual-timing",
+            "deviceId": "printer-office"
+          }
+        ],
+        "metrics": {
+          "expectedChanges": 1,
+          "detectedChanges": 1,
+          "truePositives": 1,
+          "falsePositives": 0,
+          "falseNegatives": 0
+        },
+        "detectionLatencyNs": 0
+      }
+    ],
+    "totals": {
+      "expectedChanges": 4,
+      "detectedChanges": 4,
+      "truePositives": 4,
+      "falsePositives": 0,
+      "falseNegatives": 0
+    },
+    "latencyDefinition": "Detector execution time in nanoseconds per scenario, including feature extraction and in-memory baseline lookup; excludes training and report output. Not live event-to-alert latency."
+  },
+  "runs": [
+    {
+      "seed": 42,
+      "behavioral": {
+        "totalEvaluatedWindows": 24,
+        "alertsGenerated": 4,
+        "truePositives": 4,
+        "falsePositives": 0,
+        "falseNegatives": 0,
+        "precision": 1,
+        "recall": 1,
+        "f1Score": 1,
+        "signalToNoiseRatio": 1
+      },
+      "conventional": {
+        "totalEvaluatedWindows": 24,
+        "alertsGenerated": 5,
+        "truePositives": 1,
+        "falsePositives": 4,
+        "falseNegatives": 3,
+        "precision": 0.2,
+        "recall": 0.25,
+        "f1Score": 0.22222222222222224,
+        "signalToNoiseRatio": 0.2,
+        "missedStealthyAnomalies": 3,
+        "benignHighBandwidthFalseAlarms": 4
+      },
+      "scalePoints": [
+        {
+          "days": 1,
+          "observationCount": 123,
+          "baselineTrainingTimeNs": 521200,
+          "observationQueryLatencyNs": 10000,
+          "baselineLookupLatencyNs": 2083,
+          "detectionLatencyNs": 4166,
+          "detectionAccuracy": 1,
+          "falsePositiveRate": 0
+        },
+        {
+          "days": 7,
+          "observationCount": 861,
+          "baselineTrainingTimeNs": 1050300,
+          "observationQueryLatencyNs": 20642,
+          "baselineLookupLatencyNs": 2083,
+          "detectionLatencyNs": 4166,
+          "detectionAccuracy": 1,
+          "falsePositiveRate": 0
+        },
+        {
+          "days": 14,
+          "observationCount": 1722,
+          "baselineTrainingTimeNs": 1548300,
+          "observationQueryLatencyNs": 52452,
+          "baselineLookupLatencyNs": 10839,
+          "detectionLatencyNs": 21679,
+          "detectionAccuracy": 1,
+          "falsePositiveRate": 0
+        },
+        {
+          "days": 30,
+          "observationCount": 3690,
+          "baselineTrainingTimeNs": 4264900,
+          "observationQueryLatencyNs": 141504,
+          "baselineLookupLatencyNs": 10829,
+          "detectionLatencyNs": 21658,
+          "detectionAccuracy": 1,
+          "falsePositiveRate": 0
+        }
+      ]
+    },
+    {
+      "seed": 43,
+      "behavioral": {
+        "totalEvaluatedWindows": 24,
+        "alertsGenerated": 4,
+        "truePositives": 4,
+        "falsePositives": 0,
+        "falseNegatives": 0,
+        "precision": 1,
+        "recall": 1,
+        "f1Score": 1,
+        "signalToNoiseRatio": 1
+      },
+      "conventional": {
+        "totalEvaluatedWindows": 24,
+        "alertsGenerated": 5,
+        "truePositives": 1,
+        "falsePositives": 4,
+        "falseNegatives": 3,
+        "precision": 0.2,
+        "recall": 0.25,
+        "f1Score": 0.22222222222222224,
+        "signalToNoiseRatio": 0.2,
+        "missedStealthyAnomalies": 3,
+        "benignHighBandwidthFalseAlarms": 4
+      },
+      "scalePoints": [
+        {
+          "days": 1,
+          "observationCount": 123,
+          "baselineTrainingTimeNs": 50000,
+          "observationQueryLatencyNs": 10000,
+          "baselineLookupLatencyNs": 2083,
+          "detectionLatencyNs": 4166,
+          "detectionAccuracy": 1,
+          "falsePositiveRate": 0
+        },
+        {
+          "days": 7,
+          "observationCount": 861,
+          "baselineTrainingTimeNs": 518900,
+          "observationQueryLatencyNs": 31210,
+          "baselineLookupLatencyNs": 2083,
+          "detectionLatencyNs": 4166,
+          "detectionAccuracy": 1,
+          "falsePositiveRate": 0
+        },
+        {
+          "days": 14,
+          "observationCount": 1722,
+          "baselineTrainingTimeNs": 1563300,
+          "observationQueryLatencyNs": 52088,
+          "baselineLookupLatencyNs": 10987,
+          "detectionLatencyNs": 21975,
+          "detectionAccuracy": 1,
+          "falsePositiveRate": 0
+        },
+        {
+          "days": 30,
+          "observationCount": 3690,
+          "baselineTrainingTimeNs": 4188700,
+          "observationQueryLatencyNs": 137652,
+          "baselineLookupLatencyNs": 2083,
+          "detectionLatencyNs": 4166,
+          "detectionAccuracy": 1,
+          "falsePositiveRate": 0
+        }
+      ]
+    },
+    {
+      "seed": 44,
+      "behavioral": {
+        "totalEvaluatedWindows": 24,
+        "alertsGenerated": 4,
+        "truePositives": 4,
+        "falsePositives": 0,
+        "falseNegatives": 0,
+        "precision": 1,
+        "recall": 1,
+        "f1Score": 1,
+        "signalToNoiseRatio": 1
+      },
+      "conventional": {
+        "totalEvaluatedWindows": 24,
+        "alertsGenerated": 5,
+        "truePositives": 1,
+        "falsePositives": 4,
+        "falseNegatives": 3,
+        "precision": 0.2,
+        "recall": 0.25,
+        "f1Score": 0.22222222222222224,
+        "signalToNoiseRatio": 0.2,
+        "missedStealthyAnomalies": 3,
+        "benignHighBandwidthFalseAlarms": 4
+      },
+      "scalePoints": [
+        {
+          "days": 1,
+          "observationCount": 123,
+          "baselineTrainingTimeNs": 526600,
+          "observationQueryLatencyNs": 10000,
+          "baselineLookupLatencyNs": 2083,
+          "detectionLatencyNs": 4166,
+          "detectionAccuracy": 1,
+          "falsePositiveRate": 0
+        },
+        {
+          "days": 7,
+          "observationCount": 861,
+          "baselineTrainingTimeNs": 1549200,
+          "observationQueryLatencyNs": 20788,
+          "baselineLookupLatencyNs": 10843,
+          "detectionLatencyNs": 21687,
+          "detectionAccuracy": 1,
+          "falsePositiveRate": 0
+        },
+        {
+          "days": 14,
+          "observationCount": 1722,
+          "baselineTrainingTimeNs": 2195400,
+          "observationQueryLatencyNs": 52240,
+          "baselineLookupLatencyNs": 2083,
+          "detectionLatencyNs": 4166,
+          "detectionAccuracy": 1,
+          "falsePositiveRate": 0
+        },
+        {
+          "days": 30,
+          "observationCount": 3690,
+          "baselineTrainingTimeNs": 4176200,
+          "observationQueryLatencyNs": 127962,
+          "baselineLookupLatencyNs": 11443,
+          "detectionLatencyNs": 22887,
+          "detectionAccuracy": 1,
+          "falsePositiveRate": 0
+        }
+      ]
+    },
+    {
+      "seed": 45,
+      "behavioral": {
+        "totalEvaluatedWindows": 24,
+        "alertsGenerated": 4,
+        "truePositives": 4,
+        "falsePositives": 0,
+        "falseNegatives": 0,
+        "precision": 1,
+        "recall": 1,
+        "f1Score": 1,
+        "signalToNoiseRatio": 1
+      },
+      "conventional": {
+        "totalEvaluatedWindows": 24,
+        "alertsGenerated": 5,
+        "truePositives": 1,
+        "falsePositives": 4,
+        "falseNegatives": 3,
+        "precision": 0.2,
+        "recall": 0.25,
+        "f1Score": 0.22222222222222224,
+        "signalToNoiseRatio": 0.2,
+        "missedStealthyAnomalies": 3,
+        "benignHighBandwidthFalseAlarms": 4
+      },
+      "scalePoints": [
+        {
+          "days": 1,
+          "observationCount": 123,
+          "baselineTrainingTimeNs": 512600,
+          "observationQueryLatencyNs": 10000,
+          "baselineLookupLatencyNs": 2083,
+          "detectionLatencyNs": 4166,
+          "detectionAccuracy": 1,
+          "falsePositiveRate": 0
+        },
+        {
+          "days": 7,
+          "observationCount": 861,
+          "baselineTrainingTimeNs": 1047200,
+          "observationQueryLatencyNs": 20750,
+          "baselineLookupLatencyNs": 2083,
+          "detectionLatencyNs": 4166,
+          "detectionAccuracy": 1,
+          "falsePositiveRate": 0
+        },
+        {
+          "days": 14,
+          "observationCount": 1722,
+          "baselineTrainingTimeNs": 1583800,
+          "observationQueryLatencyNs": 54354,
+          "baselineLookupLatencyNs": 10710,
+          "detectionLatencyNs": 21420,
+          "detectionAccuracy": 1,
+          "falsePositiveRate": 0
+        },
+        {
+          "days": 30,
+          "observationCount": 3690,
+          "baselineTrainingTimeNs": 4216800,
+          "observationQueryLatencyNs": 135884,
+          "baselineLookupLatencyNs": 10722,
+          "detectionLatencyNs": 21445,
+          "detectionAccuracy": 1,
+          "falsePositiveRate": 0
+        }
+      ]
+    },
+    {
+      "seed": 46,
+      "behavioral": {
+        "totalEvaluatedWindows": 24,
+        "alertsGenerated": 4,
+        "truePositives": 4,
+        "falsePositives": 0,
+        "falseNegatives": 0,
+        "precision": 1,
+        "recall": 1,
+        "f1Score": 1,
+        "signalToNoiseRatio": 1
+      },
+      "conventional": {
+        "totalEvaluatedWindows": 24,
+        "alertsGenerated": 5,
+        "truePositives": 1,
+        "falsePositives": 4,
+        "falseNegatives": 3,
+        "precision": 0.2,
+        "recall": 0.25,
+        "f1Score": 0.22222222222222224,
+        "signalToNoiseRatio": 0.2,
+        "missedStealthyAnomalies": 3,
+        "benignHighBandwidthFalseAlarms": 4
+      },
+      "scalePoints": [
+        {
+          "days": 1,
+          "observationCount": 123,
+          "baselineTrainingTimeNs": 50000,
+          "observationQueryLatencyNs": 10588,
+          "baselineLookupLatencyNs": 2083,
+          "detectionLatencyNs": 4166,
+          "detectionAccuracy": 1,
+          "falsePositiveRate": 0
+        },
+        {
+          "days": 7,
+          "observationCount": 861,
+          "baselineTrainingTimeNs": 1054300,
+          "observationQueryLatencyNs": 31114,
+          "baselineLookupLatencyNs": 2083,
+          "detectionLatencyNs": 4166,
+          "detectionAccuracy": 1,
+          "falsePositiveRate": 0
+        },
+        {
+          "days": 14,
+          "observationCount": 1722,
+          "baselineTrainingTimeNs": 2099200,
+          "observationQueryLatencyNs": 41660,
+          "baselineLookupLatencyNs": 10868,
+          "detectionLatencyNs": 21737,
+          "detectionAccuracy": 1,
+          "falsePositiveRate": 0
+        },
+        {
+          "days": 30,
+          "observationCount": 3690,
+          "baselineTrainingTimeNs": 4198000,
+          "observationQueryLatencyNs": 146104,
+          "baselineLookupLatencyNs": 10816,
+          "detectionLatencyNs": 21633,
+          "detectionAccuracy": 1,
+          "falsePositiveRate": 0
+        }
+      ]
+    }
+  ],
+  "sensitivity": [
+    {
+      "label": "low",
+      "bytes": 1048576,
+      "connections": 10,
+      "conventional": {
+        "totalEvaluatedWindows": 24,
+        "alertsGenerated": 55,
+        "truePositives": 3,
+        "falsePositives": 52,
+        "falseNegatives": 1,
+        "precision": 0.05454545454545454,
+        "recall": 0.75,
+        "f1Score": 0.10169491525423728,
+        "signalToNoiseRatio": 0.05454545454545454,
+        "missedStealthyAnomalies": 1,
+        "benignHighBandwidthFalseAlarms": 52
+      },
+      "behavioral": {
+        "totalEvaluatedWindows": 24,
+        "alertsGenerated": 4,
+        "truePositives": 4,
+        "falsePositives": 0,
+        "falseNegatives": 0,
+        "precision": 1,
+        "recall": 1,
+        "f1Score": 1,
+        "signalToNoiseRatio": 1
+      }
+    },
+    {
+      "label": "high",
+      "bytes": 209715200,
+      "connections": 1000,
+      "conventional": {
+        "totalEvaluatedWindows": 24,
+        "alertsGenerated": 0,
+        "truePositives": 0,
+        "falsePositives": 0,
+        "falseNegatives": 4,
+        "precision": 0,
+        "recall": 0,
+        "f1Score": 0,
+        "signalToNoiseRatio": 0,
+        "missedStealthyAnomalies": 4,
+        "benignHighBandwidthFalseAlarms": 0
+      },
+      "behavioral": {
+        "totalEvaluatedWindows": 24,
+        "alertsGenerated": 4,
+        "truePositives": 4,
+        "falsePositives": 0,
+        "falseNegatives": 0,
+        "precision": 1,
+        "recall": 1,
+        "f1Score": 1,
+        "signalToNoiseRatio": 1
+      }
+    }
+  ],
+  "streams": [
+    {
+      "title": "Project Sentinel: High-Throughput Streaming Ingestion Benchmark Report",
+      "generatedAt": "2026-11-05T03:08:38.162305Z",
+      "platform": "windows/amd64",
+      "numCPU": 16,
+      "goVersion": "go1.27.1",
+      "scenarios": [
+        {
+          "scenarioName": "Buffer-Aggregator-1K-pps",
+          "mode": "buffer",
+          "targetRatePps": 1000,
+          "achievedRatePps": 996.2272872631345,
+          "duration": 1003787000,
+          "totalPackets": 1000,
+          "totalBytes": 128000,
+          "throughputMBps": 0.1216097762772381,
+          "totalFlushedObs": 500,
+          "aggregationRatio": 2,
+          "droppedPackets": 0,
+          "flushCount": 2,
+          "flushLatency": {
+            "count": 2,
+            "min": 0,
+            "max": 0,
+            "mean": 0,
+            "p50": 0,
+            "p95": 0,
+            "p99": 0
+          },
+          "memory": {
+            "allocBeforeBytes": 479016,
+            "allocAfterBytes": 735872,
+            "heapInUseBeforeBytes": 892928,
+            "heapInUseAfterBytes": 1269760,
+            "totalAllocBytes": 256856,
+            "peakHeapInUseBytes": 1269760,
+            "numGC": 0,
+            "heapAllocChangeBytes": 256856
+          },
+          "bufferMaxEntries": 10000,
+          "peakBufferLen": 500,
+          "flushInterval": 1000000000,
+          "oomSafe": true
+        },
+        {
+          "scenarioName": "Buffer-Aggregator-10K-pps",
+          "mode": "buffer",
+          "targetRatePps": 10000,
+          "achievedRatePps": 9948.054245148109,
+          "duration": 1005221700,
+          "totalPackets": 10000,
+          "totalBytes": 1280000,
+          "throughputMBps": 1.2143620904721812,
+          "totalFlushedObs": 500,
+          "aggregationRatio": 20,
+          "droppedPackets": 0,
+          "flushCount": 2,
+          "flushLatency": {
+            "count": 2,
+            "min": 0,
+            "max": 0,
+            "mean": 0,
+            "p50": 0,
+            "p95": 0,
+            "p99": 0
+          },
+          "memory": {
+            "allocBeforeBytes": 1568056,
+            "allocAfterBytes": 1824416,
+            "heapInUseBeforeBytes": 2080768,
+            "heapInUseAfterBytes": 2433024,
+            "totalAllocBytes": 256360,
+            "peakHeapInUseBytes": 2433024,
+            "numGC": 0,
+            "heapAllocChangeBytes": 256360
+          },
+          "bufferMaxEntries": 10000,
+          "peakBufferLen": 500,
+          "flushInterval": 1000000000,
+          "oomSafe": true
+        },
+        {
+          "scenarioName": "Buffer-Aggregator-50K-pps",
+          "mode": "buffer",
+          "targetRatePps": 50000,
+          "achievedRatePps": 48792.626458289626,
+          "duration": 1024745000,
+          "totalPackets": 50000,
+          "totalBytes": 6400000,
+          "throughputMBps": 5.956131159459183,
+          "totalFlushedObs": 1000,
+          "aggregationRatio": 50,
+          "droppedPackets": 0,
+          "flushCount": 2,
+          "flushLatency": {
+            "count": 2,
+            "min": 0,
+            "max": 0,
+            "mean": 0,
+            "p50": 0,
+            "p95": 0,
+            "p99": 0
+          },
+          "memory": {
+            "allocBeforeBytes": 6386240,
+            "allocAfterBytes": 6898728,
+            "heapInUseBeforeBytes": 7012352,
+            "heapInUseAfterBytes": 7585792,
+            "totalAllocBytes": 512488,
+            "peakHeapInUseBytes": 7585792,
+            "numGC": 0,
+            "heapAllocChangeBytes": 512488
+          },
+          "bufferMaxEntries": 10000,
+          "peakBufferLen": 500,
+          "flushInterval": 1000000000,
+          "oomSafe": true
+        },
+        {
+          "scenarioName": "Buffer-Aggregator-100K-pps",
+          "mode": "buffer",
+          "targetRatePps": 100000,
+          "achievedRatePps": 95111.56062948254,
+          "duration": 1051396900,
+          "totalPackets": 100000,
+          "totalBytes": 12800000,
+          "throughputMBps": 11.61029792840363,
+          "totalFlushedObs": 1000,
+          "aggregationRatio": 100,
+          "droppedPackets": 0,
+          "flushCount": 2,
+          "flushLatency": {
+            "count": 2,
+            "min": 0,
+            "max": 0,
+            "mean": 0,
+            "p50": 0,
+            "p95": 0,
+            "p99": 0
+          },
+          "memory": {
+            "allocBeforeBytes": 12397056,
+            "allocAfterBytes": 12909544,
+            "heapInUseBeforeBytes": 13230080,
+            "heapInUseAfterBytes": 13803520,
+            "totalAllocBytes": 512488,
+            "peakHeapInUseBytes": 13803520,
+            "numGC": 0,
+            "heapAllocChangeBytes": 512488
+          },
+          "bufferMaxEntries": 10000,
+          "peakBufferLen": 500,
+          "flushInterval": 1000000000,
+          "oomSafe": true
+        }
+      ],
+      "summary": "Executed 4 scenarios evaluating StreamingBuffer, PCAP tailing, and NetFlow v5 UDP ingestion. Peak achieved throughput reached 95112 packets/sec (11.61 MB/s). Peak heap residency was strictly capped at 13.16 MB under bounded maxEntries ceiling. OOM safety verified: true."
+    },
+    {
+      "title": "Project Sentinel: High-Throughput Streaming Ingestion Benchmark Report",
+      "generatedAt": "2026-11-05T03:08:42.3390713Z",
+      "platform": "windows/amd64",
+      "numCPU": 16,
+      "goVersion": "go1.27.1",
+      "scenarios": [
+        {
+          "scenarioName": "PCAP-Stream-1K-pps",
+          "mode": "pcap",
+          "targetRatePps": 1000,
+          "achievedRatePps": 980.1735397252082,
+          "duration": 1020227500,
+          "totalPackets": 1000,
+          "totalBytes": 130016,
+          "throughputMBps": 0.12153457922068851,
+          "totalFlushedObs": 120,
+          "aggregationRatio": 8.333333333333334,
+          "droppedPackets": 0,
+          "flushCount": 1,
+          "flushLatency": {
+            "count": 1,
+            "min": 0,
+            "max": 0,
+            "mean": 0,
+            "p50": 0,
+            "p95": 0,
+            "p99": 0
+          },
+          "memory": {
+            "allocBeforeBytes": 556456,
+            "allocAfterBytes": 894640,
+            "heapInUseBeforeBytes": 958464,
+            "heapInUseAfterBytes": 1409024,
+            "totalAllocBytes": 338184,
+            "peakHeapInUseBytes": 1409024,
+            "numGC": 0,
+            "heapAllocChangeBytes": 338184
+          },
+          "bufferMaxEntries": 10000,
+          "peakBufferLen": 120,
+          "flushInterval": 1000000000,
+          "oomSafe": true
+        },
+        {
+          "scenarioName": "PCAP-Stream-10K-pps",
+          "mode": "pcap",
+          "targetRatePps": 10000,
+          "achievedRatePps": 9550.165251284427,
+          "duration": 1047102300,
+          "totalPackets": 10000,
+          "totalBytes": 1299944,
+          "throughputMBps": 1.1839561479011234,
+          "totalFlushedObs": 240,
+          "aggregationRatio": 41.666666666666664,
+          "droppedPackets": 0,
+          "flushCount": 2,
+          "flushLatency": {
+            "count": 2,
+            "min": 0,
+            "max": 0,
+            "mean": 0,
+            "p50": 0,
+            "p95": 0,
+            "p99": 0
+          },
+          "memory": {
+            "allocBeforeBytes": 1946128,
+            "allocAfterBytes": 2325536,
+            "heapInUseBeforeBytes": 2367488,
+            "heapInUseAfterBytes": 2842624,
+            "totalAllocBytes": 2348176,
+            "peakHeapInUseBytes": 4489216,
+            "numGC": 1,
+            "heapAllocChangeBytes": 379408
+          },
+          "bufferMaxEntries": 10000,
+          "peakBufferLen": 120,
+          "flushInterval": 1000000000,
+          "oomSafe": true
+        },
+        {
+          "scenarioName": "PCAP-Stream-50K-pps",
+          "mode": "pcap",
+          "targetRatePps": 50000,
+          "achievedRatePps": 41672.32021144202,
+          "duration": 1199837200,
+          "totalPackets": 50000,
+          "totalBytes": 6499624,
+          "throughputMBps": 5.166137935294602,
+          "totalFlushedObs": 240,
+          "aggregationRatio": 208.33333333333334,
+          "droppedPackets": 0,
+          "flushCount": 2,
+          "flushLatency": {
+            "count": 2,
+            "min": 0,
+            "max": 0,
+            "mean": 0,
+            "p50": 0,
+            "p95": 0,
+            "p99": 0
+          },
+          "memory": {
+            "allocBeforeBytes": 12966408,
+            "allocAfterBytes": 23961208,
+            "heapInUseBeforeBytes": 13402112,
+            "heapInUseAfterBytes": 24641536,
+            "totalAllocBytes": 10994800,
+            "peakHeapInUseBytes": 24641536,
+            "numGC": 0,
+            "heapAllocChangeBytes": 10994800
+          },
+          "bufferMaxEntries": 10000,
+          "peakBufferLen": 120,
+          "flushInterval": 1000000000,
+          "oomSafe": true
+        },
+        {
+          "scenarioName": "PCAP-Stream-100K-pps",
+          "mode": "pcap",
+          "targetRatePps": 100000,
+          "achievedRatePps": 73114.47635923832,
+          "duration": 1367718200,
+          "totalPackets": 100000,
+          "totalBytes": 12999224,
+          "throughputMBps": 9.064020689358172,
+          "totalFlushedObs": 240,
+          "aggregationRatio": 416.6666666666667,
+          "droppedPackets": 0,
+          "flushCount": 2,
+          "flushLatency": {
+            "count": 2,
+            "min": 0,
+            "max": 0,
+            "mean": 0,
+            "p50": 0,
+            "p95": 0,
+            "p99": 0
+          },
+          "memory": {
+            "allocBeforeBytes": 25565080,
+            "allocAfterBytes": 47369896,
+            "heapInUseBeforeBytes": 25993216,
+            "heapInUseAfterBytes": 48209920,
+            "totalAllocBytes": 21804816,
+            "peakHeapInUseBytes": 48209920,
+            "numGC": 0,
+            "heapAllocChangeBytes": 21804816
+          },
+          "bufferMaxEntries": 10000,
+          "peakBufferLen": 120,
+          "flushInterval": 1000000000,
+          "oomSafe": true
+        }
+      ],
+      "summary": "Executed 4 scenarios evaluating StreamingBuffer, PCAP tailing, and NetFlow v5 UDP ingestion. Peak achieved throughput reached 73114 packets/sec (9.06 MB/s). Peak heap residency was strictly capped at 45.98 MB under bounded maxEntries ceiling. OOM safety verified: true."
+    }
+  ],
+  "exclusions": [
+    "No real multi-day capture or hardware qualification",
+    "No user study or commercial comparator",
+    "baselineLookupLatencyNs is derived, not measured",
+    "Stream rates do not establish lossless NIC capture; sampled heap is not a memory ceiling"
+  ]
+}

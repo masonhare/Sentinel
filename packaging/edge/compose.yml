@@ -1,0 +1,40 @@
+# Linux edge appliance; set SENTINEL_EDGE_TOKEN in the shell before starting.
+services:
+  sentinel:
+    image: ${SENTINEL_EDGE_IMAGE:-sentinel-edge:arm64}
+    restart: unless-stopped
+    ports:
+      - "${SENTINEL_EDGE_BIND:-127.0.0.1}:8080:8080"
+      - "${SENTINEL_EDGE_FLOW_BIND:-127.0.0.1}:2055:2055/udp"
+    environment:
+      SENTINEL_ENV: production
+      SENTINEL_PORT: "8080"
+      SENTINEL_DATABASE_PATH: /data/sentinel.db
+      SENTINEL_STATIC_DIR: /app/web
+      SENTINEL_COLLECTOR_SOURCE: netflow
+      SENTINEL_NETFLOW_LISTEN_ADDR: ":2055"
+      SENTINEL_NETFLOW_EXPORTER_IP: ${SENTINEL_EDGE_EXPORTER_IP:?Set the intended NetFlow v5 exporter IP}
+      SENTINEL_STREAM_FLUSH_INTERVAL: 10s
+      SENTINEL_ANALYSIS_INTERVAL: 60s
+      SENTINEL_RETENTION_DAYS: "30"
+      SENTINEL_AUTH_ENABLED: "true"
+      SENTINEL_AUTH_REQUIRE_READ: "true"
+      SENTINEL_AUTH_TOKEN: ${SENTINEL_EDGE_TOKEN:?Set an API token}
+    volumes:
+      - edge-data:/data
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    read_only: true
+    tmpfs: ["/tmp"]
+    healthcheck:
+      test: [CMD, wget, -q, --spider, http://127.0.0.1:8080/api/health]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+    logging:
+      driver: json-file
+      options:
+        max-size: 10m
+        max-file: "3"
+volumes:
+  edge-data:

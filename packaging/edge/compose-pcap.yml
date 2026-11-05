@@ -1,0 +1,46 @@
+# Growing classic-PCAP feed produced by a host capture tool. Linux field mode.
+# No live-learning heartbeat is fabricated; see docs/edge-deployment.md.
+services:
+  sentinel:
+    image: ${SENTINEL_EDGE_IMAGE:-sentinel-edge:arm64}
+    restart: unless-stopped
+    ports:
+      - "${SENTINEL_EDGE_BIND:-127.0.0.1}:8080:8080"
+    environment:
+      SENTINEL_ENV: production
+      SENTINEL_PORT: "8080"
+      SENTINEL_DATABASE_PATH: /data/sentinel.db
+      SENTINEL_STATIC_DIR: /app/web
+      SENTINEL_COLLECTOR_SOURCE: pcap
+      SENTINEL_PCAP_PATH: /captures/live.pcap
+      SENTINEL_PCAP_STREAM: "true"
+      SENTINEL_STREAM_FLUSH_INTERVAL: 5s
+      SENTINEL_ANALYSIS_INTERVAL: 10s
+      SENTINEL_RETENTION_DAYS: "30"
+      SENTINEL_AUTH_ENABLED: "true"
+      SENTINEL_AUTH_REQUIRE_READ: "true"
+      SENTINEL_AUTH_TOKEN: ${SENTINEL_EDGE_TOKEN:?Set an API token}
+    volumes:
+      - edge-pcap-data:/data
+      - type: bind
+        source: ${SENTINEL_EDGE_CAPTURE_DIR:?Set an existing capture directory readable by UID 10001}
+        target: /captures
+        read_only: true
+        bind:
+          create_host_path: false
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    read_only: true
+    tmpfs: ["/tmp"]
+    healthcheck:
+      test: [CMD, wget, -q, --spider, http://127.0.0.1:8080/api/health]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+    logging:
+      driver: json-file
+      options:
+        max-size: 10m
+        max-file: "3"
+volumes:
+  edge-pcap-data:

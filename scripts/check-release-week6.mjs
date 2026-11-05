@@ -49,7 +49,7 @@ async function smoke(native, output) {
     if(diagnostics.storage?.mode!=='sqlite') throw new Error('SQLite diagnostics missing');
     writeFileSync(join(output,'diagnostics.json'),JSON.stringify(diagnostics,null,2));
     const website=await fetch(base+'/').then(r=>r.text());if(!website.includes('<html'))throw new Error('Static website smoke failed');
-    for(const format of ['json','markdown']) execute(binary('report-summary'),['-url',base,'-format',format,'-out',join(output,`audit.${format==='json'?'json':'md'}`)],{env:environment});
+    for(const format of ['json','markdown','html']) execute(binary('report-summary'),['-url',base,'-format',format,'-out',join(output,`audit.${format==='markdown'?'md':format}`)],{env:environment});
     JSON.parse(readFileSync(join(output,'audit.json'),'utf8'));
     const preview=JSON.parse(execute(binary('sentinel-prune'),['-database',database,'-days','1'],{env:environment}));
     if(!preview.dryRun || preview.deleted!==0)throw new Error('Prune preview changed data');
