@@ -1,7 +1,8 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { render, screen, waitFor, fireEvent, act } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { DiagnosticsPanel, sanitizeWebhookUrl, formatBytes } from "./DiagnosticsPanel";
+import { DiagnosticsPanel } from "./DiagnosticsPanel";
+import { formatBytes, sanitizeWebhookUrl } from "./diagnosticsUtils";
 import * as client from "./api/client";
 import type { ApiDiagnostics } from "./api/types";
 

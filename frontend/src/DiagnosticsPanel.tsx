@@ -2,53 +2,8 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { getDiagnostics } from "./api/client";
 import type { ApiDiagnostics } from "./api/types";
 import { Badge, Icon } from "./ui";
+import { formatBytes, sanitizeWebhookUrl } from "./diagnosticsUtils";
 import "./DiagnosticsPanel.css";
-
-export function formatBytes(b: number): string {
-  if (b === 0) return "0 B";
-  if (b < 1024) return `${b} B`;
-  const kb = b / 1024;
-  if (kb < 1024) return `${kb.toFixed(1)} KB`;
-  const mb = kb / 1024;
-  if (mb < 1024) return `${mb.toFixed(1)} MB`;
-  const gb = mb / 1024;
-  return `${gb.toFixed(2)} GB`;
-}
-
-export function sanitizeWebhookUrl(url?: string): string {
-  if (!url || !url.trim()) return "None configured (stdout log sink only)";
-  try {
-    const parsed = new URL(url);
-    if (parsed.password) {
-      parsed.password = "••••••••";
-    }
-    // Mask Slack/webhook path tokens if present
-    if (parsed.pathname.includes("/services/")) {
-      const parts = parsed.pathname.split("/");
-      if (parts.length >= 4) {
-        for (let i = 3; i < parts.length; i++) {
-          if (parts[i].length > 4) {
-            parts[i] = parts[i].slice(0, 2) + "••••••••";
-          }
-        }
-        parsed.pathname = parts.join("/");
-      }
-    }
-    // Mask query params containing secrets/tokens
-    const sensitive = ["token", "key", "secret", "auth", "api_key", "apikey", "webhook"];
-    for (const [key] of parsed.searchParams) {
-      if (sensitive.some((s) => key.toLowerCase().includes(s))) {
-        parsed.searchParams.set(key, "••••••••");
-      }
-    }
-    return decodeURI(parsed.toString());
-  } catch {
-    if (url.length > 24) {
-      return url.slice(0, 16) + "••••••••" + url.slice(-4);
-    }
-    return url;
-  }
-}
 
 // Sample fallback for preview / offline demo mode
 const previewDiagnostics: ApiDiagnostics = {
@@ -132,12 +87,9 @@ export function DiagnosticsPanel({ preview = false }: DiagnosticsPanelProps) {
   const fetchTelemetries = useCallback(
     async (signal?: AbortSignal) => {
       if (preview) {
-        setData(previewDiagnostics);
-        setLoading(false);
         return;
       }
       try {
-        setLoading(true);
         const res = await getDiagnostics(signal);
         const now = Date.now();
 
@@ -221,6 +173,11 @@ export function DiagnosticsPanel({ preview = false }: DiagnosticsPanelProps) {
     };
   }, [autoRefresh, preview, fetchTelemetries]);
 
+  const handleManualRefresh = () => {
+    setLoading(true);
+    fetchTelemetries();
+  };
+
   // Derived Collection metrics
   const collection = data?.collection;
   const bufferEntries = collection?.bufferEntries ?? 0;
@@ -289,7 +246,7 @@ export function DiagnosticsPanel({ preview = false }: DiagnosticsPanelProps) {
           <button
             type="button"
             className="text-button"
-            onClick={() => fetchTelemetries()}
+            onClick={handleManualRefresh}
             disabled={loading}
             aria-label="Refresh diagnostics now"
             style={{ display: "inline-flex", alignItems: "center", gap: 4 }}
