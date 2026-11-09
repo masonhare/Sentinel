@@ -108,6 +108,7 @@ type Supervisor struct {
 	nowFn       func() time.Time
 
 	mu            sync.Mutex
+	emitMu        sync.Mutex
 	running       bool
 	paused        bool
 	ctx           context.Context
@@ -217,6 +218,14 @@ func (s *Supervisor) isPipelineHealthy() bool {
 
 // emit dispatches a coverage heartbeat to the configured emitter.
 func (s *Supervisor) emit(ctx context.Context) error {
+	s.emitMu.Lock()
+	defer s.emitMu.Unlock()
+
+	// Double-check pipeline health under emitMu to prevent racing with Pause()
+	if !s.isPipelineHealthy() {
+		return errors.New("pipeline is unhealthy or paused")
+	}
+
 	s.mu.Lock()
 	emitter := s.emitter
 	runID := s.runID
@@ -260,7 +269,11 @@ func (s *Supervisor) EmitOnce(ctx context.Context) error {
 }
 
 // Pause temporarily suspends heartbeat emission, simulating or handling capture pipeline pauses.
+// It acquires emitMu to guarantee any in-flight heartbeat emission finishes before Pause returns.
 func (s *Supervisor) Pause() {
+	s.emitMu.Lock()
+	defer s.emitMu.Unlock()
+
 	s.mu.Lock()
 	if !s.paused {
 		s.paused = true
