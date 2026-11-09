@@ -85,6 +85,7 @@ type StreamingBuffer struct {
 	dropped     uint64
 	accepted    uint64
 	discarded   uint64
+	retries     uint64
 }
 
 // NewStreamingBuffer allocates a streaming aggregation buffer bounded by maxEntries.
@@ -139,6 +140,37 @@ func (b *StreamingBuffer) Dropped() uint64 {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	return b.dropped
+}
+
+// CapacityRejections returns the raw count of capacity rejection events.
+func (b *StreamingBuffer) CapacityRejections() uint64 {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.dropped
+}
+
+// Retries returns the count of capacity rejections successfully recovered after a flush.
+func (b *StreamingBuffer) Retries() uint64 {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.retries
+}
+
+// BufferRetries is an alias for Retries.
+func (b *StreamingBuffer) BufferRetries() uint64 {
+	return b.Retries()
+}
+
+// Discarded returns the count of observations permanently lost due to persistent capacity ceilings.
+func (b *StreamingBuffer) Discarded() uint64 {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.discarded
+}
+
+// DroppedRecords returns permanent observation losses due to the capacity ceiling.
+func (b *StreamingBuffer) DroppedRecords() uint64 {
+	return b.Discarded()
 }
 
 // ResetDropped resets the dropped observation counter.
@@ -385,6 +417,8 @@ func (c *PacketCollector) streamInternal(ctx context.Context, r io.Reader, inter
 			_ = doFlush(ctx)
 			if !buffer.Add(obs) {
 				buffer.discard()
+			} else {
+				buffer.recordRetry()
 			}
 		}
 	}
@@ -608,6 +642,36 @@ func (s *StreamingPacketCollector) Dropped() uint64 {
 	defer s.mu.Unlock()
 	if s.buffer != nil {
 		return s.buffer.Dropped()
+	}
+	return 0
+}
+
+// BufferRetries returns transient backpressure events that were recovered after a flush.
+func (s *StreamingPacketCollector) BufferRetries() uint64 {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.buffer != nil {
+		return s.buffer.BufferRetries()
+	}
+	return 0
+}
+
+// DroppedRecords returns permanent observation losses due to the capacity ceiling.
+func (s *StreamingPacketCollector) DroppedRecords() uint64 {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.buffer != nil {
+		return s.buffer.DroppedRecords()
+	}
+	return 0
+}
+
+// CapacityRejections returns the raw count of buffer capacity limit rejections.
+func (s *StreamingPacketCollector) CapacityRejections() uint64 {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.buffer != nil {
+		return s.buffer.CapacityRejections()
 	}
 	return 0
 }
