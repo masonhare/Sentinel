@@ -1,4 +1,4 @@
-# W7-06: ARM64 appliance packaging and field deployment
+# W7-06 / W8-04: ARM64 appliance packaging and field deployment
 
 ## What is packaged
 
@@ -167,12 +167,132 @@ example stops after five minutes. A continuous field installation needs a
 supervised capture producer and a tested handoff/rotation policy; this package
 does not automatically install that producer or configure the switch.
 
-**Learning boundary:** these edge receive/file-feed configurations do not publish
-verified capture heartbeats. Inventory, observations, findings and audits work,
-but the website's live learning/drift service is not enabled. Do not fabricate
-heartbeats for a file, a finished capture or an unverified mirror feed. The
-Windows `start.cmd` launcher is not a Raspberry Pi launcher. An equivalent Linux
-coverage-aware capture supervisor remains a separate integration requirement.
+## Mode C: Edge capture supervisor and live baseline learning (W8-04)
+
+In headless Linux appliance deployments (Raspberry Pi OS 64-bit or small-office
+rack appliances), the Edge Capture Supervisor (`internal/collect/supervisor.go`)
+coordinates capture monitoring and synthesizes authenticated coverage heartbeats.
+This enables website-driven live baseline learning and continuous drift analysis
+without requiring the Windows desktop launcher.
+
+### Architecture & Heartbeat Synthesis
+
+1. **Continuous Pipeline Monitoring**: The supervisor checks the streaming collector
+   (`StreamingPacketCollector` or `NetFlowListener`) at regular intervals (default 2s).
+   It verifies that the collector process is running and that no pipeline pause has occurred.
+2. **Authenticated Heartbeat Emission**: As long as the pipeline is healthy, the supervisor
+   synthesizes monotonic coverage heartbeats directly to `internal/learning.Service`
+   (in-process) or over HTTP via `POST /api/live/learning/heartbeat` with the required
+   `X-Sentinel-Capture` header.
+3. **Loss of Coverage on Pause or Crash**: If the capture tool halts, crashes, or is paused
+   (`supervisor.Pause()`), heartbeats immediately cease. After 6 seconds without a heartbeat,
+   the learning service marks coverage as broken, protecting model integrity from unmonitored
+   traffic windows.
+4. **Resumption Recovery**: When the pipeline resumes (`supervisor.Resume()`), the supervisor
+   immediately emits an initial heartbeat, establishing a fresh coverage window.
+
+### Enabling the Supervisor in Docker Compose
+
+On your Linux appliance, generate a capture token and enable supervisor mode in either
+Mode A (NetFlow) or Mode B (PCAP Stream):
+
+```sh
+export SENTINEL_EDGE_TOKEN="$(openssl rand -hex 32)"
+export SENTINEL_CAPTURE_TOKEN="$(openssl rand -hex 32)"
+export SENTINEL_CAPTURE_SUPERVISOR=true
+export SENTINEL_EDGE_IMAGE=sentinel-edge:arm64
+
+# For NetFlow:
+docker compose -f packaging/edge/compose.yml up -d
+
+# Or for PCAP Stream:
+docker compose -f packaging/edge/compose-pcap.yml up -d
+```
+
+Verify that the dashboard's Learning panel shows active coverage without requiring the
+Windows desktop launcher.
+
+### Native Linux / systemd Service Deployment
+
+For bare-metal installations or appliances running native binaries outside Docker, configure
+systemd privilege separation:
+- A privileged packet capture producer (`dumpcap` or `tcpdump`) writes PCAP stream data
+  to a FIFO or rolling capture file with `CAP_NET_RAW` / `CAP_NET_ADMIN`.
+- The unprivileged `sentinel` service runs under a dedicated system user (e.g., `sentinel`)
+  and supervises the feed.
+
+Example `/etc/systemd/system/sentinel.service`:
+
+```ini
+[Unit]
+Description=Project Sentinel Network Security Monitor
+After=network.target
+
+[Service]
+Type=simple
+User=sentinel
+Group=sentinel
+WorkingDirectory=/var/lib/sentinel
+Environment=SENTINEL_ENV=production
+Environment=SENTINEL_PORT=8080
+Environment=SENTINEL_DATABASE_PATH=/var/lib/sentinel/data/sentinel.db
+Environment=SENTINEL_STATIC_DIR=/var/lib/sentinel/web
+Environment=SENTINEL_COLLECTOR_SOURCE=pcap
+Environment=SENTINEL_PCAP_PATH=/var/run/sentinel/live.pcap
+Environment=SENTINEL_PCAP_STREAM=true
+Environment=SENTINEL_CAPTURE_SUPERVISOR=true
+Environment=SENTINEL_CAPTURE_TOKEN=0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef
+Environment=SENTINEL_AUTH_ENABLED=true
+Environment=SENTINEL_AUTH_TOKEN=secret-auth-token
+ExecStart=/usr/local/bin/sentinel
+Restart=on-failure
+RestartSec=5s
+LimitNOFILE=65535
+ProtectSystem=strict
+ProtectHome=true
+ReadWritePaths=/var/lib/sentinel/data
+ReadOnlyPaths=/var/run/sentinel
+
+[Install]
+WantedBy=multi-user.target
+```
+
+### Refined Collector Telemetry: Retries vs Drops
+
+The collector pipeline distinguishes between temporary capacity pressure and permanent
+observation loss in `/api/health/diagnostics`:
+
+- `capacityRejections`: Raw count of attempts to add an observation when the in-memory
+  aggregation buffer reached its configured capacity ceiling (`SENTINEL_STREAM_MAX_BUFFER`).
+- `bufferRetries`: Transient backpressure events where buffer insertion was retried
+  immediately following an inline buffer flush, successfully recovering the observation
+  without data loss.
+- `droppedRecords`: Permanent observation loss occurring only when an observation could
+  not be accepted into the buffer even after an inline flush attempt.
+
+Operators can verify healthy streaming by checking that `droppedRecords` remains 0 while
+`bufferRetries` tracks resolved backpressure:
+
+```sh
+curl -s -H "Authorization: Bearer $SENTINEL_EDGE_TOKEN" http://127.0.0.1:8080/api/health/diagnostics | jq '.collector'
+```
+
+Example diagnostics payload:
+```json
+{
+  "available": true,
+  "running": true,
+  "ingested": 45120,
+  "capacityRejections": 2,
+  "bufferRetries": 2,
+  "droppedRecords": 0,
+  "bufferEntries": 14,
+  "bufferCapacity": 65536,
+  "bufferUtilization": 0.021,
+  "flushInterval": "5s",
+  "unit": "attributed_packets"
+}
+```
 
 ## Field acceptance, storage and recovery
 
@@ -191,7 +311,7 @@ coverage-aware capture supervisor remains a separate integration requirement.
    survive. Back up the SQLite database with the service stopped, including the
    complete named volume contents; do not copy an active DB without its WAL.
 6. Keep the database on reliable storage and monitor disk capacity. Raw PCAP
-   contains packet contents and is **not** cleaned up by observation retention.
+   contains packet contents and is **not** cleaned up by observation retention.\
    Bound capture duration/size and protect/archive captures independently.
 7. Record OS/architecture, appliance model/RAM/storage, monitored port/VLAN
    configuration, duration, observed counts and drops. Never claim a hardware

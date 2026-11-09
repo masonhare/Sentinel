@@ -126,6 +126,36 @@ func (l *NetFlowListener) Dropped() uint64 {
 	return 0
 }
 
+// BufferRetries returns transient backpressure events that were recovered after a flush.
+func (l *NetFlowListener) BufferRetries() uint64 {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if l.buffer != nil {
+		return l.buffer.BufferRetries()
+	}
+	return 0
+}
+
+// DroppedRecords returns permanent observation losses due to the capacity ceiling.
+func (l *NetFlowListener) DroppedRecords() uint64 {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if l.buffer != nil {
+		return l.buffer.DroppedRecords()
+	}
+	return 0
+}
+
+// CapacityRejections returns the raw count of buffer capacity limit rejections.
+func (l *NetFlowListener) CapacityRejections() uint64 {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if l.buffer != nil {
+		return l.buffer.CapacityRejections()
+	}
+	return 0
+}
+
 func (l *NetFlowListener) persisted(ctx context.Context, batch []core.Observation) error {
 	if len(batch) == 0 {
 		return nil
@@ -390,6 +420,8 @@ func (l *NetFlowListener) processDatagram(ctx context.Context, data []byte, doFl
 			_ = doFlush(ctx)
 			if !l.buffer.Add(obs) {
 				l.buffer.discard()
+			} else {
+				l.buffer.recordRetry()
 			}
 		}
 	}

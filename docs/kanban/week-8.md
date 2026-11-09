@@ -70,7 +70,6 @@ defense evaluation assets.
 | W8-01 | Highest | UI Polish, Visual Consistency, & Diagnostic Telemetry Sanitization | Unified visual hierarchy, spacing, badge density, and empty states across all screens; server-side sanitization of webhook URLs and secrets in diagnostic API responses. |
 | W8-02 | Highest | Unified Week 8 Release Verification & Multi-Platform Smoke Runner | Master release validation script (`scripts/check-release-week8.ps1` / `.sh`) verifying Go tests, frontend Vitest component tests, cross-compilation, container images, and CLI tools. |
 | W8-03 | High | Deterministic Defense Demo Seeder & Evaluator Mode | CLI seeder and `--demo-seed` mode pre-populating verified baselines and all 4 deviation scenarios for instantaneous, reproducible oral defense walkthroughs. |
-| W8-04 | High | Linux Edge Capture Supervision & Heartbeat Synthesis | Supervised capture process management on Linux appliances, generating coverage heartbeats for headless learning, and separating recoverable buffer retries from packet drops. |
 | W8-05 | Medium | End-to-End System Workflow Integration Harness | Automated end-to-end integration test validating the entire Sentinel lifecycle from continuous streaming capture to HTML audit report generation. |
 | W8-06 | Medium | Operations Manuals, Defense Walkthrough Assets, & Documentation Finalization | Complete, verified documentation covering installation, configuration, container deployment, demo execution, and defense presentation scripts. |
 | W8-07 | Low | Semester Synthesis, Academic Deliverables, & Week 9 Polishing Plan | Final semester retrospective, artifact packaging for academic defense, and roadmap definition for Week 9 project polishing in `docs/kanban/week-9.md`. |
@@ -85,7 +84,9 @@ None
 
 ## Done
 
-None
+| ID | Priority | Task | Outcome |
+| --- | --- | --- | --- |
+| W8-04 | High | Linux Edge Capture Supervision & Heartbeat Synthesis | Supervised capture process management on Linux appliances, generating coverage heartbeats for headless learning, and separating recoverable buffer retries from packet drops. |
 
 ---
 
@@ -175,14 +176,14 @@ Files expected:
 Description: Implement capture process supervision and coverage heartbeat synthesis for headless Linux edge deployments, resolving edge learning limitations and refining collector drop metrics.
 
 Acceptance criteria:
-- Edge capture supervisor:
-  - On headless Linux environments (systemd or Docker), a supervisor routine monitors PCAP streams or NetFlow listener health and generates authenticated coverage heartbeats to `internal/learning`.
-  - Enables website-driven live baseline learning and drift analysis in edge environments without requiring the Windows desktop launcher.
-- Refined collector telemetry:
-  - In `internal/collect/streaming_packet.go` and `internal/health/diagnostics.go`, explicitly separates recoverable capacity backpressure retries from unrecoverable dropped records.
-  - Exposes `bufferRetries` (transient backpressure resolved by flush) alongside `droppedRecords` (permanent observation loss due to capacity ceiling).
-- Field guide in `docs/edge-deployment.md` updated with end-to-end instructions for edge capture supervisor setup on Raspberry Pi OS (64-bit) and small-office appliances.
-- Tests verify heartbeat emission during active PCAP streaming, supervisor recovery upon pipeline pause, and telemetry counter accuracy.
+- [x] Edge capture supervisor:
+  - [x] On headless Linux environments (systemd or Docker), a supervisor routine monitors PCAP streams or NetFlow listener health and generates authenticated coverage heartbeats to `internal/learning`.
+  - [x] Enables website-driven live baseline learning and drift analysis in edge environments without requiring the Windows desktop launcher.
+- [x] Refined collector telemetry:
+  - [x] In `internal/collect/streaming_packet.go` and `internal/health/diagnostics.go`, explicitly separates recoverable capacity backpressure retries from unrecoverable dropped records.
+  - [x] Exposes `bufferRetries` (transient backpressure resolved by flush) alongside `droppedRecords` (permanent observation loss due to capacity ceiling).
+- [x] Field guide in `docs/edge-deployment.md` updated with end-to-end instructions for edge capture supervisor setup on Raspberry Pi OS (64-bit) and small-office appliances.
+- [x] Tests verify heartbeat emission during active PCAP streaming, supervisor recovery upon pipeline pause, and telemetry counter accuracy.
 
 Files expected:
 - `internal/collect/supervisor.go`

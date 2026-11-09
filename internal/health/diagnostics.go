@@ -8,6 +8,7 @@ type CollectionDiagnostics struct {
 	Unit                 string  `json:"unit"`
 	Ingested             uint64  `json:"ingested"`
 	CapacityRejections   uint64  `json:"capacityRejections"`
+	BufferRetries        uint64  `json:"bufferRetries"`
 	DroppedRecords       uint64  `json:"droppedRecords"`
 	FlushFailures        uint64  `json:"flushFailures"`
 	BufferEntries        int     `json:"bufferEntries"`
@@ -15,6 +16,9 @@ type CollectionDiagnostics struct {
 	BufferUtilization    float64 `json:"bufferUtilizationPercent"`
 	FlushInterval        string  `json:"flushInterval"`
 	DriverDropsAvailable bool    `json:"driverDropsAvailable"`
+	SupervisorRunning    bool    `json:"supervisorRunning,omitempty"`
+	SupervisorHealthy    bool    `json:"supervisorHealthy,omitempty"`
+	HeartbeatsEmitted    uint64  `json:"heartbeatsEmitted,omitempty"`
 	Note                 string  `json:"note"`
 }
 type StorageDiagnostics struct {

@@ -1,5 +1,6 @@
 # Growing classic-PCAP feed produced by a host capture tool. Linux field mode.
-# No live-learning heartbeat is fabricated; see docs/edge-deployment.md.
+# When SENTINEL_CAPTURE_SUPERVISOR=true and SENTINEL_CAPTURE_TOKEN is provided,
+# the capture supervisor synthesizes coverage heartbeats for live baseline learning.
 services:
   sentinel:
     image: ${SENTINEL_EDGE_IMAGE:-sentinel-edge:arm64}
@@ -20,6 +21,8 @@ services:
       SENTINEL_AUTH_ENABLED: "true"
       SENTINEL_AUTH_REQUIRE_READ: "true"
       SENTINEL_AUTH_TOKEN: ${SENTINEL_EDGE_TOKEN:?Set an API token}
+      SENTINEL_CAPTURE_SUPERVISOR: ${SENTINEL_CAPTURE_SUPERVISOR:-false}
+      SENTINEL_CAPTURE_TOKEN: ${SENTINEL_CAPTURE_TOKEN:-}
     volumes:
       - edge-pcap-data:/data
       - type: bind

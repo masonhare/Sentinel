@@ -8,13 +8,43 @@ import (
 func (b *StreamingBuffer) diagnostics(interval time.Duration) health.CollectionDiagnostics {
 	b.mu.Lock()
 	defer b.mu.Unlock()
-	r := health.CollectionDiagnostics{Available: true, Ingested: b.accepted, CapacityRejections: b.dropped, DroppedRecords: b.discarded, BufferEntries: len(b.aggregates), BufferCapacity: b.maxEntries, FlushInterval: interval.String(), Note: "Process-lifetime attributed records. Capacity rejections may be recovered by flush/retry. Capture-driver/socket drops are not measured; these counters do not prove complete capture."}
+	r := health.CollectionDiagnostics{
+		Available:          true,
+		Ingested:           b.accepted,
+		CapacityRejections: b.dropped,
+		BufferRetries:      b.retries,
+		DroppedRecords:     b.discarded,
+		BufferEntries:      len(b.aggregates),
+		BufferCapacity:     b.maxEntries,
+		FlushInterval:      interval.String(),
+		Note:               "Process-lifetime attributed records. Capacity rejections may be recovered by flush/retry. Capture-driver/socket drops are not measured; these counters do not prove complete capture.",
+	}
 	if b.maxEntries > 0 {
 		r.BufferUtilization = 100 * float64(len(b.aggregates)) / float64(b.maxEntries)
 	}
 	return r
 }
-func (b *StreamingBuffer) discard() { b.mu.Lock(); b.discarded++; b.mu.Unlock() }
+
+func (b *StreamingBuffer) discard() {
+	b.mu.Lock()
+	b.discarded++
+	b.mu.Unlock()
+}
+
+func (b *StreamingBuffer) Discard() {
+	b.discard()
+}
+
+func (b *StreamingBuffer) recordRetry() {
+	b.mu.Lock()
+	b.retries++
+	b.mu.Unlock()
+}
+
+func (b *StreamingBuffer) RecordRetry() {
+	b.recordRetry()
+}
+
 func (s *StreamingPacketCollector) CollectionDiagnostics() health.CollectionDiagnostics {
 	s.mu.Lock()
 	running := s.running && s.err == nil
@@ -36,6 +66,7 @@ func (s *StreamingPacketCollector) CollectionDiagnostics() health.CollectionDiag
 	r.FlushFailures = s.collector.flushFailures.Load()
 	return r
 }
+
 func (l *NetFlowListener) CollectionDiagnostics() health.CollectionDiagnostics {
 	l.mu.Lock()
 	defer l.mu.Unlock()

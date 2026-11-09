@@ -37,6 +37,7 @@ type Config struct {
 	RetentionInterval   time.Duration
 	NetFlowExporterIP   string
 	CaptureToken        string
+	CaptureSupervisor   bool
 	ServiceName         string
 	Environment         string
 	Port                int
@@ -80,6 +81,7 @@ func LoadFromEnv() Config {
 
 	pcapPath := os.Getenv("SENTINEL_PCAP_PATH")
 	pcapStream := envBool("SENTINEL_PCAP_STREAM", false)
+	captureSupervisor := envBool("SENTINEL_CAPTURE_SUPERVISOR", false) || envBool("SENTINEL_EDGE_SUPERVISOR", false)
 
 	flowPath := os.Getenv("SENTINEL_FLOW_PATH")
 	if flowPath == "" {
@@ -148,6 +150,7 @@ func LoadFromEnv() Config {
 		RetentionInterval:   retentionInterval(),
 		NetFlowExporterIP:   os.Getenv("SENTINEL_NETFLOW_EXPORTER_IP"),
 		CaptureToken:        os.Getenv("SENTINEL_CAPTURE_TOKEN"),
+		CaptureSupervisor:   captureSupervisor,
 		ServiceName:         envString("SENTINEL_SERVICE_NAME", defaultServiceName),
 		Environment:         envString("SENTINEL_ENV", defaultEnvironment),
 		Port:                envInt("SENTINEL_PORT", defaultPort),

@@ -47,6 +47,7 @@ type App struct {
 	ingestService     *ingest.Service
 	alertDispatcher   *alert.Dispatcher
 	ownedStores       []io.Closer
+	supervisor        *collect.Supervisor
 	streamingPersists bool
 }
 
@@ -114,6 +115,13 @@ func WithAlertSink(s alert.Sink) Option {
 		if a.alertDispatcher != nil && s != nil {
 			a.alertDispatcher.AddSink(s)
 		}
+	}
+}
+
+// WithSupervisor sets the capture supervisor.
+func WithSupervisor(s *collect.Supervisor) Option {
+	return func(a *App) {
+		a.supervisor = s
 	}
 }
 
@@ -218,7 +226,7 @@ func New(cfg config.Config, opts ...Option) (*App, error) {
 	if a.collector != nil && a.observationStore != nil {
 		a.ingestService, _ = ingest.New(a.collector, a.observationStore)
 	}
-	if cfg.PCAPStream && cfg.CaptureToken != "" {
+	if (cfg.PCAPStream || cfg.CollectorSource == config.SourceNetFlow || strings.TrimSpace(cfg.NetFlowListenAddr) != "") && cfg.CaptureToken != "" {
 		live, err := learning.New(context.Background(), cfg.DatabasePath, a.observationStore, a.baselineStore)
 		if err != nil {
 			return nil, errors.Join(err, a.Close())
@@ -240,6 +248,23 @@ func New(cfg config.Config, opts ...Option) (*App, error) {
 					live.DNS(learning.DNSBinding{ClientIP: b.ClientIP, Address: b.Address, Name: b.Name, Seen: p.At, Expires: p.At.Add(b.TTL)})
 				}
 			})
+		}
+	}
+
+	if cfg.CaptureSupervisor && a.liveLearning != nil && a.collector != nil && a.supervisor == nil {
+		if mon, ok := a.collector.(collect.MonitoredCollector); ok {
+			runID := fmt.Sprintf("edge-%d", time.Now().UnixNano())
+			sup, err := collect.NewSupervisor(
+				collect.WithSupervisorCollector(mon),
+				collect.WithSupervisorEmitter(a.liveLearning),
+				collect.WithSupervisorRunID(runID),
+				collect.WithSupervisorInterval(2*time.Second),
+			)
+			if err == nil {
+				a.supervisor = sup
+				a.ownedStores = append(a.ownedStores, sup)
+				_ = sup.Start(context.Background())
+			}
 		}
 	}
 
@@ -455,6 +480,9 @@ func (a *App) Collector() collect.Collector {
 }
 
 func (a *App) Learning() *learning.Service { return a.liveLearning }
+
+// Supervisor returns the configured edge capture supervisor, if any.
+func (a *App) Supervisor() *collect.Supervisor { return a.supervisor }
 
 // Detector returns the configured change detector.
 func (a *App) Detector() *detect.Detector {
