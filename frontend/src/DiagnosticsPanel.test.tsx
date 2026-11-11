@@ -219,6 +219,8 @@ describe("DiagnosticsPanel Telemetry View", () => {
     expect(sanitizedAuth).not.toContain("password123");
     expect(sanitizedAuth).toContain("••••••••");
 
+    expect(sanitizeWebhookUrl("https://hooks.slack.com/services/REDACTED?token=REDACTED"))
+      .toBe("https://hooks.slack.com/services/REDACTED?token=REDACTED");
     // Empty URL
     expect(sanitizeWebhookUrl("")).toBe("None configured (stdout log sink only)");
   });
