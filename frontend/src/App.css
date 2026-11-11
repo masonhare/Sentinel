@@ -219,6 +219,9 @@
 .green {
   color: var(--green);
 }
+.red {
+  color: var(--red);
+}
 .orange {
   color: var(--orange);
 }
@@ -254,6 +257,10 @@
 .badge.orange {
   color: var(--orange);
   background: #332417;
+}
+.badge.red {
+  color: var(--red);
+  background: #3a1a1f;
 }
 .badge.yellow {
   color: var(--yellow);

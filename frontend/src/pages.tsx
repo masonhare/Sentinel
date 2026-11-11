@@ -26,12 +26,12 @@ import BulkActions from "./components/BulkActions/BulkActions";
 import { previewBaseline, previewObservations } from "./data/designPreview";
 import type { DisplayDevice } from "./data/designPreview";
 import { AnimatedMetric, Badge, Chart, DeviceStatusWheel, Empty, Icon, Panel, ReviewDialog } from "./ui";
-import { bytes, date, relativeTime, ipAddress } from "./format";
+import { bytes, date, relativeTime, ipAddress, riskTone } from "./format";
+
 
 const isOpen = (c: ApiChange) =>
   c.status === "detected" || c.status === "reviewing";
-const tone = (risk: ApiChange["risk"]) =>
-  risk === "medium" ? "yellow" : risk === "low" ? "blue" : "orange";
+const tone = riskTone;
 const sampleActivity = [22, 26, 20, 32, 86, 94, 43, 39, 31, 68, 58, 47].map(
   (actual, i) => ({
     time: `${i * 2}:00`,

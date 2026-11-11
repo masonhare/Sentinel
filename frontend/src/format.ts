@@ -43,3 +43,6 @@ export const ipAddress = (value: string) =>
     ? value
     : "Not recorded";
 
+export const riskTone = (risk: string) =>
+  risk === "critical" ? "red" : risk === "high" ? "orange" : risk === "medium" ? "yellow" : "blue";
+

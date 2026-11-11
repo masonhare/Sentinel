@@ -13,7 +13,7 @@ import type {
 } from "./api/types";
 import { getOverview } from "./api/client";
 import { AnimatedMetric, Badge, Chart, DeviceStatusWheel, Empty, Panel } from "./ui";
-import { collectorLabel,bytes, date } from "./format";
+import { collectorLabel, bytes, date, riskTone } from "./format";
 
 export default function LiveDashboard({
   devices,
@@ -203,15 +203,7 @@ export default function LiveDashboard({
                     {devices.find((d) => d.deviceId === c.deviceId)?.name ||
                       c.deviceId}
                   </strong>
-                  <Badge
-                    tone={
-                      c.risk === "medium"
-                        ? "yellow"
-                        : c.risk === "low"
-                          ? "blue"
-                          : "orange"
-                    }
-                  >
+                    <Badge tone={riskTone(c.risk)}>
                     {c.risk}
                   </Badge>
                   <small className="push">{date(c.createdAt)}</small>
