@@ -823,6 +823,10 @@
   font-size: 12px;
   line-height: 1.6;
 }
+.empty-action {
+  margin-top: 10px;
+}
+
 .modal-backdrop {
   position: fixed;
   inset: 0;
