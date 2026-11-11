@@ -305,9 +305,9 @@ export default function Settings() {
               "Notification delivery is not implemented.",
             )}
             <div className="row">
-              <Badge>LOW</Badge>
-              <Badge tone="teal">MEDIUM</Badge>
-              <Badge tone="yellow">HIGH</Badge>
+              <Badge tone="blue">LOW</Badge>
+              <Badge tone="yellow">MEDIUM</Badge>
+              <Badge tone="orange">HIGH</Badge>
             </div>
             <hr />
             {toggle(

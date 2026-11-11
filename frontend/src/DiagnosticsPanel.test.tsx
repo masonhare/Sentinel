@@ -199,6 +199,21 @@ describe("DiagnosticsPanel Telemetry View", () => {
     vi.useRealTimers();
   });
 
+  it("shows an empty state with a retry button when diagnostics fail to load", async () => {
+    vi.mocked(client.getDiagnostics)
+      .mockRejectedValueOnce(new Error("backend offline"))
+      .mockResolvedValue(mockDiagnosticsNormal);
+
+    render(<DiagnosticsPanel preview={false} />);
+
+    expect(await screen.findByText(/Diagnostics could not be loaded/)).toBeInTheDocument();
+
+    await userEvent.click(screen.getByRole("button", { name: "Try again" }));
+
+    expect(await screen.findByTestId("collection-telemetry")).toBeInTheDocument();
+    expect(screen.queryByText(/Diagnostics could not be loaded/)).not.toBeInTheDocument();
+  });
+  
   it("sanitizes target webhook URL to protect sensitive tokens", () => {
     // Slack token URL
     const slackUrl = "https://hooks.slack.com/services/T00000000/B00000000/SECRETTOKEN123456";
@@ -219,6 +234,8 @@ describe("DiagnosticsPanel Telemetry View", () => {
     expect(sanitizedAuth).not.toContain("password123");
     expect(sanitizedAuth).toContain("••••••••");
 
+    expect(sanitizeWebhookUrl("https://hooks.slack.com/services/REDACTED?token=REDACTED"))
+      .toBe("https://hooks.slack.com/services/REDACTED?token=REDACTED");
     // Empty URL
     expect(sanitizeWebhookUrl("")).toBe("None configured (stdout log sink only)");
   });

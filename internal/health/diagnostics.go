@@ -1,6 +1,10 @@
 package health
 
-import "time"
+import (
+        "net/url"
+        "strings"
+        "time"
+)
 
 type CollectionDiagnostics struct {
 	Available            bool    `json:"available"`
@@ -53,4 +57,48 @@ type Diagnostics struct {
 	Storage       StorageDiagnostics    `json:"storage"`
 	Dispatcher    DispatcherDiagnostics `json:"dispatcher"`
 	Errors        []string              `json:"errors"`
+}
+
+const redacted = "REDACTED"
+
+var secretWords = []string{"token", "secret", "key", "auth", "sig", "password"}
+
+func SanitizeURL(raw string) string {
+        raw = strings.TrimSpace(raw)
+        if raw == "" {
+                return ""
+        }
+        u, err := url.Parse(raw)
+        if err != nil || u.Host == "" {
+                return redacted
+        }
+
+        if u.User != nil {
+                u.User = url.User(redacted)
+        }
+
+        parts := strings.Split(u.Path, "/")
+        for i, part := range parts {
+                if part == "services" || part == "webhooks" {
+                        if i+1 < len(parts) {
+                                parts = append(parts[:i+1], redacted)
+                        }
+                        break
+                }
+        }
+        u.Path = strings.Join(parts, "/")
+
+        q := u.Query()
+        for name := range q {
+                lower := strings.ToLower(name)
+                for _, word := range secretWords {
+                        if strings.Contains(lower, word) {
+                                q.Set(name, redacted)
+                                break
+                        }
+                }
+        }
+        u.RawQuery = q.Encode()
+        u.Fragment = ""
+        return u.String()
 }

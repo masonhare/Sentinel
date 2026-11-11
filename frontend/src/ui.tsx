@@ -167,8 +167,23 @@ export function Badge({
     </span>
   );
 }
-export function Empty({ children }: { children: ReactNode }) {
-  return <div className="empty">{children}</div>;
+export function Empty({
+  children,
+  action,
+}: {
+  children: ReactNode;
+  action?: { label: string; onClick: () => void };
+}) {
+  return (
+    <div className="empty">
+      <div>{children}</div>
+      {action && (
+        <button type="button" className="empty-action" onClick={action.onClick}>
+          {action.label}
+        </button>
+      )}
+    </div>
+  );
 }
 export function ReviewDialog({
   children,
