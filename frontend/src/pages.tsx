@@ -390,7 +390,9 @@ export function Devices({
             ))}
           </tbody>
         </table>
-        {!filtered.length && <Empty>No devices match these filters.</Empty>}
+        {!filtered.length && (inventory.length
+          ? <Empty action={{ label: "Reset filters", onClick: () => { setFilter("all"); setSubtype("all"); setHasFindings(false); setStatus("all"); setSort(false); } }}>No devices match these filters or your search.</Empty>
+          : <Empty>No devices yet. Devices appear here once Sentinel sees traffic on your network. Check Settings to make sure a collector is running.</Empty>)}
       </div>
       {!preview && (
         <p className="footnote">
