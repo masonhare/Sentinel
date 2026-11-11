@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { getDiagnostics } from "./api/client";
 import type { ApiDiagnostics } from "./api/types";
-import { Badge, Icon } from "./ui";
+import { Badge, Empty, Icon } from "./ui";
 import { formatBytes, sanitizeWebhookUrl } from "./diagnosticsUtils";
 import "./DiagnosticsPanel.css";
 
@@ -271,6 +271,15 @@ export function DiagnosticsPanel({ preview = false }: DiagnosticsPanelProps) {
           <strong>Diagnostics Error:</strong> {error}
         </div>
       )}
+
+      {!data && (
+        <Empty action={error ? { label: "Try again", onClick: handleManualRefresh } : undefined}>
+          {error
+            ? "Diagnostics could not be loaded. Make sure the Sentinel backend is running, then try again."
+            : "Loading diagnostics…"}
+        </Empty>
+      )}
+
 
       {data && (
         <div className="diagnostics-grid">
