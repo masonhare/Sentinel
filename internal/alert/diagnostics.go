@@ -13,7 +13,7 @@ func (d *Dispatcher) Diagnostics() health.DispatcherDiagnostics {
 	d.mu.Lock()
 	for _, s := range d.sinks {
 		if ws, ok := s.(*WebhookSink); ok {
-			m.TargetURL = ws.URL()
+			m.TargetURL = health.SanitizeURL(ws.URL())
 			break
 		}
 	}
