@@ -2,7 +2,7 @@
   {"id":"xbox","category":"Game console","group":"Media & entertainment","hostname":"(?i)^xbox(?:[._-]|$)","model":"(?i)^xbox(?:[ ._-]|$)","serviceText":"(?i)\\bxbox\\b"},
   {"id":"playstation","category":"Game console","group":"Media & entertainment","hostname":"(?i)^(?:playstation|ps[345])(?:[._-]|$)","model":"(?i)^playstation(?:[ ._-]|$)"},
   {"id":"lg-webos","category":"Television","group":"Media & entertainment","hostname":"(?i)^lgwebostv(?:[._-]|$)","model":"(?i)(?:^|[ _-])webos[ -]?tv(?:[ ._-]|$)","serviceText":"(?i)\\bwebos[ -]?tv\\b"},
-  {"id":"television","category":"Television","group":"Media & entertainment","model":"(?i)(?:^|[ _-])(?:smart[ -]?tv|bravia)(?:[ ._-]|$)"},
+  {"id":"television","category":"Television","group":"Media & entertainment","model":"(?i)(?:^|[ _-])(?:smart[ -]?tv|roku[ -]?tv|bravia)(?:[ ._-]|$)"},
   {"id":"roku","category":"TV streaming device","group":"Media & entertainment","hostname":"(?i)^roku(?:[._-]|$)","model":"(?i)^roku(?:[ ._-]|$)"},
   {"id":"fire-tv","category":"TV streaming device","group":"Media & entertainment","hostname":"(?i)^firetv(?:[._-]|$)","model":"(?i)^(?:amazon[ -])?fire[ -]?tv(?:[ ._-]|$)"},
   {"id":"chromecast","category":"Casting/media device","group":"Media & entertainment","hostname":"(?i)^chromecast(?:[._-]|$)","model":"(?i)^chromecast(?:[ ._-]|$)"},

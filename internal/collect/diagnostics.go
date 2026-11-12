@@ -84,5 +84,16 @@ func (l *NetFlowListener) CollectionDiagnostics() health.CollectionDiagnostics {
 	}
 	r.FlushFailures = l.flushFailures.Load()
 	r.Unit = "flow_records"
+	if l.loss != nil && l.loss.enabled {
+		r.SocketDropsAvailable = true
+		r.SocketDrops = l.loss.dropped.Load()
+		r.SocketDropSource = "Linux SO_RXQ_OVFL (receiver socket, latest received datagram)"
+		r.Note = "Socket overflow is measured separately from application buffer losses. Exporter, network and capture-driver losses remain unmeasured; no complete-coverage claim."
+	}
 	return r
+}
+
+// CollectionDiagnostics exposes measured buffer counters to collector adapters.
+func (b *StreamingBuffer) CollectionDiagnostics(interval time.Duration) health.CollectionDiagnostics {
+	return b.diagnostics(interval)
 }

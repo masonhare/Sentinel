@@ -17,7 +17,8 @@ export default function NotesEditor({
   onSaved: (updated: ApiChange) => void;
   disabled?: boolean;
 }) {
-  const [text, setText] = useState(change.notes ?? "");
+  const [draft, setText] = useState<string | null>(null);
+  const text = draft ?? change.notes ?? "";
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
   const [statusMessage, setStatusMessage] = useState("");
@@ -37,6 +38,7 @@ export default function NotesEditor({
     try {
       const updated = await updateNotes(change.id, text, reviewer.trim());
       onSaved(updated);
+      setText(null);
       setStatusMessage(text.trim() === "" ? "Notes cleared" : "Notes saved");
     } catch (e) {
       setError(e instanceof Error ? e.message : "Notes could not be saved");
@@ -124,7 +126,7 @@ export default function NotesEditor({
         </p>
       )}
       {disabled && (
-        <p className="footnote">Notes editing is disabled in preview mode.</p>
+        <p className="footnote">Notes editing is disabled.</p>
       )}
     </div>
   );

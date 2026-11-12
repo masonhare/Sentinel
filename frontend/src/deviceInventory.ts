@@ -20,6 +20,7 @@ export function inventoryRows<T extends ApiDevice>(devices: T[], groupAddresses:
     })[0];
     const named = members.find(d => d.nameSource === "manual") || members.find(d => d.nameSource === "local-host") || (primary.name !== primary.deviceId ? primary : members.find(d => d.name && d.name !== d.deviceId)) || primary;
     return {...primary,
+      macAddresses: [...new Set(members.flatMap(d => d.macAddresses || []))],
       status: presence.status,
       statusReason: presence.statusReason,
       lastTrafficAt: members.map(d => d.lastTrafficAt || "").sort().at(-1),
@@ -47,5 +48,5 @@ export function deviceGroup(d: ApiDevice): string {
   return group && deviceGroups.includes(group) ? group : d.type === "IoT" ? "IoT" : "Unknown";
 }
 export function presenceLabel(status: string): string {
-  return ({online:"Online", inactive:"Not recently seen", unreachable:"Not responding", unknown:"Unverified", offline:"Offline (preview)"} as Record<string,string>)[status] || "Unverified";
+  return ({online:"Online", inactive:"Not recently seen", unreachable:"Not responding", unknown:"Unverified", offline:"Offline"} as Record<string,string>)[status] || "Unverified";
 }

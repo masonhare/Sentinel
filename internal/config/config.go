@@ -16,7 +16,7 @@ const (
 	defaultEnvironment    = "development"
 	defaultPort           = 8080
 	defaultTimeout        = 5 * time.Second
-	DefaultAlertMinRisk   = "high"
+	DefaultAlertMinRisk   = "medium"
 	DefaultAlertTimeout   = 5 * time.Second
 	DefaultAlertCooldown  = 1 * time.Hour
 	DefaultStreamInterval = 10 * time.Second
@@ -31,6 +31,7 @@ const (
 )
 
 type Config struct {
+	DemoMode            bool
 	DigestWebhookURL    string
 	DigestInterval      time.Duration
 	RetentionDays       int

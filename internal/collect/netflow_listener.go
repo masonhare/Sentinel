@@ -84,6 +84,7 @@ func WithNetFlowPacketConn(conn net.PacketConn) NetFlowOption {
 // NetFlowListener listens on a UDP port for live NetFlow v5 datagrams, aggregates
 // flow records into bounded measurement intervals, and periodically flushes them.
 type NetFlowListener struct {
+	loss          *socketLossReader
 	flushFailures atomic.Uint64
 	addr          string
 	conn          net.PacketConn
@@ -247,6 +248,8 @@ func (l *NetFlowListener) Start(ctx context.Context) error {
 	l.running = true
 	l.done = make(chan struct{})
 	conn := l.conn
+	l.loss = newSocketLossReader(conn)
+	loss := l.loss
 	l.mu.Unlock()
 
 	var flushMu sync.Mutex
@@ -301,7 +304,7 @@ func (l *NetFlowListener) Start(ctx context.Context) error {
 			}
 
 			_ = conn.SetReadDeadline(time.Now().Add(300 * time.Millisecond))
-			n, from, err := conn.ReadFrom(buf)
+			n, from, err := loss.read(buf)
 			if err != nil {
 				if errors.Is(err, net.ErrClosed) {
 					return

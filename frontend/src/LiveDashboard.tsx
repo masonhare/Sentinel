@@ -1,3 +1,4 @@
+import { startLiveUpdates } from "./liveUpdates";
 import AuditExport from "./AuditExport";
 import { useViewState } from "./viewState";
 import { useEffect, useState } from "react";
@@ -56,26 +57,28 @@ export default function LiveDashboard({
     : undefined;
   useEffect(() => {
     const controller = new AbortController();
-    getOverview(controller.signal, start, end)
+    const stop = startLiveUpdates(() => getOverview(controller.signal, start, end)
       .then((report) => {
         if (!controller.signal.aborted) setResult({ report, error: "" });
       })
       .catch((e) => {
         if (!controller.signal.aborted)
-          setResult({
-            error: e instanceof Error ? e.message : "Overview unavailable",
-          });
-      });
-    return () => controller.abort();
+          setResult(current => ({...current, error: e instanceof Error ? e.message : "Overview unavailable"}));
+      })
+    , controller.signal);
+    return () => {stop();controller.abort();};
   }, [refresh, start, end]);
   const report = result.report;
   const inactiveSource = runtime?.collector === "netflow" && report?.knownDevices === 0;
   const awaitingTraffic = inactiveSource && report?.knownDevices === 0;
+  const addresses = inventoryRows(devices, false);
+  const withoutTraffic = addresses.filter(d => d.totalBytes === 0 && d.totalConnections === 0);
+  const withTraffic = addresses.length - withoutTraffic.length;
   const metrics = [
     [
-      "Observed / Known Addresses",
-      report && !awaitingTraffic ? `${report.observedDevices} / ${report.knownDevices}` : "—",
-      awaitingTraffic ? "Waiting for a working traffic source" : "Address identities with activity in this window / all stored traffic identities",
+      "All known addresses",
+      String(addresses.length),
+      `Across ${inventoryRows(devices, true).length} probable devices; one device can use several addresses`,
       awaitingTraffic ? "yellow" : "blue",
     ],
     [
@@ -87,9 +90,9 @@ export default function LiveDashboard({
       "yellow",
     ],
     [
-      "Address Baseline Coverage",
+      "Approved traffic profiles",
       report && !awaitingTraffic ? `${report.devicesWithBaseline} / ${report.knownDevices}` : "—",
-      "Stored traffic identities with a saved baseline",
+      "Saved baselines / addresses with capture history. Discovery alone cannot train a traffic baseline.",
       "blue",
     ],
     [
@@ -111,7 +114,7 @@ export default function LiveDashboard({
   const offline = devices.length - flagged - online;
   const recent = changes.filter((c) =>
     `${c.deviceId} ${c.summary}`.toLowerCase().includes(search.toLowerCase()),
-  );
+  ).sort((a,b)=>Date.parse(b.createdAt)-Date.parse(a.createdAt)||a.id.localeCompare(b.id));
   const noActivity =
     report !== undefined &&
     report.totalBytes === 0 &&
@@ -150,7 +153,7 @@ export default function LiveDashboard({
         </label>
           {runtime && (
             <Badge tone={runtime.collector === "fixture" ? "yellow" : "teal"}>
-              Data source: {collectorLabel(runtime.collector, runtime.pcapStreaming)}
+              Data source: {runtime.collectorLabel || collectorLabel(runtime.collector, runtime.pcapStreaming)}
             </Badge>
           )}
         <button onClick={onSettings}>Service details</button>
@@ -179,8 +182,19 @@ export default function LiveDashboard({
           </Panel>
         ))}
       </div>
-      <p><strong>{inventoryRows(devices, true).length} probable device groups</strong> in inventory from {inventoryRows(devices, false).length} non-unspecified address identities. The Devices page groups matching IPv4/IPv6 addresses; dashboard traffic and baseline totals count stored address identities.</p>
-      {runtime?.collector === "pcap" && runtime.pcapStreaming && <DiscoveryPanel />}
+      <Panel title="Traffic analysis coverage" className="traffic-coverage">
+        <p>Sentinel finds addresses through captured packets or network discovery, so some known addresses may have no saved capture history.</p>
+        <dl className="traffic-coverage-counts">
+          <div><dt>Capture history available</dt><dd>{withTraffic}</dd><small>Saved traffic can be used for charts and baseline learning.</small></div>
+          <div><dt>No capture history</dt><dd>{withoutTraffic.length}</dd><small>Known to Sentinel, but no traffic observations are saved for analysis.</small></div>
+        </dl>
+        {!!withoutTraffic.length && <details>
+          <summary>View {withoutTraffic.length} addresses with no capture history</summary>
+          <p>A device can reply to a discovery request without that reply appearing in capture history. This does not mean the device is silent, offline or unidentified.</p>
+          <ul className="traffic-coverage-addresses">{withoutTraffic.map(d => <li key={d.deviceId}><button className="text-button" onClick={() => onDevice(d.deviceId)}>{d.name && d.name !== d.deviceId ? `${d.name} · ${d.deviceId}` : d.deviceId}</button><span>No capture history</span></li>)}</ul>
+        </details>}
+      </Panel>
+      {runtime?.networkCollectionAvailable && <DiscoveryPanel devices={devices} />}
       <AuditExport start={report?.start} end={report?.end} />
       <LearningPanel devices={devices} onDevice={onDevice} />
       <div className="dashboard-grid">
@@ -301,7 +315,7 @@ export default function LiveDashboard({
             <small>
               {health
                 ? `${health.service} · ${health.environment} · checked ${date(health.checked)}`
-                : "Start the Go service and refresh."}
+                : "Waiting for the Go service; reconnecting automatically."}
             </small>
           </Panel>
         </div>

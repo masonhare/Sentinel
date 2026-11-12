@@ -48,7 +48,7 @@ export default function ExplanationCard({ findings }: { findings: ApiChange[] })
             </select>
           </label>
           <div className="list-pagination"><small>{filtered.length.toLocaleString()} matching findings · page {page+1} of {Math.max(1,Math.ceil(filtered.length/50))}</small><div className="row"><button disabled={page===0} onClick={()=>setSelectedId(filtered[(page-1)*50].id)}>Previous</button><button disabled={(page+1)*50>=filtered.length} onClick={()=>setSelectedId(filtered[(page+1)*50].id)}>Next</button></div></div>
-          <FindingExplanation key={`${selected.id}:${selected.updatedAt}`} finding={selected} />
+          <FindingExplanation key={selected.id} finding={selected} />
         </>
       ) : (
         <Empty>{findings.length?"No findings match your search.":"No recorded findings for this device to explain."}</Empty>
@@ -58,7 +58,10 @@ export default function ExplanationCard({ findings }: { findings: ApiChange[] })
 }
 
 export function FindingExplanation({ finding }: { finding: ApiChange }) {
-  const [result, setResult] = useViewState<ApiExplanation | null>(`explanation.result.${finding.id}.${finding.updatedAt}`, null);
+  // Live evidence, notifications and reviews can update the same finding.
+  // Keep the generated answer until the user replaces it, even across views.
+  const [saved, setSaved] = useViewState<{ result: ApiExplanation; updatedAt: string } | null>(`explanation.saved.${finding.id}`, null);
+  const result = saved?.result;
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const request = useRef<AbortController | null>(null);
@@ -69,14 +72,13 @@ export function FindingExplanation({ finding }: { finding: ApiChange }) {
     request.current?.abort();
     const controller = new AbortController();
     request.current = controller;
-    setResult(null);
     setError("");
     setBusy(true);
     try {
       const explanation = await getExplanation(finding.id, controller.signal);
       if (!controller.signal.aborted) {
         if (explanation.changeId !== finding.id) throw new Error("The explanation did not match the selected finding.");
-        setResult(explanation);
+        setSaved({ result: explanation, updatedAt: finding.updatedAt });
       }
     } catch (failure) {
       if (!controller.signal.aborted) {
@@ -117,6 +119,9 @@ export function FindingExplanation({ finding }: { finding: ApiChange }) {
             </p>
           )}
           <p className="explanation-text">{result.text}</p>
+          {saved?.updatedAt !== finding.updatedAt && (
+            <p className="notice">This finding has updated since this explanation was requested. The explanation is kept for reference; generate again to use the latest information.</p>
+          )}
           <small>
             Baseline context: {result.baselineAvailable ? "available" : "not available"}.
             {" "}This explains one recorded finding, not all device activity. Check the text against its evidence; it does not establish an attack.

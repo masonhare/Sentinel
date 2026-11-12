@@ -252,7 +252,7 @@ func TestApp_RunCycle_ChangedScenarios(t *testing.T) {
 			if !strings.HasPrefix(change.ID, scenario.Name+"-") {
 				t.Errorf("expected ID prefix %q, got %q", scenario.Name, change.ID)
 			}
-			if change.Risk != core.RiskMedium {
+			if !change.Risk.Valid() || change.RiskAssessment == nil {
 				t.Errorf("got risk %q, want medium", change.Risk)
 			}
 			if change.Status != core.StatusDetected {

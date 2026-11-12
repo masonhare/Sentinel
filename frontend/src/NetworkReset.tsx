@@ -42,10 +42,10 @@ export default function NetworkReset({ enabled }: { enabled: boolean }) {
         MAC associations and DNS context. This cannot be undone through Sentinel.
       </p>
       <p>
-        Live capture continues. Only traffic at or after the next one-second
-        boundary is kept, and device discovery runs again. Learn and approve new
-        baselines afterward. Counts can increase immediately as new activity
-        arrives.
+        Collection continues from the active data source. Only traffic at or after
+        the next one-second boundary is kept, and device discovery runs again.
+        Learn and approve new baselines afterward. Counts can increase immediately
+        as new activity arrives.
       </p>
       <small>
         This clears active network records, not capture files, logs, exported
@@ -53,7 +53,7 @@ export default function NetworkReset({ enabled }: { enabled: boolean }) {
         logical database reset, not secure erasure of disk files.
       </small>
       {!enabled && (
-        <p>Available when using live desktop capture through start.cmd.</p>
+        <p>Available when a continuous network collection source is active.</p>
       )}
       {!armed ? (
         <p>

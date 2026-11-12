@@ -1,5 +1,6 @@
+import { startLiveUpdates } from "./liveUpdates";
 import { useViewState } from "./viewState";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { ApiDevice, ApiObservation } from "./api/types";
 import { getObservations } from "./api/client";
 import { bytes } from "./format";
@@ -23,9 +24,15 @@ export default function ObservationExplorer({ device }: { device: ApiDevice }) {
     loading: boolean;
   }>({ items: [], error: "", loading: true });
   const [validation, setValidation] = useState("");
+  const traffic = useRef({id:device.deviceId, revision:`${device.lastSeen}:${device.totalBytes}:${device.totalConnections}`});
+  useEffect(()=>{traffic.current={id:device.deviceId,revision:`${device.lastSeen}:${device.totalBytes}:${device.totalConnections}`}},[device.deviceId,device.lastSeen,device.totalBytes,device.totalConnections]);
   useEffect(() => {
     const controller = new AbortController();
-    getObservations(
+    let loadedRevision: string | undefined;
+    const stop = startLiveUpdates(() => {
+      const revision=query.deviceId===traffic.current.id ? traffic.current.revision : undefined;
+      if (revision !== undefined && loadedRevision === revision) return Promise.resolve();
+      return getObservations(
       query.deviceId,
       new Date(query.start + "Z").toISOString(),
       new Date(query.end + "Z").toISOString(),
@@ -33,6 +40,7 @@ export default function ObservationExplorer({ device }: { device: ApiDevice }) {
       query.protocol,
     )
       .then((items) => {
+        loadedRevision=revision;
         if (!controller.signal.aborted)
           setResult({ items, error: "", loading: false });
       })
@@ -44,7 +52,8 @@ export default function ObservationExplorer({ device }: { device: ApiDevice }) {
             loading: false,
           });
       });
-    return () => controller.abort();
+    }, controller.signal);
+    return () => {stop();controller.abort();};
   }, [query]);
   function exportJSON() {
     const url = URL.createObjectURL(

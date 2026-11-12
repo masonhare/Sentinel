@@ -49,6 +49,23 @@ func TestGenericNamesAndPortsDoNotInventCategories(t *testing.T) {
 	}
 }
 
+func TestAdvertisedTelevisionNameOutranksGenericMediaCapability(t *testing.T) {
+	for _, name := range []string{`50" ExampleBrand Roku TV`, "ExampleBrand Smart TV", "ExampleBrand webOS TV"} {
+		f := Fingerprint{DeviceType: "urn:schemas-upnp-org:device:MediaRenderer:1", Advertisements: []Advertisement{{Service: "upnp", Name: name}, {Service: "_airplay._tcp.local"}}}
+		got := Classify("generic.local", f, nil, "")
+		if got.Category != "Television" || got.Confidence != "hostname inference" {
+			t.Fatalf("%s: %+v", name, got)
+		}
+		if got.Model != "" {
+			t.Fatal("invented model")
+		}
+	}
+	got := Classify("pvs.local", Fingerprint{Advertisements: []Advertisement{{Service: "_airplay._tcp.local"}}}, nil, "")
+	if got.Category != "AirPlay media device" {
+		t.Fatalf("generic capability guessed hardware: %+v", got)
+	}
+}
+
 func TestIndependentEvidenceHasStablePrecedence(t *testing.T) {
 	ads := []Advertisement{{Service: "_airplay._tcp.local"}, {Service: "_device-info._tcp.local", Model: "MacBookPro18,3"}, {Service: "upnp", Name: "Xbox"}}
 	a := Classify("lgwebostv.local", Fingerprint{Advertisements: ads}, nil, "")

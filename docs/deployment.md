@@ -222,7 +222,7 @@ Sentinel is configured via `SENTINEL_*` environment variables:
 | `SENTINEL_FLOW_PATH` | string | `""` | Filepath to static flow log file (CSV, JSON lines, or NetFlow v5). |
 | `SENTINEL_FLOW_FORMAT` | string | `auto` | Flow file format (`auto`, `json`, `csv`, `netflow5`). |
 | `SENTINEL_ALERT_WEBHOOK_URL` | string | `""` | Destination webhook URL for real-time finding notifications. |
-| `SENTINEL_ALERT_MIN_RISK` | string | `high` | Minimum risk severity triggering webhooks (`low`, `medium`, `high`, `critical`). |
+| `SENTINEL_ALERT_MIN_RISK` | string | `medium` | Minimum risk severity triggering webhooks (`low`, `medium`, `high`, `critical`). |
 | `SENTINEL_ALERT_TIMEOUT` | duration | `5s` | HTTP request timeout for webhook delivery. |
 | `SENTINEL_ALERT_COOLDOWN` | duration | `1h` | Suppression cooldown per device/rule combination preventing alert spam. |
 | `SENTINEL_LLM_ENDPOINT` | string | `""` | Endpoint URL for LLM behavioral explainer (OpenAI-compatible format). |

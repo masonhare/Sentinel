@@ -66,6 +66,10 @@ func classifySignal(name string, f Fingerprint, ports []int, vendor string) Clas
 			c.Manufacturer = ad.Manufacturer
 		}
 		switch ad.Service {
+		case "_smb._tcp.local", "_afpovertcp._tcp.local":
+			return set("File-sharing server", "Storage & servers", "advertised", "File-sharing service advertised by the device; computer versus dedicated storage hardware is not established")
+		case "_workstation._tcp.local":
+			return set("Computer", "Computers", "advertised", "Workstation role advertised by the device; exact hardware type is not established")
 		case "ipp", "_ipp._tcp.local", "_ipps._tcp.local", "_printer._tcp.local", "_pdl-datastream._tcp.local":
 			return set("Printer", "Printers & scanners", "advertised", "Printing service advertised by the device")
 		case "_scanner._tcp.local", "_uscan._tcp.local", "_uscans._tcp.local":

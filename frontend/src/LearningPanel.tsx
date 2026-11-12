@@ -1,3 +1,4 @@
+import { startLiveUpdates, notifyLiveUpdate } from "./liveUpdates";
 import { useViewState } from "./viewState";
 import { RememberDetails } from "./RememberDetails";
 import { useCallback, useEffect, useState } from "react";
@@ -37,6 +38,7 @@ async function request<T>(path: string, body?: object, signal?: AbortSignal): Pr
   const response = await fetch(path, applyAuth(init));
   const data = await response.json();
   if (!response.ok) throw new Error(data.error || "Learning request failed");
+  if (body) notifyLiveUpdate();
   return data as T;
 }
 
@@ -45,6 +47,8 @@ export default function LearningPanel({ devices, onDevice }: { devices: ApiDevic
   const [status, setStatus] = useState<LearningStatus>();
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
+  const [selectedProfiles,setSelectedProfiles]=useState<string[]>([]);
+  const [approvalProgress,setApprovalProgress]=useState("");
   const [mode, setMode] = useViewState("learning.mode", "standard");
   const [source, setSource] = useViewState("learning.source", "");
   const [target, setTarget] = useViewState("learning.target", "");
@@ -62,13 +66,12 @@ export default function LearningPanel({ devices, onDevice }: { devices: ApiDevic
       catch (e) { if (!controller.signal.aborted) setError(e instanceof Error ? e.message : "Learning unavailable"); }
       finally { active = false; }
     };
-    void load();
-    const timer = window.setInterval(() => void load(), 5000);
-    return () => { controller.abort(); window.clearInterval(timer); };
+    const stop=startLiveUpdates(load,controller.signal);
+    return () => {stop();controller.abort();};
   }, [refresh]);
   const action = async (name: string, body: object = {}) => {
     setBusy(true); setError("");
-    try { await request(`/api/live/learning/${name}`, body); await refresh(); }
+    try { await request(`/api/live/learning/${name}`, body); if(name === "start" || name === "cancel") {setSelectedProfiles([]);setApprovalProgress("");} await refresh(); }
     catch (e) { setError(e instanceof Error ? e.message : "Learning action failed"); }
     finally { setBusy(false); }
   };
@@ -80,6 +83,22 @@ export default function LearningPanel({ devices, onDevice }: { devices: ApiDevic
   const pendingGroups = groups.filter(group => group.needsBaseline);
   const phase = status?.phase || "Loading";
   const identities = Object.values(status?.identities || {});
+  const readyProfiles=[...new Set(groups.flatMap(g=>g.profiles.filter(p=>p.eligible && !p.approved).map(p=>p.deviceId)))];
+  const selectedReady=readyProfiles.filter(id=>selectedProfiles.includes(id));
+  async function approveSelected(){
+    const ids=[...selectedReady];if(!ids.length || phase === "learning" || busy)return;
+    setBusy(true);setError("");let approvedCount=0;const failed:string[]=[];
+    for(let i=0;i<ids.length;i++){
+      setApprovalProgress(`Approving ${i+1} of ${ids.length} profiles…`);
+      try {await request("/api/live/learning/approve",{deviceId:ids[i]});approvedCount++;setSelectedProfiles(current=>current.filter(id=>id!==ids[i]));}
+      catch {failed.push(ids[i]);}
+    }
+    try{await refresh()}catch {setError("Approvals finished, but the updated profiles could not be loaded yet.")}
+    setApprovalProgress(`Approved ${approvedCount} of ${ids.length} selected profiles.`);
+    if(failed.length)setError(`Could not approve: ${failed.join(", ")}. Their selections are retained for retry.`);
+    setBusy(false);
+  }
+
   const deviceForAddress = (id: string) => groups.find(group => group.addresses.includes(id) || group.profiles.some(p => p.deviceId === id))?.device;
   return <Panel title="Live baseline learning" className="learning-panel">
     <div className="learning-controls">
@@ -102,6 +121,14 @@ export default function LearningPanel({ devices, onDevice }: { devices: ApiDevic
     <small>Demo profiles are provisional. Multiple days of representative activity are needed for meaningful normal patterns. Timing alerts remain disabled until at least seven days of history and six days of verified capture coverage. Existing findings remain historical records.</small>
     {status?.session && <p>Started {date(status.session.start)} · {status.session.mode} mode{status.session.end && !status.session.end.startsWith("0001") ? ` · review period ends ${date(status.session.end)}` : ""}</p>}
     <small>Profiles use only traffic visible to this computer. A discovered device without recorded traffic cannot be trained. Grouping does not combine traffic totals or extend an approval to an untrained address.</small>
+    <div className="learning-controls baseline-approval-toolbar">
+      <strong>{readyProfiles.length} address profiles ready for review</strong>
+      <button disabled={busy || phase === "learning" || !readyProfiles.length} onClick={()=>setSelectedProfiles(selectedReady.length===readyProfiles.length ? [] : readyProfiles)}>{selectedReady.length===readyProfiles.length && readyProfiles.length ? "Clear selection" : "Select all ready profiles"}</button>
+      <button disabled={busy || phase === "learning" || !selectedReady.length} onClick={()=>void approveSelected()}>Approve selected ({selectedReady.length})</button>
+      {phase === "learning" && <small>Finish learning with “Review proposed baselines” before approving.</small>}
+    </div>
+    <fieldset className="baseline-selection-list"><legend>Select individual ready baselines</legend>{readyProfiles.length ? readyProfiles.map(id=><label key={id}><input type="checkbox" checked={selectedReady.includes(id)} disabled={busy || phase === "learning"} onChange={e=>setSelectedProfiles(current=>e.target.checked ? [...new Set([...current,id])] : current.filter(value=>value!==id))}/><span>{deviceForAddress(id)?.name || id} · {id}</span></label>) : <p>No unapproved profiles are ready yet.</p>}</fieldset>
+    {approvalProgress && <p role="status">{approvalProgress}</p>}
     <div className="learning-profiles" data-view-scroll="learning-profiles" role="region" aria-label="Local device baseline profiles" tabIndex={0}>{groups.map(group => {
       const approvedCount = group.profiles.filter(p => p.approved).length;
       const allApproved = group.profiles.length > 0 && approvedCount === group.profiles.length && !group.needsBaseline;
@@ -114,7 +141,12 @@ export default function LearningPanel({ devices, onDevice }: { devices: ApiDevic
         {group.unprofiledAddresses.map(address => <p key={address}>{address} · {approved.has(status?.aliases[address] || address) ? "An approved baseline is already saved; this address has no candidate in the current session." : "No candidate in this learning session. Collect visible traffic and relearn to build a profile."}</p>)}
         {group.profiles.map(profile => {
           const b = profile.snapshot;
-          return <RememberDetails key={profile.deviceId} stateKey={`learning.address.${profile.deviceId}`}>
+          return <div key={profile.deviceId} className="learning-address-profile">
+            <div className="learning-controls">
+              <label><input type="checkbox" aria-label={`Select baseline for ${profile.deviceId}`} checked={selectedReady.includes(profile.deviceId)} disabled={busy || phase === "learning" || !profile.eligible || profile.approved} onChange={e=>setSelectedProfiles(current=>e.target.checked ? [...current,profile.deviceId] : current.filter(id=>id!==profile.deviceId))}/>{profile.deviceId}</label>
+              <button aria-label={`${profile.approved ? "Approved baseline" : "Approve baseline"} for ${profile.deviceId}`} disabled={busy || !profile.eligible || profile.approved || phase === "learning"} onClick={() => void action("approve", { deviceId: profile.deviceId })}>{profile.approved ? "Approved" : "Approve baseline"}</button>
+            </div>
+            <RememberDetails stateKey={`learning.address.${profile.deviceId}`}>
             <summary>{profile.deviceId} · {profile.approved ? "Approved" : profile.eligible ? "Ready for review" : "Learning"}</summary>
         <p>{profile.reason}</p>
         <p>{b.SampleWindows || 0} covered windows, {b.ActiveWindows || 0} with activity · {(b.MeasurementWindow || 0) / 1e9}s per window · {b.Quality || "insufficient history"}</p>
@@ -129,8 +161,7 @@ export default function LearningPanel({ devices, onDevice }: { devices: ApiDevic
             <p>Version: {b.Version}</p>
           </RememberDetails>
         </>}
-        <button aria-label={`${profile.approved ? "Approved baseline" : "Approve baseline"} for ${profile.deviceId}`} disabled={busy || !profile.eligible || profile.approved || phase === "learning"} onClick={() => void action("approve", { deviceId: profile.deviceId })}>{profile.approved ? "Approved" : "Approve this baseline"}</button>
-          </RememberDetails>;
+          </RememberDetails></div>;
         })}
       </article>;
     })}</div>

@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"errors"
+	"flag"
 	"fmt"
 	"io"
 	"os"
@@ -12,6 +13,7 @@ import (
 
 	"project-sentinel/internal/app"
 	"project-sentinel/internal/config"
+	"project-sentinel/internal/demo"
 	"project-sentinel/internal/discovery"
 	"project-sentinel/internal/explain"
 	"project-sentinel/internal/httpapi"
@@ -31,7 +33,23 @@ func run() error {
 	ctx, cancel := context.WithCancel(signalCtx)
 	defer cancel()
 
+	flags := flag.NewFlagSet("sentinel", flag.ContinueOnError)
+	demoSeed := flags.Bool("demo-seed", false, "serve a fresh isolated synthetic demo; no capture or external delivery")
+	if err := flags.Parse(os.Args[1:]); err != nil {
+		return err
+	}
+	if flags.NArg() != 0 {
+		return fmt.Errorf("unexpected arguments")
+	}
 	cfg := config.LoadFromEnv()
+	if *demoSeed {
+		path, err := demo.NewPath()
+		if err != nil {
+			return err
+		}
+		cfg = demo.SafeConfig(cfg, path)
+		fmt.Fprintf(os.Stdout, "LIVE SIMULATION: synthetic input and isolated local webhook receiver; no external delivery. Database: %s\n", path)
+	}
 	return runWithConfig(ctx, cancel, cfg, os.Stdout)
 }
 
@@ -44,6 +62,9 @@ func runWithConfig(ctx context.Context, cancel context.CancelFunc, cfg config.Co
 	if err != nil {
 		return err
 	}
+	if cfg.DemoMode {
+		server.LoopbackOnly()
+	}
 	server.SetAuth(httpapi.AuthConfig{
 		Enabled:     cfg.AuthEnabled,
 		Token:       cfg.AuthToken,
@@ -55,12 +76,31 @@ func runWithConfig(ctx context.Context, cancel context.CancelFunc, cfg config.Co
 	if cfg.PCAPStream && cfg.CaptureToken != "" {
 		server.SetLANScope(discovery.CaptureNetworks())
 	}
-	sentinel, err := app.New(cfg)
+	var options []app.Option
+	var simulated *demo.Source
+	if cfg.DemoMode {
+		receiver, receiverErr := demo.NewReceiver()
+		if receiverErr != nil {
+			return fmt.Errorf("start isolated webhook receiver: %w", receiverErr)
+		}
+		defer receiver.Close()
+		cfg.AlertWebhookURL = receiver.URL()
+		cfg.DigestWebhookURL = receiver.URL()
+		cfg.DigestInterval = time.Minute
+		simulated = &demo.Source{}
+		options = append(options, app.WithCollector(simulated))
+		cfg.AnalysisInterval = time.Second
+	}
+	sentinel, err := app.New(cfg, options...)
 	if err != nil {
 		return err
 	}
 	// Close before main calls os.Exit, including when Run fails.
 	defer func() { err = errors.Join(err, sentinel.Close()) }()
+	if simulated != nil {
+		simulated.Learning = sentinel.Learning()
+		simulated.Baselines = sentinel.BaselineStore()
+	}
 	retentionCtx, stopRetention := context.WithCancel(ctx)
 	retentionDone := make(chan struct{})
 	go func() { defer close(retentionDone); sentinel.RunRetention(retentionCtx, output) }()
@@ -113,7 +153,11 @@ func runWithConfig(ctx context.Context, cancel context.CancelFunc, cfg config.Co
 		done := make(chan struct{})
 		go func() {
 			defer close(done)
-			discovery.Run(discoveryCtx, sentinel.ObservationStore(), sentinel.Learning())
+			if simulated != nil {
+				discovery.RunWithInputs(discoveryCtx, sentinel.ObservationStore(), sentinel.Learning(), simulated.DiscoveryInputs())
+			} else {
+				discovery.Run(discoveryCtx, sentinel.ObservationStore(), sentinel.Learning())
+			}
 		}()
 		driftDone := make(chan struct{})
 		go func() { defer close(driftDone); sentinel.Learning().RunDrift(discoveryCtx) }()

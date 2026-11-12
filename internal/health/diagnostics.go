@@ -3,6 +3,9 @@ package health
 import "time"
 
 type CollectionDiagnostics struct {
+	SocketDropsAvailable bool    `json:"socketDropsAvailable"`
+	SocketDrops          uint64  `json:"socketDrops"`
+	SocketDropSource     string  `json:"socketDropSource,omitempty"`
 	Available            bool    `json:"available"`
 	Running              bool    `json:"running"`
 	Unit                 string  `json:"unit"`
@@ -36,14 +39,17 @@ type StorageDiagnostics struct {
 	RetentionStatus  string           `json:"retentionStatus,omitempty"`
 }
 type DispatcherDiagnostics struct {
-	Queued          uint64    `json:"alertsQueued"`
-	WebhookAttempts uint64    `json:"webhookAttempts"`
-	Delivered       uint64    `json:"webhookDelivered"`
-	Failed          uint64    `json:"webhookFailed"`
-	LastAttempt     time.Time `json:"lastAttemptAt,omitempty"`
-	LastDelivery    time.Time `json:"lastDeliveryAt,omitempty"`
-	LastLatencyMS   float64   `json:"lastAttemptLatencyMs"`
-	TargetURL       string    `json:"targetUrl,omitempty"`
+	Simulated          bool      `json:"simulated,omitempty"`
+	CooldownSuppressed uint64    `json:"cooldownSuppressed,omitempty"`
+	LastError          string    `json:"lastError,omitempty"`
+	Queued             uint64    `json:"alertsQueued"`
+	WebhookAttempts    uint64    `json:"webhookAttempts"`
+	Delivered          uint64    `json:"webhookDelivered"`
+	Failed             uint64    `json:"webhookFailed"`
+	LastAttempt        time.Time `json:"lastAttemptAt,omitempty"`
+	LastDelivery       time.Time `json:"lastDeliveryAt,omitempty"`
+	LastLatencyMS      float64   `json:"lastAttemptLatencyMs"`
+	TargetURL          string    `json:"targetUrl,omitempty"`
 }
 type Diagnostics struct {
 	StartedAt     time.Time             `json:"startedAt"`

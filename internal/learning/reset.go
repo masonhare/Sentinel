@@ -63,7 +63,7 @@ func (s *Service) ResetNetwork(ctx context.Context, changes core.ChangeStore, cu
 	s.state = next
 	s.lastHeartbeat = time.Time{}
 	s.runID = ""
-	s.discoveryStatus = discovery.EngineStatus{}
+	s.discoveryStatus = discovery.EngineStatus{ResetAt: next.ResetAt, Stage: "resetting", Available: s.discoveryStatus.Available, Engine: s.discoveryStatus.Engine}
 	return nil
 }
 func (s *Service) ResetAfter() time.Time {

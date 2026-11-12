@@ -14,7 +14,10 @@ import (
 
 // SQLiteObservationStore owns a database connection pool for observation
 // history. Call Close when finished.
-type SQLiteObservationStore struct{ db *sql.DB }
+type SQLiteObservationStore struct {
+	db   *sql.DB
+	path string
+}
 
 var _ core.ObservationStore = (*SQLiteObservationStore)(nil)
 
@@ -56,7 +59,7 @@ func OpenSQLiteObservationStore(ctx context.Context, path string) (*SQLiteObserv
 		_ = db.Close()
 		return nil, fmt.Errorf("initialize observation database: %w", err)
 	}
-	return &SQLiteObservationStore{db: db}, nil
+	return &SQLiteObservationStore{db: db, path: path}, nil
 }
 
 // Close closes the underlying SQLite connection pool.
@@ -137,6 +140,10 @@ func (s *SQLiteObservationStore) saveBatch(ctx context.Context, observations []c
 
 // ListObservations queries the [start, end) half-open window for deviceID.
 func (s *SQLiteObservationStore) ListObservations(ctx context.Context, deviceID string, start, end time.Time) ([]core.Observation, error) {
+	return listObservationsSQL(ctx, s.db, deviceID, start, end)
+}
+
+func listObservationsSQL(ctx context.Context, q sqlReader, deviceID string, start, end time.Time) ([]core.Observation, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
@@ -146,7 +153,7 @@ func (s *SQLiteObservationStore) ListObservations(ctx context.Context, deviceID 
 	if err := core.ValidateObservationWindow(start, end); err != nil {
 		return nil, err
 	}
-	rows, err := s.db.QueryContext(ctx, `
+	rows, err := q.QueryContext(ctx, `
 		SELECT device_id, destination, protocol, bytes, connections, observed_at_unix_nano
 		FROM observations
 		WHERE device_id = ? AND observed_at_unix_nano >= ? AND observed_at_unix_nano < ?
@@ -179,10 +186,14 @@ func (s *SQLiteObservationStore) ListObservations(ctx context.Context, deviceID 
 // ListDevices returns aggregate traffic totals for all known devices,
 // ordered by DeviceID ascending.
 func (s *SQLiteObservationStore) ListDevices(ctx context.Context) ([]core.DeviceTraffic, error) {
+	return listDevicesSQL(ctx, s.db)
+}
+
+func listDevicesSQL(ctx context.Context, q sqlReader) ([]core.DeviceTraffic, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
-	rows, err := s.db.QueryContext(ctx, `
+	rows, err := q.QueryContext(ctx, `
 		SELECT device_id, MAX(observed_at_unix_nano), SUM(bytes), SUM(connections)
 		FROM observations
 		GROUP BY device_id
@@ -213,3 +224,5 @@ func (s *SQLiteObservationStore) ListDevices(ctx context.Context) ([]core.Device
 	}
 	return result, nil
 }
+
+func (s *SQLiteObservationStore) SnapshotSource() string { return s.path }

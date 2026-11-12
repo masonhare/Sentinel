@@ -318,6 +318,32 @@ func (c *PacketCollector) parsePacketPayload(linkType uint32, data []byte, origL
 		etherType = binary.BigEndian.Uint16(data[14:16])
 		ipPayload = data[16:]
 
+	case 0, 108: // BSD/Npcap loopback family header, host or network byte order.
+		if len(data) < 5 {
+			return "", "", "", "", "", 0
+		}
+		familyLE, familyBE := binary.LittleEndian.Uint32(data[:4]), binary.BigEndian.Uint32(data[:4])
+		if familyLE != 2 && familyBE != 2 && familyLE != 23 && familyBE != 23 && familyLE != 24 && familyBE != 24 && familyLE != 28 && familyBE != 28 && familyLE != 30 && familyBE != 30 {
+			return "", "", "", "", "", 0
+		}
+		ipPayload = data[4:]
+		if ipPayload[0]>>4 == 4 {
+			etherType = etherTypeIPv4
+		} else if ipPayload[0]>>4 == 6 {
+			etherType = etherTypeIPv6
+		} else {
+			return "", "", "", "", "", 0
+		}
+	case 101: // LINKTYPE_RAW uses the IP version nibble (IPv4 or IPv6).
+		if len(data) == 0 {
+			return "", "", "", "", "", 0
+		}
+		ipPayload = data
+		if data[0]>>4 == 4 {
+			etherType = etherTypeIPv4
+		} else if data[0]>>4 == 6 {
+			etherType = etherTypeIPv6
+		}
 	case linkTypeRawIPv4:
 		etherType = etherTypeIPv4
 		ipPayload = data

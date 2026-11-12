@@ -17,10 +17,14 @@ func (s *Server) RegisterReports(observations report.ObservationReader, baseline
 		}
 		query := r.URL.Query()
 		for key, values := range query {
-			if (key != "start" && key != "end" && key != "format") || len(values) != 1 || values[0] == "" {
+			if (key != "start" && key != "end" && key != "format" && key != "findings") || len(values) != 1 || values[0] == "" {
 				writeJSON(w, 400, map[string]string{"error": "use single start/end RFC3339 timestamps and format=json, markdown or html"})
 				return
 			}
+		}
+		if query.Has("findings") && query.Get("findings") != "all" && query.Get("findings") != "period" {
+			writeJSON(w, 400, map[string]string{"error": "findings must be all or period"})
+			return
 		}
 		format := query.Get("format")
 		if format == "" {
@@ -50,7 +54,7 @@ func (s *Server) RegisterReports(observations report.ObservationReader, baseline
 			writeJSON(w, 400, map[string]string{"error": err.Error()})
 			return
 		}
-		summary, err := report.Generate(r.Context(), observations, baselines, changes, identities, start, end, now)
+		summary, err := report.GenerateWithScope(r.Context(), observations, baselines, changes, identities, start, end, now, query.Get("findings") == "all")
 		if err != nil {
 			status := 500
 			message := "unable to generate summary report"
@@ -61,7 +65,11 @@ func (s *Server) RegisterReports(observations report.ObservationReader, baseline
 			writeJSON(w, status, map[string]string{"error": message})
 			return
 		}
+		if s.simulation {
+			summary.ExecutiveSummary = "SIMULATED NETWORK DATA — generated for a walkthrough, not evidence of a real network. " + summary.ExecutiveSummary
+		}
 		if format == "html" {
+			// All formats use the same summary and its source qualification.
 			w.Header().Set("Content-Type", "text/html; charset=utf-8")
 			w.Header().Set("Cache-Control", "no-store")
 			w.Header().Set("Content-Disposition", `attachment; filename="sentinel-summary.html"`)

@@ -112,6 +112,15 @@ func annotateDeviceAddresses(devices []DeviceResponse, localMaps ...map[string]d
 		shared[mac] = len(indices) > 4 && len(otherMACs) >= 3
 	}
 	trustedLocal := map[string]string{}
+	// All current OS-assigned interfaces belong to this scanner host, including
+	// virtual adapters with unrelated MACs. Choose a stable key from the current
+	// assignments, never from a hostname, vendor prefix or observed frame MAC.
+	localKey := ""
+	for _, iface := range local {
+		if mac := endpointMAC(iface.MAC); mac != "" && (localKey == "" || mac < localKey) {
+			localKey = mac
+		}
+	}
 	for i := range devices {
 		d := &devices[i]
 		ip := net.ParseIP(strings.Split(d.DeviceID, "%")[0])
@@ -122,8 +131,8 @@ func annotateDeviceAddresses(devices []DeviceResponse, localMaps ...map[string]d
 			mac := endpointMAC(iface.MAC)
 			d.CurrentLocalHost = true
 			d.Status, d.StatusReason = "online", "This address is currently assigned to an active interface on this computer."
-			d.IdentityGroup = "local:" + mac
-			trustedLocal[mac] = mac
+			d.IdentityGroup = "local:" + localKey
+			trustedLocal[mac] = localKey
 			// Only the OS-assigned interface MAC is current here. Old frame associations
 			// remain available as history, including IPs previously used by other hosts.
 			for _, raw := range d.MACAddresses {
@@ -175,7 +184,7 @@ func annotateDeviceAddresses(devices []DeviceResponse, localMaps ...map[string]d
 					}
 				}
 				if len(other) == 0 {
-					d.IdentityGroup = "local:" + mac
+					d.IdentityGroup = "local:" + trustedLocal[mac]
 					d.IdentityWarnings = append(d.IdentityWarnings, "Previously assigned to this computer; this address is not currently assigned to its interface.")
 				}
 			}

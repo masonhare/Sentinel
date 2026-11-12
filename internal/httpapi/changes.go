@@ -23,6 +23,7 @@ type observationResponse struct {
 }
 
 type changeResponse struct {
+	RiskAssessment     *core.RiskAssessment    `json:"riskAssessment,omitempty"`
 	BaselineVersion    string                  `json:"baselineVersion,omitempty"`
 	DetectedBaseline   *baselineResponse       `json:"detectedBaseline,omitempty"`
 	Notes              string                  `json:"notes"`
@@ -60,7 +61,7 @@ func changeJSON(c core.BehavioralChange) changeResponse {
 	if notifStatus == "" {
 		notifStatus = core.NotificationNone
 	}
-	response := changeResponse{
+	response := changeResponse{RiskAssessment: c.RiskAssessment,
 		Notes:              c.Notes,
 		ReviewedBy:         c.ReviewedBy,
 		NotesUpdatedAt:     annotated,

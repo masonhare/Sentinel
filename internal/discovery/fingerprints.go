@@ -74,7 +74,7 @@ func Classify(name string, f Fingerprint, ports []int, vendor string) Classifica
 	role := classifySignal("", Fingerprint{DeviceType: f.DeviceType}, nil, "")
 	rank := 90
 	if role.Category == "Media renderer" || role.Category == "Media server" {
-		rank = 65
+		rank = 50
 	}
 	add(role, rank, "upnp-role")
 	add(classifySignal("", Fingerprint{Model: f.Model, Manufacturer: f.Manufacturer}, nil, ""), 85, "model")
@@ -122,7 +122,7 @@ func Classify(name string, f Fingerprint, ports []int, vendor string) Classifica
 				match(rule, ad.Model, "Advertised model text", 85, "service inference")
 			}
 			if (rule.host != nil && rule.host.MatchString(strings.ReplaceAll(strings.ToLower(strings.TrimSpace(ad.Name)), " ", "-"))) || (rule.model != nil && rule.model.MatchString(ad.Name)) {
-				match(rule, ad.Name, "Advertised device name", 45, "hostname inference")
+				match(rule, ad.Name, "Advertised device name", 60, "hostname inference")
 			}
 		}
 		for _, service := range f.Services {

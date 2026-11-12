@@ -1,8 +1,11 @@
 package discovery
 
 import (
+	"context"
 	"encoding/binary"
+	"net"
 	"testing"
+	"time"
 )
 
 func encodeDNSName(name string) []byte {
@@ -17,6 +20,66 @@ func encodeDNSName(name string) []byte {
 		}
 	}
 	return append(result, 0)
+}
+
+func TestServiceRecordsCanArriveInSeparateMessages(t *testing.T) {
+	body := serviceResponseTXT([4]byte{10, 41, 8, 19}, "_smb._tcp.local", "model=ExampleCo Storage Appliance")
+	messages := [][]byte{}
+	pos := 12
+	for i := 0; i < 4; i++ {
+		start := pos
+		_, next, ok := dnsLabel(body, pos)
+		if !ok {
+			t.Fatal("fixture")
+		}
+		pos = next + 10 + int(binary.BigEndian.Uint16(body[next+8:]))
+		packet := make([]byte, 12)
+		packet[2] = 0x84
+		packet[7] = 1
+		packet = append(packet, body[start:pos]...)
+		messages = append(messages, packet)
+	}
+	ads := parseServiceMessages([][]byte{messages[2], messages[0], messages[3], messages[1]}, "10.41.8.19", "")
+	if len(ads) != 1 || ads[0].Model != "ExampleCo Storage Appliance" || ads[0].Name != "printer" {
+		t.Fatalf("split responses lost metadata: %+v", ads)
+	}
+	if len(parseServiceMessages(messages, "10.41.8.20", "")) != 0 {
+		t.Fatal("unrelated endpoint accepted")
+	}
+	got := Classify("generic.local", Fingerprint{Advertisements: ads}, nil, "")
+	if got.Category != "File-sharing server" || got.Group != "Storage & servers" {
+		t.Fatalf("advertised role lost: %+v", got)
+	}
+}
+
+func TestServiceReaderRejectsDifferentSender(t *testing.T) {
+	receiver, err := net.ListenUDP("udp4", &net.UDPAddr{IP: net.ParseIP("127.0.0.1")})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer receiver.Close()
+	sender, err := net.DialUDP("udp4", nil, receiver.LocalAddr().(*net.UDPAddr))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer sender.Close()
+	sender.Write(serviceResponse([4]byte{10, 41, 8, 19}))
+	receiver.SetReadDeadline(time.Now().Add(30 * time.Millisecond))
+	if got := readServiceAdvertisements(receiver, "10.41.8.19", ""); len(got) != 0 {
+		t.Fatalf("accepted other sender: %+v", got)
+	}
+}
+
+func TestCanceledServiceQueryReturnsPromptly(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	started := time.Now()
+	if got := queryServices(ctx, "127.0.0.1", "", true); len(got) != 0 {
+		t.Fatal(got)
+	}
+	if time.Since(started) > time.Second {
+		t.Fatal("canceled query blocked")
+	}
 }
 func serviceResponse(address [4]byte) []byte {
 	return serviceResponseTXT(address, "_ipp._tcp.local", "ty=HP ENVY Photo 6200 series")

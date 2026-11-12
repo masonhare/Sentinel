@@ -1,5 +1,7 @@
 package discovery
 
+import "time"
+
 type Service struct {
 	Port     int    `json:"port"`
 	Protocol string `json:"protocol"`
@@ -29,12 +31,27 @@ type Fingerprint struct {
 	Error          string          `json:"error,omitempty"`
 }
 type EngineStatus struct {
-	Available bool     `json:"available"`
-	Engine    string   `json:"engine"`
-	Stage     string   `json:"stage"`
-	Error     string   `json:"error,omitempty"`
-	Hosts     int      `json:"hosts"`
-	Scope     []string `json:"scope"`
+	SweepReason     string    `json:"sweepReason"`
+	NextSweepAt     time.Time `json:"nextSweepAt"`
+	BatchNumber     int       `json:"batchNumber"`
+	SweepPass       int       `json:"sweepPass"`
+	ResetAt         time.Time `json:"resetAt"`
+	SweepCompleted  int       `json:"sweepCompleted"`
+	SweepTotal      int       `json:"sweepTotal"`
+	SweepFinishedAt time.Time `json:"sweepFinishedAt"`
+	SweepLimited    bool      `json:"sweepLimited"`
+	BatchTotal      int       `json:"batchTotal"`
+	BatchCompleted  int       `json:"batchCompleted"`
+	ActiveTargets   []string  `json:"activeTargets"`
+	ProbesCompleted int       `json:"probesCompleted"`
+	ProbesPending   int       `json:"probesPending"`
+	SweepRunning    bool      `json:"sweepRunning"`
+	Available       bool      `json:"available"`
+	Engine          string    `json:"engine"`
+	Stage           string    `json:"stage"`
+	Error           string    `json:"error,omitempty"`
+	Hosts           int       `json:"hosts"`
+	Scope           []string  `json:"scope"`
 }
 type Classification struct {
 	Reason       string   `json:"reason,omitempty"`

@@ -29,6 +29,8 @@ type ObservationReader interface {
 	core.DeviceReader
 }
 type Summary struct {
+	Consistency      string     `json:"consistency"`
+	FindingsScope    string     `json:"findingsScope"`
 	SchemaVersion    int        `json:"schemaVersion"`
 	GeneratedAt      time.Time  `json:"generatedAt"`
 	Start            time.Time  `json:"start"`
@@ -41,6 +43,8 @@ type Summary struct {
 	Limitations      []string   `json:"limitations"`
 }
 type Totals struct {
+	FindingsInPeriod       int                    `json:"findingsInPeriod"`
+	OpenFindingsAllDates   int                    `json:"openFindingsAllDates"`
 	ActiveIdentities       int                    `json:"activeIdentities"`
 	IdentitiesWithBaseline int                    `json:"identitiesWithBaseline"`
 	ObservationCount       int                    `json:"observationCount"`
@@ -58,6 +62,7 @@ type Resolution struct {
 	ClosedPercent float64 `json:"closedPercent"`
 }
 type Device struct {
+	MACs                 []string  `json:"macs"`
 	DeviceID             string    `json:"deviceId"`
 	Name                 string    `json:"name"`
 	NameSource           string    `json:"nameSource,omitempty"`
@@ -72,14 +77,22 @@ type Device struct {
 	Drift                *Drift    `json:"drift,omitempty"`
 }
 type Baseline struct {
-	Version           string    `json:"version,omitempty"`
-	BuiltAt           time.Time `json:"builtAt"`
-	LearnedFrom       time.Time `json:"learnedFrom"`
-	LearnedUntil      time.Time `json:"learnedUntil"`
-	MeasurementWindow string    `json:"measurementWindow"`
-	Quality           string    `json:"quality,omitempty"`
-	NormalMaxBytes    int64     `json:"normalMaxBytes"`
-	BuiltAfterPeriod  bool      `json:"builtAfterPeriod"`
+	SampleWindows      int                        `json:"sampleWindows"`
+	ActiveWindows      int                        `json:"activeWindows"`
+	MedianBytes        int64                      `json:"medianBytes"`
+	P95Bytes           int64                      `json:"p95Bytes"`
+	NormalDestinations []string                   `json:"normalDestinations"`
+	NormalProtocols    []string                   `json:"normalProtocols"`
+	NormalDomains      []string                   `json:"normalDomains"`
+	NormalActivity     []core.DailyActivityWindow `json:"normalActivity"`
+	Version            string                     `json:"version,omitempty"`
+	BuiltAt            time.Time                  `json:"builtAt"`
+	LearnedFrom        time.Time                  `json:"learnedFrom"`
+	LearnedUntil       time.Time                  `json:"learnedUntil"`
+	MeasurementWindow  string                     `json:"measurementWindow"`
+	Quality            string                     `json:"quality,omitempty"`
+	NormalMaxBytes     int64                      `json:"normalMaxBytes"`
+	BuiltAfterPeriod   bool                       `json:"builtAfterPeriod"`
 }
 type Drift struct {
 	NewDestinations                    []string `json:"newDestinations"`
@@ -90,23 +103,59 @@ type Drift struct {
 	PeakToNormalMaxRatio               *float64 `json:"peakToNormalMaxRatio,omitempty"`
 }
 type Finding struct {
-	ID                       string            `json:"id"`
-	DeviceID                 string            `json:"deviceId"`
-	Summary                  string            `json:"summary"`
-	Risk                     core.RiskLevel    `json:"risk"`
-	Status                   core.ChangeStatus `json:"status"`
-	CreatedAt                time.Time         `json:"createdAt"`
-	UpdatedAt                time.Time         `json:"updatedAt"`
-	EvidenceCount            int               `json:"evidenceCount"`
-	DetectionBaselineVersion string            `json:"detectionBaselineVersion,omitempty"`
-	Notes                    string            `json:"notes,omitempty"`
-	ReviewedBy               string            `json:"reviewedBy,omitempty"`
+	RiskAssessment           *core.RiskAssessment    `json:"riskAssessment,omitempty"`
+	Name                     string                  `json:"name"`
+	NotificationStatus       core.NotificationStatus `json:"notificationStatus"`
+	NotificationError        string                  `json:"notificationError,omitempty"`
+	NotifiedAt               time.Time               `json:"notifiedAt"`
+	Evidence                 []core.Observation      `json:"evidence"`
+	ID                       string                  `json:"id"`
+	DeviceID                 string                  `json:"deviceId"`
+	Summary                  string                  `json:"summary"`
+	Risk                     core.RiskLevel          `json:"risk"`
+	Status                   core.ChangeStatus       `json:"status"`
+	CreatedAt                time.Time               `json:"createdAt"`
+	UpdatedAt                time.Time               `json:"updatedAt"`
+	EvidenceCount            int                     `json:"evidenceCount"`
+	DetectionBaselineVersion string                  `json:"detectionBaselineVersion,omitempty"`
+	Notes                    string                  `json:"notes,omitempty"`
+	ReviewedBy               string                  `json:"reviewedBy,omitempty"`
 }
 
 // Generate never updates stores or reruns detection. Statuses and baselines are
 // current at generation time; the selected period applies to observations and
 // finding creation, not to reconstructed historical review transitions.
 func Generate(ctx context.Context, observations ObservationReader, baselines core.BaselineReader, changes core.ChangeReader, identities IdentityReader, start, end, now time.Time) (Summary, error) {
+	return GenerateWithScope(ctx, observations, baselines, changes, identities, start, end, now, false)
+}
+
+// GenerateWithScope uses the same saved stores for website-wide findings and period activity.
+func GenerateWithScope(ctx context.Context, observations ObservationReader, baselines core.BaselineReader, changes core.ChangeReader, identities IdentityReader, start, end, now time.Time, allFindings bool) (Summary, error) {
+	if p, ok := observations.(core.AuditSnapshotProvider); ok && p.SnapshotSource() != "" && p.SnapshotSource() != ":memory:" {
+		b, bok := baselines.(interface{ SnapshotSource() string })
+		c, cok := changes.(interface{ SnapshotSource() string })
+		if bok && cok && b.SnapshotSource() == p.SnapshotSource() && c.SnapshotSource() == p.SnapshotSource() {
+			var result Summary
+			err := p.WithReadSnapshot(ctx, func(r core.AuditReader) error {
+				var err error
+				var names IdentityReader
+				if identities != nil {
+					names = r
+				}
+				result, err = generateSummary(ctx, r, r, r, names, start, end, now, allFindings)
+				return err
+			})
+			if err == nil {
+				result.Consistency = "sqlite_snapshot"
+				result.Limitations[len(result.Limitations)-1] = "All observations, current baselines, findings, review states and persisted labels were read from one SQLite snapshot. Later website updates require a new export."
+			}
+			return result, err
+		}
+	}
+	return generateSummary(ctx, observations, baselines, changes, identities, start, end, now, allFindings)
+}
+
+func generateSummary(ctx context.Context, observations ObservationReader, baselines core.BaselineReader, changes core.ChangeReader, identities IdentityReader, start, end, now time.Time, allFindings bool) (Summary, error) {
 	r := Summary{}
 	if err := ValidatePeriod(start, end); err != nil {
 		return r, err
@@ -114,7 +163,7 @@ func Generate(ctx context.Context, observations ObservationReader, baselines cor
 	if observations == nil || baselines == nil || changes == nil {
 		return r, errors.New("report stores are not configured")
 	}
-	r = Summary{SchemaVersion: 1, GeneratedAt: now.UTC(), Start: start.UTC(), End: end.UTC(), Inventory: []Device{}, Findings: []Finding{}, Totals: Totals{ByRisk: map[core.RiskLevel]int{core.RiskLow: 0, core.RiskMedium: 0, core.RiskHigh: 0, core.RiskCritical: 0}}, Limitations: []string{
+	r = Summary{Consistency: "sequential_reads", SchemaVersion: 1, GeneratedAt: now.UTC(), Start: start.UTC(), End: end.UTC(), Inventory: []Device{}, Findings: []Finding{}, Totals: Totals{ByRisk: map[core.RiskLevel]int{core.RiskLow: 0, core.RiskMedium: 0, core.RiskHigh: 0, core.RiskCritical: 0}}, Limitations: []string{
 		"Period is [start, end) in UTC. Inventory includes identities with stored observations in this period, not all discovered or physically connected devices.",
 		"IPv4/IPv6 identities remain separate. Capture visibility depends on the collection source; these totals do not establish whole-network coverage.",
 		"Baseline drift compares stored observations with the current saved baseline, which may postdate the report period. It is descriptive, not a new detection or an as-of historical baseline reconstruction.",
@@ -122,6 +171,11 @@ func Generate(ctx context.Context, observations ObservationReader, baselines cor
 		"Findings are selected by creation time. Their current statuses and notes are read at generation time; closed means explained or dismissed, not a confirmed attack or a historical resolution-time measurement.",
 		"Device names are current labels/evidence. Store reads are sequential, so a live capture or concurrent review can change while the report is generated. No AI accuracy or ground-truth score is inferred.",
 	}}
+	r.FindingsScope = "selected period"
+	if allFindings {
+		r.FindingsScope = "all saved dates"
+		r.Limitations[4] = "Findings include all saved dates, matching the unfiltered Alerts page. Traffic and active inventory use the selected overview period. Review states are current at generation time."
+	}
 	devices, err := observations.ListDevices(ctx)
 	if err != nil {
 		return Summary{}, err
@@ -157,7 +211,8 @@ func Generate(ctx context.Context, observations ObservationReader, baselines cor
 			continue
 		}
 		if identities != nil {
-			name, _, source := identities.DeviceIdentity(id.DeviceID)
+			name, macs, source := identities.DeviceIdentity(id.DeviceID)
+			d.MACs = macs
 			if name != "" {
 				d.Name, d.NameSource = name, source
 			}
@@ -169,7 +224,7 @@ func Generate(ctx context.Context, observations ObservationReader, baselines cor
 				return Summary{}, fmt.Errorf("invalid saved baseline for %s: %w", id.DeviceID, err)
 			}
 			r.Totals.IdentitiesWithBaseline++
-			d.Baseline = &Baseline{Version: baseline.Version, BuiltAt: baseline.BuiltAt.UTC(), LearnedFrom: baseline.LearnedFrom.UTC(), LearnedUntil: baseline.LearnedUntil.UTC(), MeasurementWindow: baseline.MeasurementWindow.String(), Quality: baseline.Quality, NormalMaxBytes: baseline.NormalVolume.Max, BuiltAfterPeriod: !baseline.BuiltAt.Before(end)}
+			d.Baseline = &Baseline{SampleWindows: baseline.SampleWindows, ActiveWindows: baseline.ActiveWindows, MedianBytes: baseline.MedianBytes, P95Bytes: baseline.P95Bytes, NormalDestinations: baseline.NormalDestinations, NormalProtocols: baseline.NormalProtocols, NormalDomains: baseline.NormalDomains, NormalActivity: baseline.NormalActivity, Version: baseline.Version, BuiltAt: baseline.BuiltAt.UTC(), LearnedFrom: baseline.LearnedFrom.UTC(), LearnedUntil: baseline.LearnedUntil.UTC(), MeasurementWindow: baseline.MeasurementWindow.String(), Quality: baseline.Quality, NormalMaxBytes: baseline.NormalVolume.Max, BuiltAfterPeriod: !baseline.BuiltAt.Before(end)}
 			drift := Drift{NewDestinations: difference(d.Destinations, baseline.NormalDestinations), NewProtocols: []string{}, ProtocolComparisonAvailable: len(baseline.NormalProtocols) > 0}
 			if drift.ProtocolComparisonAvailable {
 				drift.NewProtocols = difference(d.Protocols, baseline.NormalProtocols)
@@ -207,13 +262,25 @@ func Generate(ctx context.Context, observations ObservationReader, baselines cor
 		return Summary{}, err
 	}
 	for _, f := range findings {
+		if f.Status == core.StatusDetected || f.Status == core.StatusReviewing {
+			r.Totals.OpenFindingsAllDates++
+		}
 		if err := ctx.Err(); err != nil {
 			return Summary{}, err
 		}
-		if f.CreatedAt.Before(start) || !f.CreatedAt.Before(end) {
+		inPeriod := !f.CreatedAt.Before(start) && f.CreatedAt.Before(end)
+		if inPeriod {
+			r.Totals.FindingsInPeriod++
+		}
+		if !allFindings && !inPeriod {
 			continue
 		}
-		item := Finding{ID: f.ID, DeviceID: f.DeviceID, Summary: f.Summary, Risk: f.Risk, Status: f.Status, CreatedAt: f.CreatedAt.UTC(), UpdatedAt: f.UpdatedAt.UTC(), EvidenceCount: len(f.Evidence), Notes: f.Notes, ReviewedBy: f.ReviewedBy}
+		item := Finding{RiskAssessment: f.RiskAssessment, Name: f.DeviceID, NotificationStatus: f.NotificationStatus, NotificationError: f.NotificationError, NotifiedAt: f.NotifiedAt, Evidence: f.Evidence, ID: f.ID, DeviceID: f.DeviceID, Summary: f.Summary, Risk: f.Risk, Status: f.Status, CreatedAt: f.CreatedAt.UTC(), UpdatedAt: f.UpdatedAt.UTC(), EvidenceCount: len(f.Evidence), Notes: f.Notes, ReviewedBy: f.ReviewedBy}
+		if identities != nil {
+			if name, _, _ := identities.DeviceIdentity(f.DeviceID); name != "" {
+				item.Name = name
+			}
+		}
 		if f.DetectedBaseline != nil {
 			item.DetectionBaselineVersion = f.DetectedBaseline.Version
 		}
@@ -247,6 +314,9 @@ func Generate(ctx context.Context, observations ObservationReader, baselines cor
 	r.ExecutiveSummary = fmt.Sprintf("Recorded %d active address identities and %d bytes in the selected period. %d active identities have a current saved baseline. %d findings were created in the period; %d remain open and %d are currently explained or dismissed.", r.Totals.ActiveIdentities, r.Totals.Bytes, r.Totals.IdentitiesWithBaseline, len(r.Findings), r.Resolution.Detected+r.Resolution.Reviewing, closed)
 	if err := ctx.Err(); err != nil {
 		return Summary{}, err
+	}
+	if allFindings {
+		r.ExecutiveSummary = fmt.Sprintf("Recorded %d active address identities and %s in the selected overview period. %d have a saved baseline. The complete saved findings history contains %d findings; %d remain open. %d findings were created within the overview period.", r.Totals.ActiveIdentities, auditBytes(r.Totals.Bytes), r.Totals.IdentitiesWithBaseline, r.Totals.Findings, r.Totals.OpenFindingsAllDates, r.Totals.FindingsInPeriod)
 	}
 	return r, nil
 }

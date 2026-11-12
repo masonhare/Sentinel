@@ -14,8 +14,9 @@ import (
 
 // SQLiteChangeStore persists behavioral changes to SQLite with atomic review updates.
 type SQLiteChangeStore struct {
-	db *sql.DB
-	mu sync.Mutex
+	path string
+	db   *sql.DB
+	mu   sync.Mutex
 }
 
 var _ core.ChangeStore = (*SQLiteChangeStore)(nil)
@@ -62,7 +63,7 @@ func OpenSQLiteChangeStore(ctx context.Context, path string) (*SQLiteChangeStore
 		_ = db.Close()
 		return nil, fmt.Errorf("initialize change database: %w", err)
 	}
-	return &SQLiteChangeStore{db: db}, nil
+	return &SQLiteChangeStore{db: db, path: path}, nil
 }
 
 // Close closes the underlying SQLite connection pool.
@@ -128,15 +129,18 @@ func (s *SQLiteChangeStore) Save(ctx context.Context, change core.BehavioralChan
 
 // Get returns a behavioral change by ID with an independent evidence copy.
 func (s *SQLiteChangeStore) Get(ctx context.Context, id string) (core.BehavioralChange, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return getChangeSQL(ctx, s.db, id)
+}
+
+func getChangeSQL(ctx context.Context, q sqlReader, id string) (core.BehavioralChange, error) {
 	if err := ctx.Err(); err != nil {
 		return core.BehavioralChange{}, err
 	}
 	if strings.TrimSpace(id) == "" {
 		return core.BehavioralChange{}, core.ErrInvalidChangeID
 	}
-
-	s.mu.Lock()
-	defer s.mu.Unlock()
 
 	var (
 		c             core.BehavioralChange
@@ -150,7 +154,7 @@ func (s *SQLiteChangeStore) Get(ctx context.Context, id string) (core.Behavioral
 		notifiedNano  int64
 		notifErr      string
 	)
-	err := s.db.QueryRowContext(ctx, `
+	err := q.QueryRowContext(ctx, `
 		SELECT id, device_id, summary, risk, status, created_at_unix_nano, updated_at_unix_nano, evidence_json, notes, reviewed_by, notes_updated_at_unix_nano, notification_status, notified_at_unix_nano, notification_error
 		FROM behavioral_changes WHERE id = ?
 	`, id).Scan(&c.ID, &c.DeviceID, &c.Summary, &riskStr, &statusStr, &createdAtNano, &updatedAtNano, &evidenceStr, &c.Notes, &c.ReviewedBy, &notesNano, &notifStatus, &notifiedNano, &notifErr)
@@ -191,14 +195,17 @@ func (s *SQLiteChangeStore) Get(ctx context.Context, id string) (core.Behavioral
 // then by ID in ascending order when creation times are equal.
 // Each returned change has an independent evidence copy.
 func (s *SQLiteChangeStore) List(ctx context.Context) ([]core.BehavioralChange, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return listChangesSQL(ctx, s.db)
+}
+
+func listChangesSQL(ctx context.Context, q sqlReader) ([]core.BehavioralChange, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
 
-	s.mu.Lock()
-	defer s.mu.Unlock()
-
-	rows, err := s.db.QueryContext(ctx, `
+	rows, err := q.QueryContext(ctx, `
 		SELECT id, device_id, summary, risk, status, created_at_unix_nano, updated_at_unix_nano, evidence_json, notes, reviewed_by, notes_updated_at_unix_nano, notification_status, notified_at_unix_nano, notification_error
 		FROM behavioral_changes
 		ORDER BY created_at_unix_nano ASC, id ASC
@@ -349,8 +356,7 @@ func (s *SQLiteChangeStore) UpdateNotification(ctx context.Context, id string, s
 		UPDATE behavioral_changes SET
 			notification_status = ?1,
 			notified_at_unix_nano = ?2,
-			notification_error = ?3,
-			updated_at_unix_nano = MAX(?2, updated_at_unix_nano + 1)
+			notification_error = ?3
 		WHERE id = ?4
 		RETURNING id, device_id, summary, risk, status, created_at_unix_nano, updated_at_unix_nano, evidence_json, notes, reviewed_by, notes_updated_at_unix_nano, notification_status, notified_at_unix_nano, notification_error
 	`, string(status), stamp.UnixNano(), errDetail, id)
@@ -486,3 +492,5 @@ func migrateChangeNotifications(ctx context.Context, db *sql.DB) error {
 	}
 	return tx.Commit()
 }
+
+func (s *SQLiteChangeStore) SnapshotSource() string { return s.path }

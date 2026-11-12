@@ -102,7 +102,11 @@ func TestFixtureEvaluation(t *testing.T) {
 							if err := finding.Validate(); err != nil {
 								t.Fatal(err)
 							}
-							if finding.Status != core.StatusDetected || finding.Risk != core.RiskMedium {
+							expectedRisk := core.RiskLow
+							if scenario.Name == "volume-spike" {
+								expectedRisk = core.RiskMedium
+							}
+							if finding.Status != core.StatusDetected || finding.Risk != expectedRisk {
 								t.Fatalf("unexpected status/risk: %+v", finding)
 							}
 							if !reflect.DeepEqual(finding.Evidence, expectedEvidence) {

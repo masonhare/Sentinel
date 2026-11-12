@@ -25,6 +25,14 @@ type dailyActivityResponse struct {
 }
 
 type baselineResponse struct {
+	NormalDomains      []string                `json:"normalDomains,omitempty"`
+	Version            string                  `json:"version,omitempty"`
+	Quality            string                  `json:"quality,omitempty"`
+	SampleWindows      int                     `json:"sampleWindows,omitempty"`
+	ActiveWindows      int                     `json:"activeWindows,omitempty"`
+	MedianBytes        int64                   `json:"medianBytes,omitempty"`
+	P95Bytes           int64                   `json:"p95Bytes,omitempty"`
+	NormalProtocols    []string                `json:"normalProtocols,omitempty"`
 	DeviceID           string                  `json:"deviceId"`
 	LearnedFrom        time.Time               `json:"learnedFrom"`
 	LearnedUntil       time.Time               `json:"learnedUntil"`
@@ -41,7 +49,7 @@ func baselineJSON(b core.BaselineSnapshot) baselineResponse {
 	for _, window := range b.NormalActivity {
 		activity = append(activity, dailyActivityResponse{window.Start.String(), window.End.String()})
 	}
-	return baselineResponse{
+	return baselineResponse{NormalDomains: append([]string(nil), b.NormalDomains...), Version: b.Version, Quality: b.Quality, SampleWindows: b.SampleWindows, ActiveWindows: b.ActiveWindows, MedianBytes: b.MedianBytes, P95Bytes: b.P95Bytes, NormalProtocols: append([]string(nil), b.NormalProtocols...),
 		DeviceID: b.DeviceID, LearnedFrom: b.LearnedFrom.UTC(), LearnedUntil: b.LearnedUntil.UTC(), BuiltAt: b.BuiltAt.UTC(),
 		MeasurementWindow: b.MeasurementWindow.String(), NormalDestinations: append([]string{}, b.NormalDestinations...),
 		NormalVolume: byteRangeResponse{b.NormalVolume.Min, b.NormalVolume.Max}, NormalActivity: activity,

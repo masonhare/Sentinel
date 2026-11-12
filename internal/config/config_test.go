@@ -103,8 +103,8 @@ func TestLoadFromEnv_Defaults(t *testing.T) {
 	if cfg.AlertWebhookURL != "" {
 		t.Errorf("got AlertWebhookURL %q, want empty", cfg.AlertWebhookURL)
 	}
-	if cfg.AlertMinRisk != "high" {
-		t.Errorf("got AlertMinRisk %q, want high", cfg.AlertMinRisk)
+	if cfg.AlertMinRisk != "medium" {
+		t.Errorf("got AlertMinRisk %q, want medium", cfg.AlertMinRisk)
 	}
 	if cfg.AlertTimeout != 5*time.Second {
 		t.Errorf("got AlertTimeout %v, want 5s", cfg.AlertTimeout)

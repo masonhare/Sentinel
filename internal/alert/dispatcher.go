@@ -20,18 +20,19 @@ import (
 
 // Alert represents an event-driven operational notification dispatched to sinks.
 type Alert struct {
-	Timestamp   time.Time          `json:"timestamp"`
-	DeviceID    string             `json:"deviceId"`
-	Risk        core.RiskLevel     `json:"risk"`
-	Severity    core.RiskLevel     `json:"severity"`
-	Summary     string             `json:"summary"`
-	ChangeID    string             `json:"changeId,omitempty"`
-	Status      core.ChangeStatus  `json:"status,omitempty"`
-	Evidence    []core.Observation `json:"evidence,omitempty"`
-	Text        string             `json:"text,omitempty"`
-	Content     string             `json:"content,omitempty"`
-	Destination string             `json:"destination,omitempty"`
-	Protocol    string             `json:"protocol,omitempty"`
+	RiskAssessment *core.RiskAssessment `json:"riskAssessment,omitempty"`
+	Timestamp      time.Time            `json:"timestamp"`
+	DeviceID       string               `json:"deviceId"`
+	Risk           core.RiskLevel       `json:"risk"`
+	Severity       core.RiskLevel       `json:"severity"`
+	Summary        string               `json:"summary"`
+	ChangeID       string               `json:"changeId,omitempty"`
+	Status         core.ChangeStatus    `json:"status,omitempty"`
+	Evidence       []core.Observation   `json:"evidence,omitempty"`
+	Text           string               `json:"text,omitempty"`
+	Content        string               `json:"content,omitempty"`
+	Destination    string               `json:"destination,omitempty"`
+	Protocol       string               `json:"protocol,omitempty"`
 }
 
 // NewAlert creates a standardized Alert from a core.BehavioralChange.
@@ -48,7 +49,7 @@ func NewAlert(change core.BehavioralChange, now time.Time) Alert {
 		dest = change.Evidence[0].Destination
 		proto = change.Evidence[0].Protocol
 	}
-	return Alert{
+	return Alert{RiskAssessment: change.RiskAssessment,
 		Timestamp:   now,
 		DeviceID:    change.DeviceID,
 		Risk:        change.Risk,
@@ -202,7 +203,7 @@ func WithChangeStore(store core.ChangeStore) Option {
 // NewDispatcher creates a new alert Dispatcher with default settings.
 func NewDispatcher(opts ...Option) *Dispatcher {
 	d := &Dispatcher{
-		minRisk:    core.RiskHigh,
+		minRisk:    core.RiskMedium,
 		cooldown:   1 * time.Hour,
 		timeout:    5 * time.Second,
 		sentAlerts: make(map[string]dispatchedState),
@@ -287,10 +288,14 @@ func (d *Dispatcher) Dispatch(ctx context.Context, changes []core.BehavioralChan
 
 	var toDispatch []Alert
 	var suppressedIDs []string
+	var excludedIDs []string
 
 	for _, change := range changes {
 		// Filter by minimum risk threshold
 		if riskScore(change.Risk) < minScore {
+			if change.ID != "" {
+				excludedIDs = append(excludedIDs, change.ID)
+			}
 			continue
 		}
 
@@ -320,8 +325,13 @@ func (d *Dispatcher) Dispatch(ctx context.Context, changes []core.BehavioralChan
 	store := d.store
 	d.mu.Unlock()
 
-	// Record cooldown suppression in store
+	// Record policy exclusion and cooldown decisions in the same finding store.
 	if store != nil {
+		for _, id := range excludedIDs {
+			if _, err := store.UpdateNotification(ctx, id, core.NotificationExcludedPolicy, now, fmt.Sprintf("risk %s is required by alert policy", d.minRisk)); err != nil {
+				return nil, err
+			}
+		}
 		for _, id := range suppressedIDs {
 			_, _ = store.UpdateNotification(ctx, id, core.NotificationSuppressedCooldown, now, "suppressed by cooldown")
 		}

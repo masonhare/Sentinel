@@ -45,7 +45,7 @@ func TestApp_AlertDispatchScheduledAnalysis(t *testing.T) {
 
 	sink := &mockAlertSink{}
 	dispatcher := alert.NewDispatcher(
-		alert.WithMinRisk(core.RiskMedium),
+		alert.WithMinRisk(core.RiskLow),
 		alert.WithCooldown(1*time.Hour),
 		alert.WithSink(sink),
 	)
@@ -94,8 +94,8 @@ func TestApp_AlertDispatchScheduledAnalysis(t *testing.T) {
 	if alerts[0].DeviceID != "unknown-phone" {
 		t.Errorf("expected alert device unknown-phone, got %s", alerts[0].DeviceID)
 	}
-	if alerts[0].Risk != core.RiskMedium {
-		t.Errorf("expected alert risk medium, got %s", alerts[0].Risk)
+	if alerts[0].Risk != core.RiskLow {
+		t.Errorf("expected alert risk low, got %s", alerts[0].Risk)
 	}
 
 	output := buf.String()
@@ -110,7 +110,7 @@ func TestApp_AlertDispatchFailureDoesNotHaltScheduledAnalysis(t *testing.T) {
 
 	failingSink := &mockAlertSink{err: errors.New("remote webhook unavailable")}
 	dispatcher := alert.NewDispatcher(
-		alert.WithMinRisk(core.RiskMedium),
+		alert.WithMinRisk(core.RiskLow),
 		alert.WithSink(failingSink),
 	)
 

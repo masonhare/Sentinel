@@ -39,7 +39,8 @@ type NotificationStatus string
 
 const (
 	// NotificationNone indicates no notification was attempted for this finding.
-	NotificationNone NotificationStatus = "none"
+	NotificationNone           NotificationStatus = "none"
+	NotificationExcludedPolicy NotificationStatus = "excluded_policy"
 	// NotificationQueued indicates the notification is queued for dispatch.
 	NotificationQueued NotificationStatus = "queued"
 	// NotificationDelivered indicates the notification was successfully sent to configured sinks.
@@ -61,7 +62,16 @@ type Observation struct {
 }
 
 // BehavioralChange describes a detected deviation in a device's behavior.
+// RiskAssessment preserves the policy explanation at detection time.
+type RiskAssessment struct {
+	Policy  string
+	Reason  string
+	Factors []string
+}
+
 type BehavioralChange struct {
+	RiskAssessment *RiskAssessment
+
 	DetectedBaseline   *BaselineSnapshot
 	Notes              string
 	ReviewedBy         string
@@ -101,6 +111,9 @@ func NewBehavioralChange(id string, deviceID string, summary string, risk RiskLe
 
 // Validate enforces the minimum data required to store or process a change.
 func (c BehavioralChange) Validate() error {
+	if c.RiskAssessment != nil && (strings.TrimSpace(c.RiskAssessment.Policy) == "" || strings.TrimSpace(c.RiskAssessment.Reason) == "" || len(c.RiskAssessment.Factors) == 0) {
+		return errors.New("risk assessment requires a policy, reason and factors")
+	}
 	if c.DetectedBaseline != nil && (c.DetectedBaseline.DeviceID != c.DeviceID || c.DetectedBaseline.Validate() != nil) {
 		return errors.New("invalid detection baseline context")
 	}
@@ -181,7 +194,7 @@ func (s ChangeStatus) Valid() bool {
 // Valid reports whether the notification status is recognized.
 func (s NotificationStatus) Valid() bool {
 	switch s {
-	case "", NotificationNone, NotificationQueued, NotificationDelivered, NotificationSuppressedCooldown, NotificationFailed:
+	case "", NotificationNone, NotificationExcludedPolicy, NotificationQueued, NotificationDelivered, NotificationSuppressedCooldown, NotificationFailed:
 		return true
 	default:
 		return false

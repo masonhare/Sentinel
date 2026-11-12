@@ -116,3 +116,30 @@ func TestServer_RegisterStatic(t *testing.T) {
 		}
 	})
 }
+
+func TestStaticModuleSameOrigin(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "app.js"), []byte("document.body.textContent='Loaded';"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	server, err := New(8080, time.Second, []string{"http://localhost:5173"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	server.RegisterStatic(dir)
+	for _, tc := range []struct {
+		origin string
+		status int
+	}{{"http://127.0.0.1:8080", 200}, {"http://127.0.0.1:8081", 403}, {"https://127.0.0.1:8080", 403}, {"http://evil.example", 403}, {"http://localhost:5173", 200}} {
+		req := httptest.NewRequest("GET", "http://127.0.0.1:8080/app.js", nil)
+		req.Header.Set("Origin", tc.origin)
+		w := httptest.NewRecorder()
+		server.Handler().ServeHTTP(w, req)
+		if w.Code != tc.status {
+			t.Fatalf("origin %s: got %d", tc.origin, w.Code)
+		}
+		if w.Code == 200 && (!strings.Contains(w.Header().Get("Content-Type"), "javascript") || !strings.Contains(w.Body.String(), "Loaded")) {
+			t.Fatal("module not served as JavaScript")
+		}
+	}
+}

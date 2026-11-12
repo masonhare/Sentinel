@@ -46,6 +46,31 @@ func TestMatchingNamesDoNotGroupDevices(t *testing.T) {
 	}
 }
 
+func TestCurrentHostInterfacesGroupAcrossDifferentMACs(t *testing.T) {
+	// Arbitrary names, subnets and MACs: ownership comes only from OS assignments.
+	for _, subnet := range []string{"10.42.7.", "192.168.17."} {
+		rows := []DeviceResponse{
+			{DeviceID: subnet + "8", MACAddresses: []string{"aa:10:20:30:40:50"}},
+			{DeviceID: "fe80::1234", MACAddresses: []string{"02:99:88:77:66:55"}},
+			{DeviceID: subnet + "9", Name: "same-hostname", MACAddresses: []string{"02:99:88:77:66:55"}},
+		}
+		local := map[string]discovery.LocalInterface{
+			subnet + "8": {MAC: "aa:10:20:30:40:50", Name: "same-hostname"},
+			"fe80::1234": {MAC: "02:99:88:77:66:55", Name: "same-hostname"},
+		}
+		annotateDeviceAddresses(rows, local)
+		if rows[0].IdentityGroup == "" || rows[0].IdentityGroup != rows[1].IdentityGroup || len(rows[0].RelatedAddresses) != 1 {
+			t.Fatalf("OS-owned adapters split: %+v", rows)
+		}
+		if rows[2].IdentityGroup == rows[0].IdentityGroup || rows[2].CurrentLocalHost {
+			t.Fatal("frame MAC or hostname incorrectly established local ownership")
+		}
+		if rows[0].MAC == rows[1].MAC {
+			t.Fatal("grouping must retain separate interface MACs")
+		}
+	}
+}
+
 func TestLocalDHCPHistoryGroupsWithoutTurningLaptopIntoProxy(t *testing.T) {
 	const localMAC = "b4:8c:9d:02:23:c7"
 	const oldMAC = "54:bf:64:5b:f0:bc"
