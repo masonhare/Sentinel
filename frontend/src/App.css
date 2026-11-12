@@ -219,6 +219,9 @@
 .green {
   color: var(--green);
 }
+.red {
+  color: var(--red);
+}
 .orange {
   color: var(--orange);
 }
@@ -254,6 +257,10 @@
 .badge.orange {
   color: var(--orange);
   background: #332417;
+}
+.badge.red {
+  color: var(--red);
+  background: #3a1a1f;
 }
 .badge.yellow {
   color: var(--yellow);
@@ -816,6 +823,10 @@
   font-size: 12px;
   line-height: 1.6;
 }
+.empty-action {
+  margin-top: 10px;
+}
+
 .modal-backdrop {
   position: fixed;
   inset: 0;
@@ -831,7 +842,7 @@
   max-width: 100%;
   max-height: 90vh;
   overflow: auto;
-  position: relative;
+  position: fixed;
   box-shadow: 0 20px 100px #000;
 }
 .modal h2 {
@@ -1837,3 +1848,32 @@ input:focus-visible, select:focus-visible {
 .compact-node-details .node-metrics { margin:12px 0; }
 .compact-node-details .node-destinations { margin-top:14px; padding-top:14px; }
 .compact-node-details>details { font-size:11px; margin-top:14px; line-height:1.5; }
+
+@media (max-width: 600px) {
+  .finding-table,
+  .finding-table thead,
+  .finding-table tbody {
+    display: block;
+    min-width: 0;
+  }
+  .finding-table thead th:not(:first-child) {
+    display: none;
+  }
+  .finding-table tr {
+    display: block;
+    border-bottom: 1px solid var(--border);
+    padding: 8px 0;
+  }
+  .finding-table th,
+  .finding-table td {
+    display: block;
+    width: auto !important;
+    border-bottom: 0;
+    padding: 6px 16px;
+  }
+  .finding-table td:nth-child(2),
+  .finding-table td:nth-child(3) {
+    display: inline-block;
+    padding-right: 0;
+  }
+}

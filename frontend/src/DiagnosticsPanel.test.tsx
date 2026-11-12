@@ -3,6 +3,7 @@ import { render, screen, waitFor, fireEvent, act } from "@testing-library/react"
 import { DiagnosticsPanel } from "./DiagnosticsPanel";
 import { formatBytes, sanitizeWebhookUrl } from "./diagnosticsUtils";
 import * as client from "./api/client";
+import { notifyLiveUpdate } from "./liveUpdates";
 import type { ApiDiagnostics } from "./api/types";
 vi.mock("./api/client", () => ({
     getDiagnostics: vi.fn(),
@@ -179,6 +180,15 @@ describe("DiagnosticsPanel Telemetry View", () => {
         expect(client.getDiagnostics).toHaveBeenCalledTimes(2);
         vi.useRealTimers();
     });
+    it("recovers from an initial diagnostics failure automatically without a retry control", async () => {
+        vi.mocked(client.getDiagnostics).mockRejectedValueOnce(new Error("Backend offline")).mockResolvedValue(mockDiagnosticsNormal);
+        render(<DiagnosticsPanel />);
+        expect(await screen.findByText(/Sentinel will retry automatically/)).toBeInTheDocument();
+        expect(screen.queryByRole("button", { name: /try again|refresh/i })).not.toBeInTheDocument();
+        await act(async () => { notifyLiveUpdate(); });
+        expect(await screen.findByTestId("collection-telemetry")).toBeInTheDocument();
+        expect(screen.queryByText(/Sentinel will retry automatically/)).not.toBeInTheDocument();
+    });
     it("sanitizes target webhook URL to protect sensitive tokens", () => {
         // Slack token URL
         const slackUrl = "https://hooks.slack.com/services/T00000000/B00000000/SECRETTOKEN123456";
@@ -196,6 +206,8 @@ describe("DiagnosticsPanel Telemetry View", () => {
         const sanitizedAuth = sanitizeWebhookUrl(authUrl);
         expect(sanitizedAuth).not.toContain("password123");
         expect(sanitizedAuth).toContain("••••••••");
+        expect(sanitizeWebhookUrl("https://hooks.slack.com/services/REDACTED?token=REDACTED"))
+            .toBe("https://hooks.slack.com/services/REDACTED?token=REDACTED");
         // Empty URL
         expect(sanitizeWebhookUrl("")).toBe("None configured (stdout log sink only)");
     });

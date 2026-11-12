@@ -18,9 +18,9 @@ type DisplayDevice = ApiDevice & {
     mac?: string;
 };
 import { Badge, Chart, Empty, Icon, Panel, ReviewDialog } from "./ui";
-import { bytes, date, ipAddress } from "./format";
+import { bytes, date, ipAddress, riskTone } from "./format";
 const isOpen = (c: ApiChange) => c.status === "detected" || c.status === "reviewing";
-const tone = (risk: ApiChange["risk"]) => risk === "medium" ? "yellow" : risk === "low" ? "blue" : "orange";
+const tone = riskTone;
 function summary(c: ApiChange) {
     return c.id.startsWith("volume-spike")
         ? "Traffic Volume Spike"
@@ -142,7 +142,9 @@ export function Devices({ devices, search, onDevice, }: {
               </tr>))}
           </tbody>
         </table>
-        {!filtered.length && <Empty>No devices match these filters.</Empty>}
+        {!filtered.length && (inventory.length
+          ? <Empty action={{ label: "Reset filters", onClick: () => { setFilter("all"); setSubtype("all"); setHasFindings(false); setStatus("all"); setSort(false); } }}>No devices match these filters or your search.</Empty>
+          : <Empty>No devices yet. Devices appear here once Sentinel sees traffic on your network. Check Settings to make sure a collector is running.</Empty>)}
       </div>
       {(<p className="footnote">
           In desktop live mode, device inventory uses the selected LAN; Internet peers are destinations, not discovered LAN devices. Names and MACs use observed or locally discovered evidence; names fall
@@ -461,7 +463,9 @@ export function Alerts({ findingStorage, devices, changes, search, review, onDev
    <BulkActions selected={checkedFindings} review={review} setChecked={setChecked}/>
    {error && !selectedId && <p role="alert" className="notice error">{error}</p>}
    <div ref={tableRef} className="table-wrap"><table className="finding-table"><thead><tr><th><div className="bulk-row"><input type="checkbox" aria-label="Select all findings on this page" checked={allVisibleChecked} onChange={toggleAllVisible} disabled={!visible.length}/><span>Finding / device</span></div></th><th>Risk</th><th>Status</th><th>Detected</th><th>Review</th></tr></thead><tbody>{visible.map(c => <tr key={c.id}><td><div className="bulk-row"><input type="checkbox" aria-label={`Select finding ${c.id}`} checked={checked.includes(c.id)} onChange={() => toggleChecked(c.id)}/><div><strong>{c.summary}</strong><button className="device-link" onClick={() => onDevice(c.deviceId)}>{names.get(c.deviceId) || c.deviceId}</button><small>{c.deviceId}</small></div></div></td><td><Badge tone={tone(c.risk)}>{c.risk}</Badge></td><td><div className="row" style={{ gap: 4 }}><Badge>{c.status}</Badge><NotificationBadge change={c}/></div></td><td>{date(c.createdAt)}</td><td><button aria-label={`Inspect finding ${c.id}`} onClick={() => { setSelected(null); setError(""); setReviewNotice(""); setInspecting(true); setSelectedId(c.id); }}>Inspect & review</button></td></tr>)}</tbody></table></div>
-   {!filtered.length && <Empty>No findings match these filters.</Empty>}
+   {!filtered.length && (changes.length
+     ? <Empty action={{label:"Reset filters",onClick:()=>{setPreset("");setDeviceFilter("");setRisk("all");setStatus("all");setPage(0)}}}>No findings match these filters or your search.</Empty>
+     : <Empty>No findings yet. Sentinel adds findings when recorded traffic meets a detection rule.</Empty>)}
    <div className="list-pagination"><span>{filtered.length ? currentPage * pageSize + 1 : 0}–{Math.min((currentPage + 1) * pageSize, filtered.length)} of {filtered.length.toLocaleString()} · Newest first</span><div className="row"><button disabled={currentPage === 0} onClick={() => setPage(currentPage - 1)}>Previous</button><span>Page {currentPage + 1} of {lastPage + 1}</span><button disabled={currentPage >= lastPage} onClick={() => setPage(currentPage + 1)}>Next</button></div></div>
   </div>
   {selectedId && <ReviewDialog saving={saving} onClose={close}>

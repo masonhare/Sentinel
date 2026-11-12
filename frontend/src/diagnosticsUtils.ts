@@ -21,7 +21,7 @@ export function sanitizeWebhookUrl(url?: string): string {
       const parts = parsed.pathname.split("/");
       if (parts.length >= 4) {
         for (let i = 3; i < parts.length; i++) {
-          if (parts[i].length > 4) {
+          if (parts[i].length > 4 && parts[i] !== "REDACTED") {
             parts[i] = parts[i].slice(0, 2) + "••••••••";
           }
         }
@@ -30,7 +30,8 @@ export function sanitizeWebhookUrl(url?: string): string {
     }
     // Mask query params containing secrets/tokens
     const sensitive = ["token", "key", "secret", "auth", "api_key", "apikey", "webhook"];
-    for (const [key] of parsed.searchParams) {
+    for (const [key, value] of parsed.searchParams) {
+      if(value === "REDACTED") continue;
       if (sensitive.some((s) => key.toLowerCase().includes(s))) {
         parsed.searchParams.set(key, "••••••••");
       }

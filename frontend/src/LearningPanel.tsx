@@ -2,7 +2,7 @@ import { startLiveUpdates, notifyLiveUpdate } from "./liveUpdates";
 import { useViewState } from "./viewState";
 import { RememberDetails } from "./RememberDetails";
 import { useCallback, useEffect, useState } from "react";
-import { Badge, Panel } from "./ui";
+import { Badge, Empty, Panel } from "./ui";
 import { bytes, date } from "./format";
 import type { ApiDevice } from "./api/types";
 import { learningDevices } from "./learningDevices";
@@ -165,13 +165,13 @@ export default function LearningPanel({ devices, onDevice }: { devices: ApiDevic
         })}
       </article>;
     })}</div>
-    {!groups.length && <p>{devices.length ? "No local devices available for baseline learning." : "Waiting for the local device inventory…"}</p>}
+      {!groups.length && <Empty>{devices.length ? "No local devices are available for baseline learning yet. Devices show up here after Sentinel has seen traffic from them on your network." : "Waiting for the local device inventory…"}</Empty>}
     <section aria-label="Baseline drift proposals">
       <h3>Baseline drift review</h3>
       {status?.driftError && <p role="status">{status.driftError}</p>}
       <p>Every 15 minutes, Sentinel checks the last three complete hours for sustained changes. Each hour needs at least 54 covered minutes and five active minutes. Observed persistence does not establish safety. Review before approving; capture and findings continue.</p>
       <p>Last check: {status?.driftCheckedAt && !status.driftCheckedAt.startsWith("0001") ? date(status.driftCheckedAt) : "Waiting for the first check"}</p>
-      {!(status?.drift || []).some(p => p.status === "pending") && <p>No pending proposals. A device needs an approved baseline and three subsequent covered hours. Short demo sessions are insufficient.</p>}
+      {!(status?.drift || []).some(p => p.status === "pending") && <Empty>No pending proposals. A device needs an approved baseline and three subsequent covered hours. Short demo sessions are insufficient.</Empty>}
       {(status?.drift || []).filter(p => p.status === "pending").map(p => <article className="learning-profile" key={p.id}>
         <h4><button className="text-button" onClick={() => onDevice(p.deviceId)}>{deviceForAddress(p.deviceId)?.name || p.deviceId}</button></h4>
         <p>Proposed {date(p.createdAt)} · approval expires after 24 hours</p>

@@ -2,7 +2,7 @@ import {startLiveUpdates} from "./liveUpdates";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { getDiagnostics } from "./api/client";
 import type { ApiDiagnostics } from "./api/types";
-import { Badge, Icon } from "./ui";
+import { Badge, Empty, Icon } from "./ui";
 import { formatBytes, sanitizeWebhookUrl } from "./diagnosticsUtils";
 import "./DiagnosticsPanel.css";
 export function DiagnosticsPanel() {
@@ -130,6 +130,7 @@ export function DiagnosticsPanel() {
           <strong>Diagnostics Error:</strong> {error}
         </div>)}
 
+      {!data && <Empty>{error ? "Diagnostics could not be loaded. Sentinel will retry automatically when the backend is available." : "Loading diagnostics…"}</Empty>}
       {data && (<div className="diagnostics-grid">
           {/* 1. Collection Telemetry Card */}
           <div className="diagnostics-card" data-testid="collection-telemetry">
