@@ -1,0 +1,49 @@
+.discovery-panel { margin-bottom: 18px; }
+.traffic-coverage { margin: 18px 0; }
+.traffic-coverage > p { color: #a9bdca; line-height: 1.6; }
+.traffic-coverage-counts { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; }
+.traffic-coverage-counts > div { border-left: 3px solid #456172; padding: 8px 14px; }
+.traffic-coverage-counts > div:first-child { border-color: #00bfc9; }
+.traffic-coverage-counts dt { font-size: 13px; font-weight: 600; }
+.traffic-coverage-counts dd { margin: 8px 0; font-size: 24px; font-weight: 600; }
+.traffic-coverage-counts small { color: #a9bdca; line-height: 1.5; }
+.traffic-coverage details { margin-top: 16px; border-top: 1px solid #293b47; padding-top: 14px; }
+.traffic-coverage details p { line-height: 1.6; }
+.traffic-coverage-addresses { list-style: none; padding: 0; }
+.traffic-coverage-addresses li { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 12px; padding: 10px 0; border-bottom: 1px solid #293b47; }
+.traffic-coverage-addresses span { font-size: 12px; color: #a9bdca; }
+@media (max-width: 600px) { .traffic-coverage-counts { grid-template-columns: 1fr; } }
+.discovery-summary { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; margin: 16px 0; }
+.discovery-summary > div { padding: 12px; border: 1px solid #293b47; border-radius: 8px; }
+.discovery-summary dt { font-size: 12px; color: #93a9ba; }
+.discovery-summary dd { margin: 6px 0 0; font-size: 22px; font-weight: 600; }
+@media (max-width: 700px) { .discovery-summary { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+.discovery-heading, .discovery-progress-label { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 8px; }
+.discovery-progress-label { margin: 16px 0 8px; font-size: 13px; }
+.discovery-panel progress { display: block; width: 100%; height: 10px; border: 0; border-radius: 6px; overflow: hidden; accent-color: var(--cyan, #00cbd4); background: #21303b; }
+.discovery-panel progress::-webkit-progress-bar { background: #21303b; border-radius: 6px; }
+.discovery-panel progress::-webkit-progress-value { background: #00bfc9; border-radius: 6px; transition: width .3s; }
+.discovery-panel progress::-moz-progress-bar { background: #00bfc9; border-radius: 6px; }
+.discovery-stage, .discovery-results { font-size: 13px; }
+.discovery-targets { font-size: 12px; overflow-wrap: anywhere; }
+.discovery-targets span { font-family: monospace; }
+.discovery-sweep { margin: 14px 0; padding: 12px; border: 1px solid #293b47; border-radius: 8px; }
+.discovery-sweep label { display: block; font-size: 12px; margin-bottom: 8px; }
+.discovery-sweep small { display: block; margin-top: 8px; }
+.discovery-panel details { font-size: 12px; line-height: 1.6; }
+
+.discovery-indeterminate { width: 100%; height: 10px; border-radius: 6px; overflow: hidden; position: relative; background: #21303b; }
+.discovery-indeterminate span { position: absolute; width: 35%; height: 100%; background: #00bfc9; border-radius: 6px; animation: discovery-search 1.5s ease-in-out infinite; }
+@keyframes discovery-search { from { left: -35%; } to { left: 100%; } }
+@media (prefers-reduced-motion: reduce) { .discovery-indeterminate span { animation: none; left: 32%; } }
+
+.device-service-clues { max-width: 360px; margin-top: 6px; font-size: 11px; overflow-wrap: anywhere; }
+.device-service-clues p { padding: 6px 0; margin: 0; line-height: 1.5; }
+
+.baseline-approval-toolbar { padding: 12px; margin: 12px 0; border: 1px solid #314956; border-radius: 8px; background: #101f27; }
+.baseline-approval-toolbar button:last-of-type { border-color: #00bfc9; color: #00d5df; }
+.learning-address-profile { border-top: 1px solid #293b47; padding-top: 10px; margin-top: 10px; }
+
+.baseline-selection-list {display:flex;flex-wrap:wrap;gap:10px;margin:12px 0;border:1px solid #314956;border-radius:8px;padding:12px;}
+.baseline-selection-list label {display:flex;align-items:center;gap:8px;background:#101f27;padding:10px;border-radius:6px;cursor:pointer;}
+.baseline-selection-list input {width:18px;height:18px;accent-color:#00bfc9;}

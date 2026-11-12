@@ -17,6 +17,7 @@ import (
 // Server exposes a router for later endpoint registration. Configure routes
 // before serving. The same timeout bounds requests and graceful shutdown.
 type Server struct {
+	simulation   bool
 	localAddress func(string) bool
 	resetOrigins map[string]bool
 	Router       *http.ServeMux
@@ -74,6 +75,12 @@ func New(port int, timeout time.Duration, origins []string) (*Server, error) {
 		MaxHeaderBytes: 1 << 20,
 	}
 	return s, nil
+}
+
+// LoopbackOnly restricts an isolated demo server to this machine.
+func (s *Server) LoopbackOnly() {
+	_, port, _ := net.SplitHostPort(s.http.Addr)
+	s.http.Addr = net.JoinHostPort("127.0.0.1", port)
 }
 
 // RegisterStatic configures the HTTP server to serve pre-built static assets (e.g. Vite SPA)
@@ -137,7 +144,14 @@ func cors(next http.Handler, origins []string) http.Handler {
 		w.Header().Add("Vary", "Origin")
 		origin := r.Header.Get("Origin")
 		if origin != "" {
-			if !allowed[origin] {
+			// Same-origin module scripts and browser mutations are valid even when
+			// the server's own address is not a configured cross-origin frontend.
+			scheme := "http"
+			if r.TLS != nil {
+				scheme = "https"
+			}
+			sameOrigin := origin == scheme+"://"+r.Host
+			if !allowed[origin] && !sameOrigin {
 				http.Error(w, "origin not allowed", http.StatusForbidden)
 				return
 			}

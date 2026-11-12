@@ -51,128 +51,20 @@ type Sink interface {
 	Enrich(context.Context, Evidence) error
 }
 
-// Run performs four probes at a time, only for already observed addresses on an
-// active local interface. Discovery is identification, not traffic coverage.
+// Run fingerprints observed endpoints independently of the broader subnet sweep.
+// One slow sweep must not prevent known devices from receiving identities.
 func Run(ctx context.Context, devices core.DeviceReader, sink Sink) {
-	checked := map[string]time.Time{}
-	lastSweep := time.Time{}
-	resetAt := time.Time{}
-	scan := func() {
-		if reader, ok := sink.(interface{ ResetAfter() time.Time }); ok {
-			if current := reader.ResetAfter(); !current.Equal(resetAt) {
-				checked = map[string]time.Time{}
-				lastSweep = time.Time{}
-				resetAt = current
-			}
-		}
-		if time.Now().Before(resetAt) {
-			return
-		}
-		networks := localNetworks()
-		scopes, scopeError := scanScopes(networks)
-		status := EngineStatus{Available: true, Engine: "native", Stage: "identifying", Scope: scopes, Error: scopeError}
-		publish := func() {
-			if reporter, ok := sink.(interface{ DiscoveryState(EngineStatus) }); ok {
-				reporter.DiscoveryState(status)
-			}
-		}
-		publish()
-		if time.Since(lastSweep) > 10*time.Minute {
-			sweepStarted := time.Now().UTC()
-			status.Stage = "discovering"
-			publish()
-			sweepCtx, cancel := context.WithTimeout(ctx, 3*time.Minute)
-			found := nativeSweep(sweepCtx, scopes)
-			if sweepCtx.Err() != nil && ctx.Err() == nil {
-				status.Error = "Discovery reached its time limit; some addresses may not have been checked"
-			}
-			cancel()
-			lastSweep = time.Now()
-			status.Hosts = len(found)
-			for _, e := range found {
-				if onLink(e.IP, networks) {
-					e.Checked = sweepStarted
-					if e.MAC != "" {
-						if recorder, ok := sink.(interface {
-							Identity(string, string, time.Time)
-						}); ok {
-							recorder.Identity(e.IP, e.MAC, e.Checked)
-						}
-					}
-					_ = sink.Enrich(ctx, e)
-				}
-			}
-		}
-		items, err := devices.ListDevices(ctx)
-		if err != nil {
-			return
-		}
-		if reader, ok := sink.(interface{ DiscoveredDevices() []string }); ok {
-			known := map[string]bool{}
-			for _, d := range items {
-				known[d.DeviceID] = true
-			}
-			for _, ip := range reader.DiscoveredDevices() {
-				if !known[ip] {
-					items = append(items, core.DeviceTraffic{DeviceID: ip})
-				}
-			}
-		}
-		status.Stage = "fingerprinting"
-		publish()
-		knownNeighbors := neighbors(ctx)
-		slots := make(chan struct{}, 4)
-		var wg sync.WaitGroup
-		for _, d := range items {
-			if time.Since(checked[d.DeviceID]) < 5*time.Minute {
-				continue
-			}
-			if !onLink(d.DeviceID, networks) {
-				continue
-			}
-			checked[d.DeviceID] = time.Now()
-			if mac := knownNeighbors[d.DeviceID]; mac != "" {
-				if recorder, ok := sink.(interface {
-					Identity(string, string, time.Time)
-				}); ok {
-					recorder.Identity(d.DeviceID, mac, time.Now().UTC())
-				}
-			}
-			select {
-			case slots <- struct{}{}:
-			case <-ctx.Done():
-				wg.Wait()
-				return
-			}
-			wg.Add(1)
-			go func(ip string) {
-				defer wg.Done()
-				defer func() { <-slots }()
-				probeCtx, cancel := context.WithTimeout(ctx, 12*time.Second)
-				defer cancel()
-				e := probe(probeCtx, ip)
-				cancel()
-				if ctx.Err() == nil {
-					_ = sink.Enrich(ctx, e)
-				}
-			}(d.DeviceID)
-		}
-		wg.Wait()
-		status.Stage = "ready"
-		publish()
-	}
-	scan()
-	timer := time.NewTicker(30 * time.Second)
-	defer timer.Stop()
-	for {
-		select {
-		case <-ctx.Done():
-			return
-		case <-timer.C:
-			scan()
-		}
-	}
+	var once sync.Once
+	var local Fingerprint
+	RunWithInputs(ctx, devices, sink, Inputs{
+		Networks: localNetworks, Neighbors: neighbors, Probe: probe, Search: nativeSweepWithProgress,
+		Local: func(ctx context.Context, nets []*net.IPNet) []Evidence {
+			once.Do(func() { local = localProfile(ctx) })
+			return localEvidence(LocalInterfaces(), nets, local, time.Now().UTC())
+		},
+	})
 }
+
 func localNetworks() []*net.IPNet {
 	var result []*net.IPNet
 	interfaces, _ := net.Interfaces()
@@ -197,6 +89,8 @@ func localNetworks() []*net.IPNet {
 func CaptureNetworks() []*net.IPNet                     { return localNetworks() }
 func onLink(address string, networks []*net.IPNet) bool { return core.HostOnLAN(address, networks) }
 func probe(ctx context.Context, ip string) Evidence {
+	portResults := make(chan Evidence, 1)
+	go func() { portResults <- inspectPorts(ctx, ip) }()
 	e := Evidence{IP: ip, Checked: time.Now().UTC(), Fingerprint: Fingerprint{Engine: "native"}}
 	// A positive reply is evidence of presence. Silence is only a failed check,
 	// never proof that a sleeping or firewalled device is powered off.
@@ -265,6 +159,25 @@ func probe(ctx context.Context, ip string) Evidence {
 			e.Name, e.Source = ad.Name, "dns-sd"
 		}
 	}
+	// Service ports are checked alongside metadata lookup, so a slow DNS/UPnP
+	// query cannot consume the entire endpoint budget before service inspection.
+	p := <-portResults
+	e.Ports = p.Ports
+	e.Reachable = e.Reachable || p.Reachable
+	e.Fingerprint.Services = append(e.Fingerprint.Services, p.Fingerprint.Services...)
+	e.Fingerprint.Advertisements = MergeAdvertisements(e.Fingerprint.Advertisements, p.Fingerprint.Advertisements)
+	e.Fingerprint.Evidence = append(e.Fingerprint.Evidence, p.Fingerprint.Evidence...)
+	if p.Fingerprint.Model != "" {
+		e.Fingerprint.Model = p.Fingerprint.Model
+	}
+	if ctx.Err() != nil {
+		e.Fingerprint.Error = "Identification time limit reached; some metadata sources may be incomplete."
+	}
+	e.Label = Classify(e.Name, e.Fingerprint, e.Ports, "").Category
+	return e
+}
+func inspectPorts(ctx context.Context, ip string) Evidence {
+	e := Evidence{}
 	for _, port := range []int{22, 80, 443, 554, 631, 8080, 8443, 8008, 8009, 8883, 1883, 445, 139, 9100} {
 		if ctx.Err() != nil {
 			break
@@ -288,7 +201,6 @@ func probe(ctx context.Context, ip string) Evidence {
 			}
 		}
 	}
-	e.Label = Classify(e.Name, e.Fingerprint, e.Ports, "").Category
 	return e
 }
 func validName(name string) bool {
@@ -328,12 +240,20 @@ func multicastPTR(ctx context.Context, address string) string {
 		msg = append(msg, part...)
 	}
 	msg = append(msg, 0, 0, 12, 0x80, 1)
-	conn, err := net.ListenUDP("udp4", &net.UDPAddr{IP: net.IPv4zero})
+	route, err := (&net.Dialer{Timeout: 200 * time.Millisecond}).DialContext(ctx, "udp4", net.JoinHostPort(address, "5353"))
+	if err != nil {
+		return ""
+	}
+	local := route.LocalAddr().(*net.UDPAddr).IP
+	route.Close()
+	conn, err := net.ListenUDP("udp4", &net.UDPAddr{IP: local})
 	if err != nil {
 		return ""
 	}
 	defer conn.Close()
-	deadline := time.Now().Add(700 * time.Millisecond)
+	stop := context.AfterFunc(ctx, func() { conn.Close() })
+	defer stop()
+	deadline := time.Now().Add(1200 * time.Millisecond)
 	if d, ok := ctx.Deadline(); ok && d.Before(deadline) {
 		deadline = d
 	}

@@ -3,19 +3,13 @@ import { Badge, Empty, Panel } from "./ui";
 import { collectorLabel, date, storageLabel } from "./format";
 import NetworkReset from "./NetworkReset";
 import { DiagnosticsPanel } from "./DiagnosticsPanel";
-
-export default function ServiceSettings({
-  runtime,
-  error,
-  health,
-}: {
-  runtime?: RuntimeConfig;
-  error: string;
-  health?: HealthResponse;
+export default function ServiceSettings({ runtime, error, health, }: {
+    runtime?: RuntimeConfig;
+    error: string;
+    health?: HealthResponse;
 }) {
-  return (
-    <>
-      <DiagnosticsPanel preview={false} />
+    return (<>
+      <DiagnosticsPanel />
       <div className="settings-title">
         <div>
           <h2>
@@ -24,12 +18,10 @@ export default function ServiceSettings({
           <p>Configuration currently used by the running Go service.</p>
         </div>
       </div>
-      {error && (
-        <div role="alert" className="notice error">
+      {error && (<div role="alert" className="notice error">
           Configuration could not load: {error}
-        </div>
-      )}
-      <NetworkReset enabled={runtime?.collector === "pcap" && runtime.pcapStreaming === true} />
+        </div>)}
+      <NetworkReset enabled={runtime?.networkCollectionAvailable === true}/>
       <div className="two-columns">
         <Panel title="Service & HTTP">
           <dl className="runtime-fields">
@@ -45,13 +37,9 @@ export default function ServiceSettings({
             <dd>{runtime?.corsOrigins.join(", ") || "None"}</dd>
             <dt>API Authentication</dt>
             <dd>
-              {runtime?.authEnabled ? (
-                <Badge tone="green">
+              {runtime?.authEnabled ? (<Badge tone="green">
                   ENABLED {runtime.authRequireRead ? "(READ & WRITE)" : "(MUTATING ONLY)"}
-                </Badge>
-              ) : (
-                <Badge tone="gray">DISABLED</Badge>
-              )}
+                </Badge>) : (<Badge tone="gray">DISABLED</Badge>)}
             </dd>
             <dt>Readiness</dt>
             <dd>{health?.message || "Unavailable"}</dd>
@@ -60,8 +48,7 @@ export default function ServiceSettings({
           </dl>
         </Panel>
         <Panel title="Collection & Scheduler">
-          {runtime ? (
-            <dl className="runtime-fields">
+          {runtime ? (<dl className="runtime-fields">
               <dt>Configured collector</dt>
               <dd>{collectorLabel(runtime.collector, runtime.pcapStreaming)}</dd>
               <dt>Fixture scenario</dt>
@@ -69,13 +56,10 @@ export default function ServiceSettings({
               <dt>Scheduled analysis</dt>
               <dd>
                 {runtime.scheduledAnalysis
-                  ? `Every ${runtime.analysisInterval}`
-                  : "Off (not scheduled)"}
+                ? `Every ${runtime.analysisInterval}`
+                : "Off (not scheduled)"}
               </dd>
-            </dl>
-          ) : (
-            <Empty>Configuration unavailable.</Empty>
-          )}
+            </dl>) : (<Empty>Configuration unavailable.</Empty>)}
           <p>
             The scheduler runs collection, observation storage, and detection at
             this interval. An enabled scheduler is configuration, not proof of
@@ -103,9 +87,7 @@ export default function ServiceSettings({
             browser.
           </p>
           <pre className="configuration-example">
-            {
-              '$env:SENTINEL_ANALYSIS_INTERVAL = "30s"\n$env:SENTINEL_FIXTURE_SCENARIO = "volume-spike"\ngo run ./cmd/sentinel'
-            }
+            {'$env:SENTINEL_ANALYSIS_INTERVAL = "30s"\n$env:SENTINEL_FIXTURE_SCENARIO = "volume-spike"\ngo run ./cmd/sentinel'}
           </pre>
           <small>
             The service supports configured PCAP and flow-log files. Reading
@@ -116,6 +98,5 @@ export default function ServiceSettings({
           </small>
         </Panel>
       </div>
-    </>
-  );
+    </>);
 }

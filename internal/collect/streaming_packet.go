@@ -135,6 +135,14 @@ func (b *StreamingBuffer) Add(obs core.Observation) bool {
 	return true
 }
 
+// NewWindowedStreamingBuffer preserves separate measurement buckets while
+// using the same bounded aggregation and loss accounting as packet ingestion.
+func NewWindowedStreamingBuffer(maxEntries int, bucketWidth time.Duration) *StreamingBuffer {
+	b := NewStreamingBuffer(maxEntries)
+	b.bucketWidth = bucketWidth
+	return b
+}
+
 // Dropped returns the cumulative number of observations rejected due to capacity limits.
 func (b *StreamingBuffer) Dropped() uint64 {
 	b.mu.Lock()

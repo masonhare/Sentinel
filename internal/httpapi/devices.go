@@ -153,7 +153,7 @@ func devicesHandler(deviceReader core.DeviceReader, changeReader ChangeReader, s
 				inventorySource = "active discovery"
 			}
 			var fingerprint *discovery.Fingerprint
-			if profile.Fingerprint.Engine == "native" {
+			if profile.Fingerprint.Engine != "" {
 				copy := profile.Fingerprint
 				fingerprint = &copy
 			}
@@ -173,6 +173,7 @@ func devicesHandler(deviceReader core.DeviceReader, changeReader ChangeReader, s
 				identification = &classification
 				deviceType = classification.Category
 			}
+			displayIP := d.DeviceID
 			result = append(result, DeviceResponse{
 				ID:                    d.DeviceID,
 				DeviceID:              d.DeviceID,
@@ -183,7 +184,7 @@ func devicesHandler(deviceReader core.DeviceReader, changeReader ChangeReader, s
 				Vendor:                vendor,
 				OpenPorts:             profile.Ports,
 				IdentificationChecked: checked,
-				IPAddress:             d.DeviceID,
+				IPAddress:             displayIP,
 				Type:                  deviceType,
 				Status:                deviceStatus,
 				StatusReason:          statusReason,

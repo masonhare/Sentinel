@@ -12,7 +12,8 @@ export function parseOptions(args) {
   const options = { open: true, check: false };
   for (let i = 0; i < args.length; i++) {
     const key = args[i];
-    if (key === '--no-open') options.open = false;
+    if (key === '--demo-seed') options.demoSeed = true;
+    else if (key === '--no-open') options.open = false;
     else if (key === '--check') options.check = true;
     else if (key === '--help') options.help = true;
     else if (['--database', '--interface', '--dumpcap'].includes(key)) {
@@ -20,12 +21,13 @@ export function parseOptions(args) {
       options[key.slice(2)] = args[++i];
     } else throw new Error(`Unknown option: ${key}`);
   }
+  if(options.demoSeed && (options.database || options.interface || options.dumpcap)) throw new Error('--demo-seed always uses a fresh database and no capture options');
   return options;
 }
 
 export function backendEnvironment(original, database, capture, captureToken, discoveryIndex) {
   const env = { ...original };
-  for (const key of ['SENTINEL_FIXTURE_SCENARIO', 'SENTINEL_FIXTURE', 'SENTINEL_FLOW_PATH', 'SENTINEL_FLOW_LOG_PATH', 'SENTINEL_NETFLOW_LISTEN_ADDR', 'SENTINEL_NETFLOW_EXPORTER_IP', 'SENTINEL_NETWORK_INFO', 'SENTINEL_NETWORK_SETTINGS_PATH', 'SENTINEL_ALERT_WEBHOOK_URL']) delete env[key];
+  for (const key of ['SENTINEL_FIXTURE_SCENARIO', 'SENTINEL_FIXTURE', 'SENTINEL_FLOW_PATH', 'SENTINEL_FLOW_LOG_PATH', 'SENTINEL_NETFLOW_LISTEN_ADDR', 'SENTINEL_NETFLOW_EXPORTER_IP', 'SENTINEL_NETWORK_INFO', 'SENTINEL_NETWORK_SETTINGS_PATH']) delete env[key];
   Object.assign(env, {
     SENTINEL_DATABASE_PATH: database, SENTINEL_COLLECTOR_SOURCE: 'pcap',
     SENTINEL_PCAP_PATH: capture, SENTINEL_PCAP_STREAM: 'true',
@@ -137,10 +139,48 @@ async function outputCommand(command, args, cwd, children, signal) {
   return output.trim();
 }
 
+export function demoEnvironment(original, staticDir) {
+  const env = Object.fromEntries(Object.entries(original).filter(([key]) => !key.toUpperCase().startsWith('SENTINEL_')));
+  for (const key of ['SENTINEL_LLM_API_KEY', 'SENTINEL_LLM_ENDPOINT', 'SENTINEL_LLM_MODEL', 'SENTINEL_LLM_TIMEOUT', 'SENTINEL_TIMEOUT']) {
+    if (original[key]) env[key] = original[key];
+  }
+  return {...env, SENTINEL_PORT:'8080', SENTINEL_STATIC_DIR:staticDir, GOPROXY:'off', GOSUMDB:'off', GOTOOLCHAIN:'local', npm_config_offline:'true', npm_config_update_notifier:'false'};
+}
+
+export async function verifyDemoWebsite(url, signal) {
+  const origin=new URL(url).origin;
+  const get=async(path)=>{const response=await fetch(new URL(path,url),{headers:{Origin:origin},signal:AbortSignal.any([signal,AbortSignal.timeout(5000)])});if(!response.ok)throw new Error(`Demo website asset failed (${response.status}): ${path}`);return response;};
+  const html=await (await get('/')).text();
+  const assets=[...html.matchAll(/(?:src|href)="(\/assets\/[^" ]+)"/g)].map(match=>match[1]);
+  if(!assets.some(path=>path.endsWith('.js')))throw new Error('Demo website JavaScript is missing');
+  for(const path of assets){const response=await get(path);const type=response.headers.get('content-type')||'';if(path.endsWith('.js')&&!type.includes('javascript')||path.endsWith('.css')&&!type.includes('text/css'))throw new Error(`Demo website asset has wrong content type: ${path}`);await response.arrayBuffer();}
+}
+
+async function launchDemo(root, options, children, signal) {
+  const frontend=join(root,'frontend');
+  if(!existsSync(join(frontend,'node_modules','vite','bin','vite.js'))) throw new Error('Demo requires prepared frontend dependencies. Run npm ci in frontend once while online, then retry.');
+  const logDir=join(root,'.sentinel',`demo-launch-${Date.now()}-${process.pid}`);mkdirSync(logDir,{recursive:true});
+  console.log(`Mode: LIVE SIMULATION (fresh database; synthetic traffic and discovery inputs)\nLogs: ${logDir}`);
+  if(options.check){console.log('Demo prerequisites found. No services started.');return;}
+  const env=demoEnvironment(process.env,join(frontend,'dist'));
+  const logged=(name,command,args,cwd)=>{const fd=openSync(join(logDir,name+'.log'),'a');try{return startProcess(command,args,{cwd,env,stdio:['ignore',fd,fd]},children);}finally{closeSync(fd);}};
+  const success=async(child)=>{const result=await abortable(child.result,signal);if(result.error||result.code!==0)throw new Error(`Demo build failed; see ${logDir}. Offline builds require cached Go modules and installed frontend dependencies.`);};
+  console.log('Building Sentinel and website from local dependencies...');
+  const binary=join(logDir,'sentinel.exe');
+  await success(logged('build','go',['build','-o',binary,'./cmd/sentinel'],root));
+  await success(logged('website-build','cmd.exe',['/d','/c','npm run build'],frontend));
+  const backend=logged('backend',binary,['--demo-seed'],root);
+  await waitForHTTP('http://127.0.0.1:8080/api/health',[backend],signal);
+  await verifyDemoWebsite('http://127.0.0.1:8080/',signal);
+  console.log('Live simulation ready: http://127.0.0.1:8080/\nFresh isolated database path is in backend.log. Press Ctrl+C here to stop.');
+  if(options.open) await outputCommand('cmd.exe',['/d','/c','start','""','http://127.0.0.1:8080/'],root,[],signal);
+  const result=await abortable(backend.result,signal);throw new Error(`Demo backend stopped (${result.code}); see ${logDir}`);
+}
+
 async function main() {
   const options = parseOptions(process.argv.slice(2));
   if (options.help) {
-    console.log('Run .\\start.cmd to start desktop capture and the website. Ctrl+C stops all services.\nOptions: --check (no capture/start), --database PATH, --interface NUMBER, --dumpcap PATH, --no-open');
+    console.log('Run .\\start.cmd to start desktop capture and the website. Ctrl+C stops all services.\nOptions: --demo-seed (isolated offline presentation), --check (no capture/start), --database PATH, --interface NUMBER, --dumpcap PATH, --no-open');
     return;
   }
   if (process.platform !== 'win32') throw new Error('This launcher is for Windows.');
@@ -156,7 +196,8 @@ async function main() {
   let heartbeatTimer;
   try {
     await assertPortFree(8080);
-    await assertPortFree(5173);
+    if(!options.demoSeed) await assertPortFree(5173);
+    if(options.demoSeed){await launchDemo(root,options,children,controller.signal);return;}
     await outputCommand('go', ['version'], root, children, controller.signal);
     const args = ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', join(root, 'scripts', 'start-live-capture.ps1'), '-CheckOnly', '-AsJson'];
     if (options.interface) args.push('-Interface', options.interface);

@@ -11,7 +11,7 @@ describe("audit exports", () => {
   await screen.findByRole("alert");
   const path = fetcher.mock.calls[0][0] as string;
   const query = new URL(path, "http://localhost").searchParams;
-  expect(query.get("format")).toBe("html");expect(query.get("start")).toBe("2026-11-01T00:00:00Z");expect(query.get("end")).toBe("2026-11-02T00:00:00Z");
+  expect(query.get("findings")).toBe("all");expect(query.get("format")).toBe("html");expect(query.get("start")).toBe("2026-11-01T00:00:00Z");expect(query.get("end")).toBe("2026-11-02T00:00:00Z");
  });
  it("disables export until its period loads and shows the disabled digest status", async () => {
   vi.stubGlobal("fetch", vi.fn().mockResolvedValue({ ok: true, json: async () => ({ enabled: false }) }));

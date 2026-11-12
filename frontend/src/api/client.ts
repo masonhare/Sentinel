@@ -1,3 +1,4 @@
+import { notifyLiveUpdate } from "../liveUpdates";
 import type {
   ApiBaseline,
   ApiActivitySummary,
@@ -64,7 +65,9 @@ async function getJson<T>(path: string, init?: RequestInit): Promise<T> {
     throw new Error(message);
   }
 
-  return (await response.json()) as T;
+  const value = (await response.json()) as T;
+  if (init?.method && init.method !== "GET") notifyLiveUpdate();
+  return value;
 }
 
 export async function getHealth(signal?: AbortSignal): Promise<HealthResponse> {
@@ -168,6 +171,7 @@ export const sendTestAlert = async (signal?: AbortSignal): Promise<ApiTestAlertR
   if (!response.ok) {
     throw new Error(body.message || body.error || `Test alert failed with status ${response.status}`);
   }
+  notifyLiveUpdate();
   return body;
 };
 

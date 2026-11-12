@@ -115,6 +115,12 @@ type Service struct {
 	discoveryStatus discovery.EngineStatus
 }
 
+func (s *Service) IsLearning() bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.state.Session != nil && s.state.Session.Phase == "learning"
+}
+
 // Configure before starting capture or serving requests. Old records stay stored,
 // but only hosts on the selected capture LAN can train or approve live profiles.
 func (s *Service) SetLANScope(networks []*net.IPNet) {
@@ -536,9 +542,6 @@ func (s *Service) Enrich(ctx context.Context, e discovery.Evidence) error {
 			if id.Fingerprint.DeviceType == "" {
 				id.Fingerprint.DeviceType = previous.DeviceType
 			}
-			if id.Fingerprint.DeviceType == "" {
-				id.Fingerprint.DeviceType = previous.DeviceType
-			}
 			if id.Fingerprint.LocalMAC == "" {
 				id.Fingerprint.LocalMAC = previous.LocalMAC
 			}
@@ -551,9 +554,7 @@ func (s *Service) Enrich(ctx context.Context, e discovery.Evidence) error {
 			if id.Fingerprint.LocalCategory == "" {
 				id.Fingerprint.LocalCategory = previous.LocalCategory
 			}
-			if len(id.Fingerprint.Advertisements) == 0 {
-				id.Fingerprint.Advertisements = previous.Advertisements
-			}
+			id.Fingerprint.Advertisements = discovery.MergeAdvertisements(previous.Advertisements, id.Fingerprint.Advertisements)
 			if len(id.Fingerprint.Services) == 0 {
 				id.Fingerprint.Services = previous.Services
 			}
@@ -566,6 +567,10 @@ func (s *Service) Enrich(ctx context.Context, e discovery.Evidence) error {
 func (s *Service) DiscoveryState(status discovery.EngineStatus) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	// Late callbacks from pre-reset workers cannot restore old progress.
+	if !status.ResetAt.Equal(s.state.ResetAt) {
+		return
+	}
 	s.discoveryStatus = status
 }
 func (s *Service) DiscoveryReport() discovery.EngineStatus {
@@ -589,7 +594,10 @@ func (s *Service) DiscoveredDevices() []string {
 	defer s.mu.Unlock()
 	var result []string
 	for ip, id := range s.state.Identities {
-		if !id.DiscoveredAt.IsZero() {
+		// Source-packet evidence is available before a buffered traffic batch
+		// reaches observation storage. Include it for prompt identification,
+		// without fabricating a discovery response timestamp.
+		if !id.DiscoveredAt.IsZero() || !id.LastTrafficAt.IsZero() {
 			result = append(result, ip)
 		}
 	}

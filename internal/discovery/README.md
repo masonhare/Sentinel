@@ -72,3 +72,22 @@ network evidence, not authenticated identity. Private/randomized and ambiguous M
 addresses remain explicitly qualified. oui.tsv is the IEEE MA-L snapshot from
 https://standards-oui.ieee.org/oui/oui.csv, downloaded 2026-10-19 (40,347 prefixes);
 MA-M/MA-S are not included.
+
+
+## Discovery follow-up (W8-11)
+
+Subnet search reports actual address-check counts separately from identity checks,
+retaining the finished result in the UI. A search can finish without finding a
+product model for every responding address.
+
+DNS-SD queries include direct and routed multicast discovery, preserve independent
+response messages for PTR/SRV/TXT/address correlation, and reject other senders.
+Workstation and file-sharing advertisements expose qualified roles rather than
+assuming all such endpoints are laptops or NAS appliances. Nested UPnP descriptions
+and model numbers are retained. Service inspection runs alongside name lookup so
+slow metadata does not starve later checks. Partial service advertisements retain
+previous independently observed services, bounded per identity.
+
+Unknown rows expose available service clues. TLS validation remains enforced;
+unverified certificate subjects are labeled as observations and do not authorize
+fetching device content or establish a hardware category.

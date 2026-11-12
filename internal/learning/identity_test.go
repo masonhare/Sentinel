@@ -9,6 +9,70 @@ import (
 	"time"
 )
 
+func TestDiscoveryEvidencePersistsWithoutCreatingTrainingTraffic(t *testing.T) {
+	ctx := context.Background()
+	path := filepath.Join(t.TempDir(), "discovery-only.db")
+	o, b := store.NewObservationMemoryStore(), store.NewBaselineMemoryStore()
+	s, err := New(ctx, path, o, b)
+	if err != nil {
+		t.Fatal(err)
+	}
+	at := time.Now().UTC()
+	e := discovery.Evidence{IP: "10.2.3.4", Name: "printer.local", Source: "multicast-dns", Reachable: true, PresenceChecked: true, Checked: at, Fingerprint: discovery.Fingerprint{Engine: "native", Model: "Advertised printer model"}}
+	if err := s.Enrich(ctx, e); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Close(); err != nil {
+		t.Fatal(err)
+	}
+	s, err = New(ctx, path, o, b)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	p := s.DeviceProfile(e.IP)
+	if !p.DiscoveredAt.Equal(at) || !p.Checked.Equal(at) || p.NameSource != e.Source || p.Fingerprint.Model != e.Fingerprint.Model {
+		t.Fatalf("discovery evidence lost after restart: %+v", p)
+	}
+	rows, err := o.ListDevices(ctx)
+	if err != nil || len(rows) != 0 {
+		t.Fatalf("discovery injected traffic samples: %+v %v", rows, err)
+	}
+	if _, err := b.GetCurrent(ctx, e.IP); err == nil {
+		t.Fatal("discovery alone created a baseline")
+	}
+}
+
+func TestPartialServiceResponsePreservesIdentifiedTypeAfterRestart(t *testing.T) {
+	ctx := context.Background()
+	path := filepath.Join(t.TempDir(), "partial-identity.db")
+	o, b := store.NewObservationMemoryStore(), store.NewBaselineMemoryStore()
+	s, err := New(ctx, path, o, b)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for i, ads := range [][]discovery.Advertisement{
+		{{Service: "_device-info._tcp.local", Model: "MacBookPro18,3"}, {Service: "_airplay._tcp.local"}},
+		{{Service: "_airplay._tcp.local"}},
+	} {
+		if err = s.Enrich(ctx, discovery.Evidence{IP: "10.24.5.6", MAC: "00:11:22:33:44:55", Checked: time.Now().Add(time.Duration(i) * time.Second), Fingerprint: discovery.Fingerprint{Engine: "native", Advertisements: ads}}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err = s.Close(); err != nil {
+		t.Fatal(err)
+	}
+	s, err = New(ctx, path, o, b)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	f := s.DeviceProfile("10.24.5.6").Fingerprint
+	if got := discovery.Classify("generic.local", f, nil, ""); got.Category != "Laptop" {
+		t.Fatalf("partial reply erased persisted classification: %+v", got)
+	}
+}
+
 func TestDeviceMetadataPersistenceAndConflictingMACs(t *testing.T) {
 	ctx := context.Background()
 	path := filepath.Join(t.TempDir(), "identity.db")

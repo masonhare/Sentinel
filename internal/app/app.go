@@ -32,6 +32,7 @@ var ErrNoDetector = errors.New("no detector configured")
 // App coordinates health checks, metadata ingestion, storage, baseline models,
 // and change detection through core interfaces.
 type App struct {
+	analysisClock     func() time.Time
 	startedAt         time.Time
 	cycleMu           sync.Mutex
 	dataMu            sync.RWMutex
@@ -110,6 +111,11 @@ func WithAlertDispatcher(d *alert.Dispatcher) Option {
 }
 
 // WithAlertSink adds a notification sink to the operational alert dispatcher.
+// WithAnalysisClock supplies an explicit replay clock; production uses wall time.
+func WithAnalysisClock(clock func() time.Time) Option {
+	return func(a *App) { a.analysisClock = clock }
+}
+
 func WithAlertSink(s alert.Sink) Option {
 	return func(a *App) {
 		if a.alertDispatcher != nil && s != nil {
@@ -139,7 +145,7 @@ func New(cfg config.Config, opts ...Option) (*App, error) {
 	chStore := store.NewChangeMemoryStore()
 	detector, _ := detect.New(baseStore, detect.DefaultConfig())
 
-	minRisk := core.RiskHigh
+	minRisk := core.RiskMedium
 	if strings.TrimSpace(cfg.AlertMinRisk) != "" {
 		minRisk = core.RiskLevel(strings.ToLower(strings.TrimSpace(cfg.AlertMinRisk)))
 	}
@@ -226,13 +232,15 @@ func New(cfg config.Config, opts ...Option) (*App, error) {
 	if a.collector != nil && a.observationStore != nil {
 		a.ingestService, _ = ingest.New(a.collector, a.observationStore)
 	}
-	if (cfg.PCAPStream || cfg.CollectorSource == config.SourceNetFlow || strings.TrimSpace(cfg.NetFlowListenAddr) != "") && cfg.CaptureToken != "" {
+	if (cfg.DemoMode || cfg.PCAPStream || cfg.CollectorSource == config.SourceNetFlow || strings.TrimSpace(cfg.NetFlowListenAddr) != "") && (cfg.DemoMode || cfg.CaptureToken != "") {
 		live, err := learning.New(context.Background(), cfg.DatabasePath, a.observationStore, a.baselineStore)
 		if err != nil {
 			return nil, errors.Join(err, a.Close())
 		}
 		a.liveLearning = live
-		live.SetLANScope(discovery.CaptureNetworks())
+		if !cfg.DemoMode {
+			live.SetLANScope(discovery.CaptureNetworks())
+		}
 		a.ownedStores = append(a.ownedStores, live)
 		if collector, ok := a.collector.(*collect.StreamingPacketCollector); ok {
 			collector.ResetAfter(live.ResetAfter())
@@ -640,7 +648,11 @@ func (a *App) RunScheduledAnalysis(ctx context.Context, interval time.Duration, 
 		case <-ticker.C:
 		}
 
-		changes, err := a.RunCycle(ctx, time.Time{}, time.Time{}, time.Time{})
+		now := time.Time{}
+		if a.analysisClock != nil {
+			now = a.analysisClock()
+		}
+		changes, err := a.RunCycle(ctx, time.Time{}, time.Time{}, now)
 		if err != nil {
 			if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
 				return nil

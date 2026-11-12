@@ -14,7 +14,10 @@ import (
 
 // SQLiteBaselineStore owns a database connection pool. Call Close when finished.
 // It stores only current baselines; observation storage is a separate component.
-type SQLiteBaselineStore struct{ db *sql.DB }
+type SQLiteBaselineStore struct {
+	db   *sql.DB
+	path string
+}
 
 var _ core.BaselineStore = (*SQLiteBaselineStore)(nil)
 
@@ -42,7 +45,7 @@ func OpenSQLiteBaselineStore(ctx context.Context, path string) (*SQLiteBaselineS
 		db.Close()
 		return nil, fmt.Errorf("initialize baseline database: %w", err)
 	}
-	return &SQLiteBaselineStore{db: db}, nil
+	return &SQLiteBaselineStore{db: db, path: path}, nil
 }
 
 // Close releases the store's connections. Saved snapshots remain on disk.
@@ -72,6 +75,10 @@ func (s *SQLiteBaselineStore) Save(ctx context.Context, snapshot core.BaselineSn
 
 // GetCurrent returns independently decoded data, or a zero snapshot on error.
 func (s *SQLiteBaselineStore) GetCurrent(ctx context.Context, deviceID string) (core.BaselineSnapshot, error) {
+	return getBaselineSQL(ctx, s.db, deviceID)
+}
+
+func getBaselineSQL(ctx context.Context, q sqlReader, deviceID string) (core.BaselineSnapshot, error) {
 	if err := ctx.Err(); err != nil {
 		return core.BaselineSnapshot{}, err
 	}
@@ -80,7 +87,7 @@ func (s *SQLiteBaselineStore) GetCurrent(ctx context.Context, deviceID string) (
 	}
 	var payload string
 	var version int
-	err := s.db.QueryRowContext(ctx, `SELECT format_version, snapshot_json FROM baseline_snapshots WHERE device_id = ?`, deviceID).Scan(&version, &payload)
+	err := q.QueryRowContext(ctx, `SELECT format_version, snapshot_json FROM baseline_snapshots WHERE device_id = ?`, deviceID).Scan(&version, &payload)
 	if errors.Is(err, sql.ErrNoRows) {
 		return core.BaselineSnapshot{}, fmt.Errorf("%w: %q", core.ErrBaselineNotFound, deviceID)
 	}
@@ -102,3 +109,5 @@ func (s *SQLiteBaselineStore) GetCurrent(ctx context.Context, deviceID string) (
 	}
 	return snapshot, nil
 }
+
+func (s *SQLiteBaselineStore) SnapshotSource() string { return s.path }

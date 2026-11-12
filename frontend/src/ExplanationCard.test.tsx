@@ -113,6 +113,49 @@ describe('FindingExplanation', () => {
 });
 
 describe('ExplanationCard parent component', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    localStorage.clear();
+  });
+
+  it('keeps a generated answer across live updates, view changes and regeneration failure', async () => {
+    const user = userEvent.setup();
+    const answer: ApiExplanation = { changeId: mockFinding.id, source: 'ai', fallback: false, baselineAvailable: false, text: 'An explanation of the original evidence.' };
+    vi.mocked(client.getExplanation).mockResolvedValueOnce(answer);
+    const view = render(<ExplanationCard findings={[mockFinding]} />);
+    await user.click(screen.getByRole('button', { name: 'Generate explanation' }));
+    expect(await screen.findByText(answer.text)).toBeInTheDocument();
+    const updated = { ...mockFinding, updatedAt: '2025-01-01T12:01:00Z' };
+    view.rerender(<ExplanationCard findings={[updated]} />);
+    expect(screen.getByText(answer.text)).toBeInTheDocument();
+    expect(screen.getByText(/finding has updated since/i)).toBeInTheDocument();
+    expect(client.getExplanation).toHaveBeenCalledTimes(1);
+    view.unmount();
+    render(<FindingExplanation finding={updated} />);
+    expect(screen.getByText(answer.text)).toBeInTheDocument();
+    vi.mocked(client.getExplanation).mockRejectedValueOnce(new Error('Provider unavailable'));
+    await user.click(screen.getByRole('button', { name: 'Generate again' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent('Provider unavailable');
+    expect(screen.getByText(answer.text)).toBeInTheDocument();
+  });
+
+  it('does not abort generation when a live update arrives or mix answers between findings', async () => {
+    const user = userEvent.setup();
+    let finish!: (answer: ApiExplanation) => void;
+    vi.mocked(client.getExplanation).mockImplementationOnce(() => new Promise(resolve => { finish = resolve; }));
+    const second = { ...mockFinding, id: 'finding-102' };
+    const view = render(<ExplanationCard findings={[mockFinding, second]} />);
+    await user.click(screen.getByRole('button', { name: 'Generate explanation' }));
+    view.rerender(<ExplanationCard findings={[{ ...mockFinding, updatedAt: '2025-01-01T12:02:00Z' }, second]} />);
+    expect(vi.mocked(client.getExplanation).mock.calls[0][1]?.aborted).toBe(false);
+    finish({ changeId: mockFinding.id, source: 'ai', fallback: false, baselineAvailable: false, text: 'Retained in-flight answer.' });
+    expect(await screen.findByText('Retained in-flight answer.')).toBeInTheDocument();
+    await user.selectOptions(screen.getByRole('combobox', { name: /finding to explain/i }), second.id);
+    expect(screen.queryByText('Retained in-flight answer.')).not.toBeInTheDocument();
+    await user.selectOptions(screen.getByRole('combobox', { name: /finding to explain/i }), mockFinding.id);
+    expect(screen.getByText('Retained in-flight answer.')).toBeInTheDocument();
+  });
+
   it('renders finding selection and search controls', () => {
     const findings: ApiChange[] = [
       mockFinding,

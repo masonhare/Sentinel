@@ -164,6 +164,9 @@ func (d *Detector) Detect(ctx context.Context, observations []core.Observation, 
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
+	for i := range changes {
+		changes[i].Risk, changes[i].RiskAssessment = assessRisk(changes[i], byDevice[changes[i].DeviceID])
+	}
 	return changes, nil
 }
 

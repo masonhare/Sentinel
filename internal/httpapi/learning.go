@@ -13,7 +13,11 @@ import (
 	"project-sentinel/internal/learning"
 )
 
-func (s *Server) RegisterLearning(service *learning.Service, token string) {
+func (s *Server) RegisterLearning(service *learning.Service, token string, clocks ...func() time.Time) {
+	clock := func() time.Time { return time.Now().UTC() }
+	if len(clocks) > 0 && clocks[0] != nil {
+		clock = clocks[0]
+	}
 	s.Router.HandleFunc("/api/discovery", func(w http.ResponseWriter, r *http.Request) {
 		if !readMethod(w, r) {
 			return
@@ -28,7 +32,7 @@ func (s *Server) RegisterLearning(service *learning.Service, token string) {
 			writeJSON(w, 200, map[string]any{"enabled": false, "phase": "unavailable"})
 			return
 		}
-		status, err := service.Status(r.Context(), time.Now().UTC())
+		status, err := service.Status(r.Context(), clock())
 		if err != nil {
 			learningFailure(w, err)
 			return
@@ -70,7 +74,7 @@ func (s *Server) RegisterLearning(service *learning.Service, token string) {
 			writeJSON(w, 400, map[string]string{"error": "send one JSON object"})
 			return
 		}
-		now := time.Now().UTC()
+		now := clock()
 		var err error
 		switch r.PathValue("action") {
 		case "drift-approve", "drift-dismiss":

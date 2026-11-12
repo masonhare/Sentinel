@@ -1,11 +1,15 @@
-import { useEffect, useState } from "react";
+import { startLiveUpdates } from "./liveUpdates";
+import { useEffect, useRef, useState } from "react";
 import { Badge, Panel } from "./ui";
 import { applyAuth } from "./api";
+import type { ApiDevice } from "./api/types";
+import "./DiscoveryPanel.css";
 
-type Discovery = { available: boolean; engine: string; stage: string; error?: string; hosts: number; scope: string[] };
-export default function DiscoveryPanel() {
+type Discovery = { available: boolean; engine: string; stage: string; error?: string; hosts: number; scope: string[]; probesCompleted?: number; probesPending?: number; sweepRunning?: boolean; sweepPass?: number; sweepReason?: string; batchNumber?: number; nextSweepAt?: string; sweepCompleted?: number; sweepTotal?: number; sweepFinishedAt?: string; sweepLimited?: boolean; batchTotal?: number; batchCompleted?: number; activeTargets?: string[] };
+export default function DiscoveryPanel({ devices = [] }: { devices?: ApiDevice[] }) {
   const [status, setStatus] = useState<Discovery>();
   const [error, setError] = useState("");
+  const previousCompleted = useRef<number | undefined>(undefined);
   useEffect(() => {
     const controller = new AbortController(); let busy = false;
     const load = async () => {
@@ -14,22 +18,68 @@ export default function DiscoveryPanel() {
         const response = await fetch("/api/discovery", applyAuth({ signal: controller.signal }));
         if (!response.ok) throw new Error(response.status === 404 ? "Restart Sentinel to load the device discovery service." : "Discovery status is unavailable.");
         const value = await response.json() as Discovery;
-        if (!controller.signal.aborted) { setStatus(value); setError(""); }
+        if (!controller.signal.aborted) {
+          setStatus(value); setError("");
+          if (previousCompleted.current !== undefined && value.probesCompleted !== previousCompleted.current)
+            window.dispatchEvent(new Event("sentinel-identification-updated"));
+          previousCompleted.current = value.probesCompleted;
+        }
       } catch(e) { if (!controller.signal.aborted) setError(e instanceof Error ? e.message : "Discovery unavailable"); }
       finally { busy = false; }
     };
-    void load(); const timer = window.setInterval(() => void load(), 5000);
-    return () => { controller.abort(); window.clearInterval(timer); };
+    const stop = startLiveUpdates(load, controller.signal);
+    return () => {stop();controller.abort();};
   }, []);
   if (status?.stage === "disabled") return null;
-  return <Panel title="Local device discovery">
+  const total = Math.max(0, status?.batchTotal || 0);
+  const completed = Math.min(total, Math.max(0, status?.batchCompleted || 0));
+  const active = (status?.probesPending || 0) > 0;
+  const resetting = status?.stage === "resetting";
+  const targets = new Set(status?.activeTargets || []);
+  const counts = { waiting: 0, checking: 0, identified: 0, unknown: 0 };
+  for (const d of resetting ? [] : devices.filter(d => d.deviceId !== "0.0.0.0" && d.deviceId !== "::")) {
+    if (targets.has(d.deviceId)) counts.checking++;
+    else if (!d.identification || d.identification.reason?.startsWith("Identification pending:")) counts.waiting++;
+    else if (d.identification.group === "Unknown" || d.type === "Unknown device") counts.unknown++;
+    else counts.identified++;
+  }
+  const sweepTotal = Math.max(0, status?.sweepTotal || 0);
+  const sweepCompleted = Math.min(sweepTotal, Math.max(0, status?.sweepCompleted || 0));
+  const sweepFinished = !!status?.sweepFinishedAt && !status.sweepFinishedAt.startsWith("0001-");
+  const observed = counts.waiting + counts.checking + counts.identified + counts.unknown;
+  const checked = counts.identified + counts.unknown;
+  const outstanding = counts.waiting + counts.checking;
+  return <Panel title="Device identification" className="discovery-panel">
+    <div className="discovery-heading"><Badge tone="blue">{resetting ? "Starting fresh network scan" : !status ? "Connecting" : outstanding > 0 || active ? "Identifying inventory addresses" : "Monitoring for new devices"}</Badge><small>Live updates</small></div>
     {error ? <p role="status">{error}</p> : <>
-      <Badge tone="blue">Built-in device discovery</Badge>
-      <p>{status?.stage || "Connecting"} · {status?.hosts || 0} responding devices in the last sweep</p>
-      <p>Local subnets: {status?.scope?.join(", ") || "Detecting"}</p>
+      <p className="discovery-stage" role="status">{resetting ? "Previous discovery progress has been cleared. Preparing a fresh search." : outstanding > 0 ? "New addresses enter identification automatically as they are observed." : "Watching for new activity. Newly observed addresses automatically add identification work here."}</p>
+      <dl className="discovery-summary" aria-label="Identification status by inventory address">
+        <div><dt>Waiting for identification</dt><dd>{counts.waiting}</dd></div>
+        <div><dt>Being checked</dt><dd>{counts.checking}</dd></div>
+        <div><dt>Type identified</dt><dd>{counts.identified}</dd></div>
+        <div><dt>Type still unknown</dt><dd>{counts.unknown}</dd></div>
+      </dl>
+      <p className="discovery-results">Name and type checks cover all known addresses, including those with no capture history. Unknown means the check finished without enough identifying information.</p>
+      {status && <div className="discovery-sweep" role="status">
+        <div className="discovery-progress-label"><label htmlFor={outstanding > 0 ? "observed-identification-progress" : undefined}>{resetting ? "Preparing fresh discovery" : outstanding > 0 ? "Identifying known addresses" : "Monitoring for new devices"}</label><strong>{checked} of {observed} known addresses checked</strong></div>
+        {outstanding > 0 && <progress id="observed-identification-progress" aria-label="Observed address identification" max={observed} value={checked} />}
+        <small>{resetting ? "Clearing previous identification work." : !observed ? "Waiting for the first observed address." : outstanding > 0 ? `${outstanding} addresses waiting or being checked. New arrivals increase the total automatically.` : "Current identification checks are finished. New arrivals reopen progress automatically."}</small>
+        <small>{counts.unknown} checked addresses still have an unknown type.</small>
+      </div>}
+
+      <details><summary>Identification activity details</summary>
+        <p>Network search: {resetting ? "preparing" : status?.sweepRunning ? "running" : sweepFinished ? "finished" : "waiting"}. {status?.sweepReason === "new_addresses" ? "Triggered by new addresses." : status?.sweepReason === "scheduled" ? "Scheduled recheck." : "Initial search."}</p>
+        <p>Search pass {status?.sweepPass || 0}. Existing inventory is retained.</p>
+        {status?.sweepLimited && <p>Search reached its time limit; coverage may be incomplete.</p>}
+        {status?.nextSweepAt && !status.nextSweepAt.startsWith("0001-") && <p>Next scheduled search: {new Date(status.nextSweepAt).toLocaleTimeString()}</p>}
+        <p>Last address-search result: {sweepCompleted} / {sweepTotal} possible addresses searched; {status?.hosts || 0} responses.</p>
+        <p>{status?.probesCompleted || 0} address checks completed since reset, including repeat checks.</p>
+        {!!total && <p>{active && completed < total ? "Current" : "Last"} batch: {completed} / {total} address checks.</p>}
+        {!!status?.probesPending && <p>{status.probesPending} checks remaining, including scheduled rechecks.</p>}
+        {!!status?.activeTargets?.length && <p className="discovery-targets">Checking now: <span>{status.activeTargets.join(" · ")}</span></p>}
+      </details>
+      <details><summary>How names and categories are found</summary><p>Names come from this computer’s operating system, reverse DNS, mDNS/Bonjour or UPnP device descriptions. Categories use reported device roles, model information and service evidence. Interface manufacturer alone does not establish a device type.</p><p>Unknown after checking means the device did not provide enough supported identifying evidence. It may hide metadata, sleep or block queries. Checks repeat periodically; an unknown type is not a check still in progress.</p><p>Local subnets: {status?.scope?.join(", ") || "Detecting"} · {status?.hosts || 0} responders in the last network search. Checks count addresses; one device can have multiple addresses.</p></details>
       {status?.error && <p role="status">{status.error}</p>}
     </>}
-    <small>Uses local network names, advertised models and services. It does not expose devices' otherwise invisible internet traffic. Inferred categories are labeled in device details.</small>
-    <p><button onClick={() => window.dispatchEvent(new Event("sentinel-device-updated"))}>Refresh device inventory</button></p>
   </Panel>;
 }

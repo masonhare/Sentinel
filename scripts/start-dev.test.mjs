@@ -23,7 +23,7 @@ test('backend settings select real streaming without changing parent environment
   assert.equal(env.SENTINEL_ANALYSIS_INTERVAL, '10s');
   assert.equal(env.SENTINEL_LLM_API_KEY, original.SENTINEL_LLM_API_KEY);
   assert.equal(env.SENTINEL_NETFLOW_LISTEN_ADDR, undefined);
-  assert.equal(env.SENTINEL_ALERT_WEBHOOK_URL, undefined);
+  assert.equal(env.SENTINEL_ALERT_WEBHOOK_URL, original.SENTINEL_ALERT_WEBHOOK_URL);
   assert.equal(original.SENTINEL_FIXTURE, 'volume-spike');
   assert.equal(backendEnvironment({ SENTINEL_DISCOVERY_INTERFACE_INDEX: '999' }, 'chosen.db', 'live.pcap', 'token', 7).SENTINEL_DISCOVERY_INTERFACE_INDEX, '7');
 });
@@ -108,4 +108,36 @@ test('cleanup terminates only owned child processes', async () => {
     assert.equal(other.exitCode, null);
     assert.equal(other.signalCode, null);
   } finally { await stopProcesses(unrelated, 0); }
+});
+
+
+test('demo mode cannot reuse a live database or accept capture options', async () => {
+ const {parseOptions,demoEnvironment}=await import('./start-dev.mjs');
+ assert.equal(parseOptions(['--demo-seed','--no-open']).demoSeed,true);
+ for(const arg of ['--database','--interface','--dumpcap']) assert.throws(()=>parseOptions(['--demo-seed',arg,'anything']));
+ const env=demoEnvironment({PATH:'tools',SENTINEL_DATABASE_PATH:'live.db',SENTINEL_LLM_API_KEY:'secret',SENTINEL_ALERT_WEBHOOK_URL:'https://example.test'},'web');
+ assert.equal(env.SENTINEL_DATABASE_PATH,undefined);assert.equal(env.SENTINEL_LLM_API_KEY,'secret');assert.equal(env.SENTINEL_ALERT_WEBHOOK_URL,undefined);
+ assert.equal(env.GOPROXY,'off');assert.equal(env.SENTINEL_STATIC_DIR,'web');
+});
+
+
+test('demo readiness checks browser-origin module requests and rejects broken assets', async () => {
+ const {verifyDemoWebsite}=await import('./start-dev.mjs');
+ let blocked=true,wrongType=false;
+ const seen=[];
+ const server=http.createServer((req,res)=>{
+  seen.push(req.headers.origin);
+  if(blocked){res.writeHead(403);res.end('origin not allowed');return;}
+  if(req.url==='/'){res.setHeader('Content-Type','text/html');res.end('<html><script type="module" src="/assets/app.js"></script><link href="/assets/app.css" rel="stylesheet"></html>');}
+  else if(req.url.endsWith('.js')){res.setHeader('Content-Type',wrongType?'text/html':'text/javascript');res.end('console.log("demo")');}
+  else {res.setHeader('Content-Type','text/css');res.end('body{color:white}');}
+ });
+ server.listen(0,'127.0.0.1');await once(server,'listening');
+ const base=`http://127.0.0.1:${server.address().port}/`;const signal=new AbortController().signal;
+ try{
+  await assert.rejects(verifyDemoWebsite(base,signal),/403/);
+  blocked=false;await verifyDemoWebsite(base,signal);
+  wrongType=true;await assert.rejects(verifyDemoWebsite(base,signal),/wrong content type/);
+  assert.ok(seen.every(origin=>origin===new URL(base).origin));
+ }finally{await new Promise(resolve=>server.close(resolve));}
 });

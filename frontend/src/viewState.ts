@@ -1,7 +1,12 @@
 import { useCallback, useEffect, useMemo, useSyncExternalStore } from "react";
 import type { Dispatch, SetStateAction } from "react";
 
-const prefix = "sentinel-view-v1:";
+let prefix = "sentinel-view-v1:";
+// Demo sessions get their own preferences; live preferences are never erased.
+export function setViewNamespace(session?: string) {
+  prefix=session ? `sentinel-demo-${session}:` : "sentinel-view-v1:";
+  memory.clear();
+}
 const listeners = new Set<() => void>();
 const memory = new Map<string, string>();
 

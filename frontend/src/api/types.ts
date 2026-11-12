@@ -16,6 +16,7 @@ export type ApiObservation = {
 };
 
 export type ApiChange = {
+ riskAssessment?: {Policy:string;Reason:string;Factors:string[]};
   id: string;
   deviceId: string;
   summary: string;
@@ -28,7 +29,7 @@ export type ApiChange = {
   reviewedBy?: string;
   notesUpdatedAt?: string | null;
   detectedBaseline?: ApiBaseline;
-  notificationStatus?: "none" | "queued" | "delivered" | "suppressed_cooldown" | "failed";
+  notificationStatus?: "none" | "queued" | "delivered" | "suppressed_cooldown" | "excluded_policy" | "failed";
   notifiedAt?: string | null;
   notificationError?: string | null;
 };
@@ -84,6 +85,14 @@ export type ApiError = {
 };
 
 export type ApiBaseline = {
+  version?: string;
+  quality?: string;
+  sampleWindows?: number;
+  activeWindows?: number;
+  medianBytes?: number;
+  p95Bytes?: number;
+  normalProtocols?: string[];
+  normalDomains?: string[];
   deviceId: string;
   learnedFrom: string;
   learnedUntil: string;
@@ -107,6 +116,10 @@ export type ApiOverview = {
   activity: { start: string; bytes: number; connections: number }[];
 };
 export type RuntimeConfig = {
+  networkCollectionAvailable?: boolean;
+  collectorLabel?: string;
+  demoMode?: boolean;
+  demoSession?: string;
   service: string;
   environment: string;
   port: number;
@@ -153,6 +166,9 @@ export type ApiCollectionDiagnostics = {
   bufferUtilizationPercent: number;
   flushInterval: string;
   driverDropsAvailable: boolean;
+  socketDropsAvailable?: boolean;
+  socketDrops?: number;
+  socketDropSource?: string;
   note: string;
 };
 
@@ -172,6 +188,9 @@ export type ApiStorageDiagnostics = {
 };
 
 export type ApiDispatcherDiagnostics = {
+  simulated?: boolean;
+  cooldownSuppressed?: number;
+  lastError?: string;
   alertsQueued: number;
   webhookAttempts: number;
   webhookDelivered: number;

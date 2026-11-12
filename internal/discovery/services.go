@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"context"
 	"crypto/tls"
+	"errors"
 	"fmt"
 	"io"
 	"net"
@@ -52,6 +53,11 @@ func inspectService(ctx context.Context, ip string, port int) *Service {
 	if port == 443 || port == 8443 {
 		scheme = "https"
 	}
+	return inspectHTTPService(ctx, ip, port, scheme)
+}
+func inspectHTTPService(ctx context.Context, ip string, port int, scheme string) *Service {
+	s := &Service{Port: port, Protocol: "tcp", Name: "unknown", Method: "observed"}
+	address := net.JoinHostPort(ip, strconv.Itoa(port))
 	// Certificate validation is retained. Self-signed HTTPS endpoints still appear
 	// as open ports; they are not used for unauthenticated HTTP product claims.
 	transport := &http.Transport{Proxy: nil, DialContext: (&net.Dialer{Timeout: 300 * time.Millisecond}).DialContext, DisableKeepAlives: true, TLSClientConfig: &tls.Config{MinVersion: tls.VersionTLS12}}
@@ -63,6 +69,15 @@ func inspectService(ctx context.Context, ip string, port int) *Service {
 	}
 	response, err := client.Do(request)
 	if err != nil {
+		// A certificate failure can still expose self-reported subject metadata.
+		// Preserve that observation without accepting the certificate or fetching
+		// content through an unverified TLS connection.
+		var certificateError *tls.CertificateVerificationError
+		if errors.As(err, &certificateError) && len(certificateError.UnverifiedCertificates) > 0 {
+			s.Name = "https"
+			s.Method = "tls-certificate"
+			s.Extra = cleanEvidence("Unverified device certificate subject: " + certificateError.UnverifiedCertificates[0].Subject.String())
+		}
 		return s
 	}
 	defer response.Body.Close()

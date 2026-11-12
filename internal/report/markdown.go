@@ -16,6 +16,7 @@ func timestamp(t time.Time) string { return t.UTC().Format(time.RFC3339Nano) }
 func (r Summary) Markdown(w io.Writer) error {
 	var b strings.Builder
 	fmt.Fprintf(&b, "# Sentinel behavioral audit\n\nPeriod: %s to %s (end excluded, UTC)  \nGenerated: %s\n\n%s\n\n", timestamp(r.Start), timestamp(r.End), timestamp(r.GeneratedAt), r.ExecutiveSummary)
+	fmt.Fprintf(&b, "Findings scope: %s. Findings created in overview period: %d. Open across all dates: %d.\n\n", cell(r.FindingsScope), r.Totals.FindingsInPeriod, r.Totals.OpenFindingsAllDates)
 	fmt.Fprintf(&b, "## Review outcomes\n\n| Detected | Reviewing | Explained | Dismissed | With notes | Closed %% |\n| --- | --- | --- | --- | --- | --- |\n| %d | %d | %d | %d | %d | %.1f |\n\n", r.Resolution.Detected, r.Resolution.Reviewing, r.Resolution.Explained, r.Resolution.Dismissed, r.Resolution.Annotated, r.Resolution.ClosedPercent)
 	fmt.Fprintf(&b, "Findings by risk: low %d, medium %d, high %d, critical %d.  \nStored observations: %d; collector-reported connections: %d.\n\n", r.Totals.ByRisk["low"], r.Totals.ByRisk["medium"], r.Totals.ByRisk["high"], r.Totals.ByRisk["critical"], r.Totals.ObservationCount, r.Totals.CollectorConnections)
 	b.WriteString("## Active inventory\n\n| Name / identity | Recorded bytes | Observations | First observed (UTC) | Last observed (UTC) | Protocols |\n| --- | --- | --- | --- | --- | --- |\n")
@@ -54,6 +55,15 @@ func (r Summary) Markdown(w io.Writer) error {
 	b.WriteString("## Detected deviations\n\n| Finding | Identity | Risk | Current status | Created (UTC) | Summary | Review notes / reviewer |\n| --- | --- | --- | --- | --- | --- | --- |\n")
 	for _, f := range r.Findings {
 		fmt.Fprintf(&b, "| %s | %s | %s | %s | %s | %s | %s / %s |\n", cell(f.ID), cell(f.DeviceID), cell(string(f.Risk)), cell(string(f.Status)), timestamp(f.CreatedAt), cell(f.Summary), cell(f.Notes), cell(f.ReviewedBy))
+	}
+	for _, f := range r.Findings {
+		fmt.Fprintf(&b, "\n### Notification / risk details: %s\n\nNotification: %s. %s\n\n", cell(f.ID), cell(string(f.NotificationStatus)), cell(f.NotificationError))
+		if f.RiskAssessment != nil {
+			fmt.Fprintf(&b, "Risk policy: %s. %s\n", cell(f.RiskAssessment.Policy), cell(f.RiskAssessment.Reason))
+			for _, factor := range f.RiskAssessment.Factors {
+				fmt.Fprintf(&b, "- %s\n", cell(factor))
+			}
+		}
 	}
 	if len(r.Findings) == 0 {
 		b.WriteString("\nNo findings were created in this period.\n")

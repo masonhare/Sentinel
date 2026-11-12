@@ -199,11 +199,8 @@ func (s *ChangeMemoryStore) UpdateNotification(ctx context.Context, id string, s
 	c.NotificationStatus = status
 	c.NotifiedAt = stamp
 	c.NotificationError = errDetail
-	if stamp.After(c.UpdatedAt) {
-		c.UpdatedAt = stamp
-	} else {
-		c.UpdatedAt = c.UpdatedAt.Add(time.Nanosecond).UTC()
-	}
+	// Notification timestamps are separate from analyst review timestamps.
+
 	s.changes[id] = c
 	return copyChange(c), nil
 }
@@ -226,6 +223,11 @@ func validateReview(ctx context.Context, id string, update core.ReviewUpdate, no
 
 // copyChange isolates the mutable evidence slice from the caller or store.
 func copyChange(change core.BehavioralChange) core.BehavioralChange {
+	if change.RiskAssessment != nil {
+		a := *change.RiskAssessment
+		a.Factors = append([]string(nil), a.Factors...)
+		change.RiskAssessment = &a
+	}
 	if change.DetectedBaseline != nil {
 		b := copyBaselineSnapshot(*change.DetectedBaseline)
 		change.DetectedBaseline = &b

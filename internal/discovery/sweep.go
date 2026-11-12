@@ -84,33 +84,54 @@ func subnetAddresses(scope string) []string {
 	return result
 }
 func nativeSweep(ctx context.Context, scopes []string) []Evidence {
+	return nativeSweepWithProgress(ctx, scopes, nil)
+}
+func nativeSweepWithProgress(ctx context.Context, scopes []string, progress func(int, int)) []Evidence {
+	addresses := []string{}
+	seen := map[string]bool{}
+	for _, scope := range scopes {
+		for _, ip := range subnetAddresses(scope) {
+			if !seen[ip] {
+				seen[ip] = true
+				addresses = append(addresses, ip)
+			}
+		}
+	}
+	if progress != nil {
+		progress(0, len(addresses))
+	}
 	slots := make(chan struct{}, 32)
 	var wg sync.WaitGroup
 	var mu sync.Mutex
 	found := map[string]Evidence{}
-	for _, scope := range scopes {
-		for _, ip := range subnetAddresses(scope) {
-			select {
-			case slots <- struct{}{}:
-			case <-ctx.Done():
-				wg.Wait()
-				return evidenceValues(found)
-			}
-			wg.Add(1)
-			go func(address string) {
-				defer wg.Done()
-				defer func() { <-slots }()
-				mac := ""
-				if ctx.Err() == nil {
-					mac = probeARP(address)
-				}
-				if mac != "" || ping(ctx, address) {
-					mu.Lock()
-					found[address] = Evidence{IP: address, MAC: mac, Reachable: true}
-					mu.Unlock()
-				}
-			}(ip)
+	done := 0
+	for _, ip := range addresses {
+		select {
+		case slots <- struct{}{}:
+		case <-ctx.Done():
+			wg.Wait()
+			return evidenceValues(found)
 		}
+		wg.Add(1)
+		go func(address string) {
+			defer wg.Done()
+			defer func() { <-slots }()
+			mac := ""
+			if ctx.Err() == nil {
+				mac = probeARP(address)
+			}
+			if mac != "" || ping(ctx, address) {
+				mu.Lock()
+				found[address] = Evidence{IP: address, MAC: mac, Reachable: true}
+				mu.Unlock()
+			}
+			mu.Lock()
+			done++
+			if progress != nil {
+				progress(done, len(addresses))
+			}
+			mu.Unlock()
+		}(ip)
 	}
 	wg.Wait()
 	networks := localNetworks()

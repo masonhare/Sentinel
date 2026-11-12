@@ -26,6 +26,15 @@ test('same names never merge separate devices',()=>{
  assert.equal(inventoryRows([device('192.168.4.1'),device('192.168.4.2')],true).length,2);
 });
 
+test('OS-owned adapters share one row while retaining MACs and raw addresses',()=>{
+ const input=[device('10.42.7.8',{identityGroup:'local:host',currentLocalHost:true,macAddresses:['aa:10:20:30:40:50']}),device('fe80::1234',{identityGroup:'local:host',currentLocalHost:true,macAddresses:['02:99:88:77:66:55']})];
+ const rows=inventoryRows(input,true);
+ assert.equal(rows.length,1);
+ assert.deepEqual(rows[0].macAddresses,['aa:10:20:30:40:50','02:99:88:77:66:55']);
+ assert.deepEqual(rows[0].relatedAddresses,['fe80::1234']);
+ assert.equal(inventoryRows(input,false).length,2);
+});
+
 test('local DHCP group uses current IPv4 and retains historical warnings',()=>{
  const rows=inventoryRows([
   device('192.168.4.20',{identityGroup:'local:mac',nameSource:'historical-local-host',identification:{category:'Laptop',confidence:'historical local system'}}),

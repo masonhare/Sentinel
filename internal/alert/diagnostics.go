@@ -32,5 +32,6 @@ func (d *Dispatcher) recordWebhook(start time.Time, err error) {
 		d.metrics.LastDelivery = d.metrics.LastAttempt
 	} else {
 		d.metrics.Failed++
+		d.metrics.LastError = "Webhook request failed; inspect the finding notification details."
 	}
 }

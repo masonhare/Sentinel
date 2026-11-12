@@ -104,7 +104,7 @@ func (a *App) detectWindows(ctx context.Context, observations []core.Observation
 			detectedAt = end
 		}
 		items := groups[key]
-		if a.streamingPersists {
+		if a.streamingPersists || a.liveLearning != nil {
 			// Several flushes can belong to one baseline measurement window.
 			// Compare their stored total, rather than only the latest flush.
 			var err error

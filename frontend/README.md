@@ -17,14 +17,10 @@ Open the URL printed by Vite (normally http://localhost:5173).
 
 ## Data modes
 
-Optional **Design preview** uses explicitly labeled sample data to show the
-reference layout without a running Go service. Preview review actions affect
-only the sample data in this browser session.
-
 **Live API** is the default and uses the Go endpoints through Vite's `/api` proxy to
 http://localhost:8080. Start `go run ./cmd/sentinel` in a separate terminal at
 the repository root. Use `SENTINEL_FIXTURE_SCENARIO=volume-spike` to populate
-observations and findings. Click Refresh after changing the service's data.
+observations and findings. Mounted views update automatically as the service publishes new data.
 Connection errors remain visible; sample data never silently replaces API data.
 
 | Screen         | Data/action                                                                                     |
@@ -53,10 +49,9 @@ Dashboard activity uses 24 hourly buckets over `[start, end)`. Choose current ti
 or the latest stored activity to inspect historical fixtures. Baseline coverage
 counts saved snapshots; fixture execution time measures controlled detector runs,
 not live event-to-alert latency. Alerts send exact device/risk/status filters to
-the API. Refresh manually or enable the 30-second refresh option. Full evaluation
+the API. Visible views share a one-second live update cycle; no refresh option is required. Full evaluation
 reports include expected findings, detections, scoring and execution timings.
-Settings in Design preview remains a local browser draft; it does not configure
-the Go service. Live settings reflects existing environment configuration.
+Settings reflects the running service configuration.
 
 ## Checks
 
@@ -82,13 +77,4 @@ Manual regression flow:
 8. Stop the service and Refresh: connection errors must appear without sample data.
 9. Check desktop and 390-pixel mobile widths for navigation and horizontal overflow.
 
-`App.tsx` manages navigation and data mode; `pages.tsx` contains monitoring views;
-`Settings.tsx` contains the local settings draft; `ui.tsx` holds shared display
-components; `api/` defines transport/types; `data/designPreview.ts` holds design
-samples. Earlier scaffold components remain in `components/` but are not mounted
-by the new application.
-
-`ReferenceViews.tsx` reproduces the supplied network-map and behavioral-analysis
-preview screens, including their sample topology, score, protocol percentages,
-and AI explanation text. Those values are design samples only. Live views keep
-their existing endpoint integration and do not present these samples as telemetry.
+`App.tsx` manages navigation and API loading; `pages.tsx` contains monitoring views; `ServiceSettings.tsx` shows running configuration; `ui.tsx` holds shared display components; `api/` defines transport and types. All screens use backend data. For isolated sample data, run `start.cmd --demo-seed`; it uses the same API-backed screens.

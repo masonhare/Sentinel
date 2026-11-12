@@ -80,8 +80,8 @@ for baseline training, AI setup, and feature checks.
   in website Settings. `SENTINEL_AUTH_REQUIRE_READ=true` protects reads too.
   Launcher heartbeats now include API authentication when enabled.
 - Full release verification:
-  `powershell -File .\scripts\check-release-week6.ps1` or
-  `sh scripts/check-release-week6.sh`. Docker is required. `-SkipDocker` /
+  `powershell -File .\scripts\check-release-week8.ps1` or
+  `sh scripts/check-release-week8.sh`. Docker is required. `-SkipDocker` /
   `--skip-docker` explicitly marks the report incomplete. See
   [release readiness](docs/release-readiness.md).
 
@@ -552,7 +552,7 @@ func main() {
 Sentinel includes an event-driven operational alert dispatcher (`internal/alert`) that dispatches high-risk behavioral changes detected during scheduled analysis or execution cycles:
 
 - **Notification Sinks**: Dispatches to stdout as structured JSON lines (`LogSink`) and optionally to external HTTP webhooks (`WebhookSink`) such as Slack, Discord, or generic incident response ingestion endpoints.
-- **Risk Thresholding (`SENTINEL_ALERT_MIN_RISK`)**: Dispatches only findings meeting or exceeding the minimum risk threshold (`low`, `medium`, `high`, `critical`; default is `high`).
+- **Risk Thresholding (`SENTINEL_ALERT_MIN_RISK`)**: Dispatches only findings meeting or exceeding the minimum risk threshold (`low`, `medium`, `high`, `critical`; default is `medium`).
 - **Deduplication and Cooldown (`SENTINEL_ALERT_COOLDOWN`)**: Repeated detection of the same finding across successive scheduled cycles is automatically suppressed for the duration of the cooldown window (default: `1h`), preventing alert fatigue.
 - **Severity Escalation and Status Reopening**: Cooldown suppression is immediately bypassed if the finding's risk escalates (e.g. `medium` to `high`) or if a previously reviewed finding (`explained` or `dismissed`) is reopened (`detected` or `reviewing`).
 - **Resilient, Non-Blocking Execution**: Outbound webhook POSTs enforce a strict context timeout (`SENTINEL_ALERT_TIMEOUT`, default: `5s`). Webhook failures or timeouts are logged as warnings and never interrupt or block scheduled detection cycles.
@@ -932,8 +932,7 @@ with `npm run dev` from `frontend`, then open Live API > Behavioral Analysis:
 The response explains one selected finding rather than concatenating every
 finding summary. Changing device/finding cancels an outstanding browser request
 and clears the prior result. Generate again makes a new request. Text is rendered
-as plain text, and captured/generated HTML is never executed. Design preview
-remains sample-only. W5-07 still covers notes editing, richer baseline comparison,
+as plain text, and captured/generated HTML is never executed. W5-07 still covers notes editing, richer baseline comparison,
 and notification settings; basic explanation display is delivered in W5-04.
 
 ### Behavioral audit reports (W5-06)
@@ -997,3 +996,18 @@ node .\scripts\collect-defense-evidence.mjs
 ```
 
 This writes a fresh synthetic evidence bundle under `.sentinel/defense-...`; it does not modify live network data.
+
+
+## Instant isolated presentation demo (W8-03)
+
+```powershell
+.\start.cmd --demo-seed
+```
+
+Opens a synthetic nine-device scenario with 12 findings covering all four deviation rules at http://127.0.0.1:8080/ using a new database each time. No live capture, discovery, AI or webhook delivery. Prepare local dependencies once before offline use. See [the demo walkthrough](docs/demo-script.md) for setup, commands, expected outcomes and safety details.
+
+### Live monitoring verification (W8-08)
+
+Run `node scripts/check-live.mjs` for uncached backend, inventory/launcher and frontend checks. On this Windows desktop, `node scripts/check-live.mjs --capture` additionally records four seconds of loopback traffic filtered to its own temporary HTTP server and verifies PCAP decoding. Requires dumpcap/Npcap. It never uses the presentation seeder or your live database. Results and capture are stored in a new `.sentinel/live-check-*/` directory.
+
+See [live monitoring policy and verification](docs/live-monitoring-verification.md) for severity thresholds, delivery configuration, measured loss counters, and the limits of the checks.

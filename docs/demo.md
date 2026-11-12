@@ -10,7 +10,7 @@ run from the project folder:
 
 The launcher automatically selects active Wi-Fi/Ethernet, builds Go, installs frontend dependencies if missing, starts capture/backend/Vite, waits for the API and website, and opens [localhost:5173](http://localhost:5173/). Leave this one terminal open. **Ctrl+C stops the launcher-owned processes.** It refuses occupied ports rather than killing existing services.
 
-On the website select **Live API**, **Last 24 hours (current time)**, and **Refresh every 30s**. Browse websites or download a file to see traffic arrive. Live capture uses its own persistent database, **`.sentinel/live.db`**. Existing demo databases and inherited database environment variables are not used by this launcher. Only an explicit argument changes the live database:
+On the website choose **Last 24 hours (current time)**; values update automatically. Browse websites or download a file to see traffic arrive. Live capture uses its own persistent database, **`.sentinel/live.db`**. Existing demo databases and inherited database environment variables are not used by this launcher. Only an explicit argument changes the live database:
 
 ```powershell
 .\start.cmd --database .\my-live-network.db
@@ -44,7 +44,7 @@ Keep `start.cmd` running. Use the dashboard; no second terminal or timestamps ar
 3. Wait until the devices you want say **Ready for review**. Demo requires at least six fully covered 10-second windows and three with device activity; allow about two minutes or longer for quiet devices. Standard requires thirty covered minute windows and five active windows. The last ten seconds are excluded to allow pending capture flushes to arrive.
 4. Click **Review proposed baselines**. Check destinations, protocols, active-window traffic statistics, coverage, and timing maturity. A short sample is provisional, even if it meets the minimum.
 5. Click **Approve this baseline** for each eligible device you have reviewed. Monitoring uses those fixed profiles. Other candidates remain unapproved. The approved history lists versions and training periods.
-6. Browse a different service or generate more traffic. Wait for a complete measurement window, the flush allowance, and the next analysis cycle. Select **Refresh every 30s** or click **Refresh**. Check **Alerts**, device details, and **Behavioral Analysis** for findings and supporting evidence.
+6. Browse a different service or generate more traffic. Wait for a complete measurement window, the flush allowance, and the next analysis cycle. The displayed values update automatically. Check **Alerts**, device details, and **Behavioral Analysis** for findings and supporting evidence.
 7. In Behavioral Analysis select a finding and click **Generate explanation**. **AI** means the configured provider answered; **Local template** means no provider was configured or a labeled fallback occurred. AI explains findings; it does not build the baseline. Configure AI in this same launcher terminal before startup using the optional setup below.
 8. Use **Relearn baseline** to explicitly start a replacement training period. Existing approved profiles continue monitoring until replacements are approved. **Cancel learning** discards candidates, not approved versions. Restarting `start.cmd` preserves sessions, approvals, findings, and history in `.sentinel/live.db`.
 
@@ -146,7 +146,7 @@ Leave this terminal running. Open [http://localhost:5173/](http://localhost:5173
 
 ## 5. Website: check the PCAP results
 
-Select **Live API**, click **Refresh**, and choose **24 hours ending at latest stored activity** for older captures.
+Choose **24 hours ending at latest stored activity** for older captures.
 
 1. **Dashboard:** device counts, baseline coverage, stored traffic graph, device-status wheel.
 2. **Devices:** select a device; inspect its observations, baseline, and findings.
@@ -154,7 +154,6 @@ Select **Live API**, click **Refresh**, and choose **24 hours ending at latest s
 4. **Network Map:** select a device to inspect recorded destinations. This is a logical view, not physical topology.
 5. **Behavioral Analysis:** select a device with findings, choose **Finding to explain**, then click **Generate explanation**. Expect **AI-GENERATED** with a model, or **LOCAL TEMPLATE** with any fallback reason. Changing the finding clears the previous explanation.
 7. **Settings / Service details:** inspect service configuration. Configure collection and AI in Terminal 1, then restart Go.
-8. **Design preview:** check the sample layouts, then return to **Live API**. Preview interactions do not update the backend.
 
 ## 6. Terminal 3: select a saved finding
 
@@ -325,7 +324,7 @@ cd "C:\path\to\Project-Sentinel\frontend"
 npm run dev
 ```
 
-Browse a few websites or perform a normal download. Open [localhost:5173](http://localhost:5173/), select **Live API**, **Last 24 hours (current time)**, and enable **Refresh every 30s**. Traffic and devices should update as dumpcap writes data. Alerts depend on differences from the saved baselines, not merely on receiving packets.
+Browse a few websites or perform a normal download. Open [localhost:5173](http://localhost:5173/), choose **Last 24 hours (current time)**. Values update automatically. Traffic and devices should update as dumpcap writes data. Alerts depend on differences from the saved baselines, not merely on receiving packets.
 
 `scheduled analysis skipped: no observations collected` means there is no new flushed activity for that cycle. The reader stays attached at EOF and resumes on appends. Capture-tool buffering can add delay. An incomplete baseline interval is compared using the recorded bytes so far; missing packets are not reconstructed.
 
@@ -340,15 +339,15 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\test-live-capture.
 
 W5-14: Fixture Evaluation & Export was removed from the website. The browser no longer requests /api/evaluation. Developer regression scores remain available through cmd/evaluate, cmd/evaluate-benchmark, and the diagnostic API. They are not live network accuracy scores; live FP/FN rates require independently labeled outcomes.
 
-W5-15: After restarting `start.cmd`, click a device name in the live baseline cards or approved history to open its device page. Devices and device details show observed MAC addresses and advertised DHCP/mDNS/LLMNR names. Enable refresh or click Refresh for new inventory metadata. Names appear only after a matching announcement is captured; devices that do not advertise a name retain their IP. Multiple observed MACs are shown as evidence rather than silently choosing one. Existing learning identity records are reused; no database reset is needed.
+W5-15: After restarting `start.cmd`, click a device name in the live baseline cards or approved history to open its device page. Devices and device details show observed MAC addresses and advertised DHCP/mDNS/LLMNR names. Inventory metadata updates automatically. Names appear only after a matching announcement is captured; devices that do not advertise a name retain their IP. Multiple observed MACs are shown as evidence rather than silently choosing one. Existing learning identity records are reused; no database reset is needed.
 
-W5-16: Restart `start.cmd` once for active identification. Observed on-link devices receive neighbor-table, system/reverse-DNS, mDNS reverse-PTR, UPnP and selected TCP-service checks. New devices are checked within the next scan cycle (30 seconds, plus probe time); retries are five minutes apart. Click **Refresh** or enable auto-refresh to see results. Manufacturer lookup uses the bundled offline IEEE registry. Private MACs and inferred device types are labeled accordingly. Open a device and use **Device label → Save label** to give it a stable name; saving a blank label restores the discovered name. Identification does not expose other devices' otherwise invisible traffic. The probes themselves generate small amounts of local traffic.
+W5-16: Restart `start.cmd` once for active identification. Observed on-link devices receive neighbor-table, system/reverse-DNS, mDNS reverse-PTR, UPnP and selected TCP-service checks. New devices are checked within the next scan cycle (30 seconds, plus probe time); retries are five minutes apart. Identification results update automatically. Manufacturer lookup uses the bundled offline IEEE registry. Private MACs and inferred device types are labeled accordingly. Open a device and use **Device label → Save label** to give it a stable name; saving a blank label restores the discovered name. Identification does not expose other devices' otherwise invisible traffic. The probes themselves generate small amounts of local traffic.
 
 W5-17: Choose **24 hours ending at latest stored activity**, then reload the browser: the selected window remains. Repeat with device filters/sorting/search, a selected device, expanded baseline sections, observation query forms and finding selections. Page and control choices are stored in this browser; scroll is restored in the same tab. Live data is fetched again. Refresh does not approve a baseline, submit a review or trigger an AI request. Clearing browser storage resets view preferences; server labels and baselines remain in the database.
 
 W5-18: Restart `start.cmd` for built-in subnet discovery. The dashboard shows scan phase, scope and responding-host count. Discovery-only devices have no captured traffic until real observations arrive. There is no external scanner to install.
 
-W5-19: Open **Devices** after identification finishes, then click **Refresh** (or enable auto-refresh). The list shows category, advertised model and evidence confidence. The local computer uses hardware/chassis information; printers use IPP Get-Printer-Attributes and mDNS model records. Android/eero/YoLink hostname classifications are labeled as inferences. Open a device for the supporting evidence and save a manual label if desired. An exact model is not invented when a device does not expose it. Laptop/IoT filters use the resulting classification groups.
+W5-19: Open **Devices** after identification finishes, values update automatically. The list shows category, advertised model and evidence confidence. The local computer uses hardware/chassis information; printers use IPP Get-Printer-Attributes and mDNS model records. Android/eero/YoLink hostname classifications are labeled as inferences. Open a device for the supporting evidence and save a manual label if desired. An exact model is not invented when a device does not expose it. Laptop/IoT filters use the resulting classification groups.
 ## W5-20 — Check address grouping
 
 1. Stop the launcher with Ctrl+C, then run `.\start.cmd` again.
@@ -427,7 +426,7 @@ frame MACs or matching hostnames alone do not prove that devices are identical.
    **Device type** to narrow the list; unknown devices stay Unknown.
 4. Toggle **Has open findings** independently. Refresh the page: selections persist.
 5. **Filters -> Status**: Online / Not recently seen / Not responding / Unverified.
-   Enable **Refresh every 30s** to watch changes without manual refresh.
+   Values update automatically; no manual refresh is required.
 6. Generate traffic from the monitored computer: it remains Online. A remote
    device's captured source traffic or successful discovery reply also qualifies.
 7. Disconnect a test device. Evidence expires after six minutes; two unsuccessful
@@ -544,10 +543,10 @@ The database must already exist; run the desktop launcher first if this is a fre
 3. **W6-07: complete release check.** Start Docker Desktop and wait for its engine, then run:
 
 ```powershell
-powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\check-release-week6.ps1
+powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\check-release-week8.ps1
 ```
 
-Expect `FULL RELEASE CHECK PASSED`. This checks regression suites, frontend lint/build, native and three-target cross-builds, CLI exports, temporary-database pruning and the container's API/static website/diagnostics.
+Expect `FULL RELEASE CHECK PASSED`. This checks all Go/JavaScript suites, frontend lint/Vitest/build, native and three-target cross-builds, CLI exports, temporary-database pruning, both AMD64/ARM64 container runtimes and the edge OCI archive.
 
 4. **W6-06: live diagnostics.** Start the website and keep this terminal running:
 
@@ -567,7 +566,7 @@ Browse a few websites, wait 10–20 seconds, then repeat the diagnostics command
 5. **Inspect the latest release report:**
 
 ```powershell
-$releaseReport = Get-ChildItem ".sentinel/release-week6-*/release.json" |
+$releaseReport = Get-ChildItem ".sentinel/release-week8-*/release.json" |
     Sort-Object LastWriteTime -Descending | Select-Object -First 1
 Get-Content -LiteralPath $releaseReport.FullName
 ```
@@ -577,7 +576,7 @@ A complete pass has `docker: passed` and `complete: true`. Audit exports and dia
 Optional: without Docker, run local checks only. This does not complete W6-07 validation:
 
 ```powershell
-powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\check-release-week6.ps1 -SkipDocker
+powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\check-release-week8.ps1 -SkipDocker
 ```
 
 Optional: disable automatic retention before starting Sentinel:
@@ -710,3 +709,60 @@ node .\scripts\collect-defense-evidence.mjs
 ```
 
 This writes a fresh synthetic evidence bundle under `.sentinel/defense-...`; it does not modify live network data.
+
+
+## Instant isolated presentation demo (W8-03)
+
+```powershell
+.\start.cmd --demo-seed
+```
+
+Starts empty at http://127.0.0.1:8080/ in a new isolated database. Synthetic devices and traffic arrive over time; train, review and approve baselines manually. No historical baselines or findings are loaded. See [the live simulation walkthrough](demo-script.md) for arrival patterns, event rates and real Critical prerequisites.
+
+Audit export uses the selected dashboard period for traffic and active inventory, plus the complete saved findings history shown by unfiltered Alerts. Risk counts, review outcomes, notes, notification states and evidence come from the saved records. Restart after code changes and export a new HTML file; previously downloaded reports remain snapshots. API: `GET /api/reports/summary?findings=all&format=html&start=...&end=...`. Omit `findings=all` for a period-only historical audit.
+
+## Live monitoring verification (W8-08)
+
+```powershell
+# All isolated live-feature regressions, including frontend checks.
+node scripts/check-live.mjs
+
+# Add real, filtered loopback capture (dumpcap/Npcap required).
+node scripts/check-live.mjs --capture
+
+# Start the actual network monitor afterward.
+.\start.cmd
+```
+
+Results: `.sentinel/live-check-*/result.json` and per-step logs. Tests use temporary databases. Learning/drift uses an accelerated clock; optional loopback capture uses actual packets from the verifier's own HTTP requests. See `docs/live-monitoring-verification.md` for thresholds, webhook configuration and capture limitations. Existing stored findings retain their original severity; newly detected findings include the new risk-policy explanation.
+
+
+### Shared learning and automatic updates (W8-09)
+
+```powershell
+.\start.cmd --demo-seed
+```
+
+The simulation now uses the live learning screen and backend. Choose the 10-second learning period, click Relearn baseline, wait about 90 seconds, review, tick individual profiles in the selection list and approve selected. Volume/destination deviations resume after learning and generate new findings through the same detector. Values update automatically; no refresh action is needed. Reset clears the isolated database and synthetic input resumes. See [the walkthrough](demo-script.md) for exact steps and external-integration limits.
+
+
+## Check discovery arrivals and simulation audit labels
+
+Three additional addresses respond to simulated discovery without initial capture history: `10.77.0.82`, `10.77.0.83` and `10.77.0.84`. The latter two start emitting captured traffic at 45 and 90 seconds after startup/reset, respectively; `.82` remains discovery-only. The Traffic analysis coverage counts and per-address history update through the shared API as batches are saved (normally within the next five seconds).
+
+Optional AI settings (`SENTINEL_LLM_API_KEY`, `SENTINEL_LLM_ENDPOINT`, `SENTINEL_LLM_MODEL`, `SENTINEL_LLM_TIMEOUT` and `SENTINEL_TIMEOUT`) are now preserved by the simulation launcher. Set them in the same terminal before `start.cmd --demo-seed`. Use `Read-Host "Paste API key" -AsSecureString`: the quoted text is a prompt, not where the key goes. Paste the key when prompted. Clicking Generate explanation sends limited synthetic finding evidence to that configured provider. No key means local templates; provider failures retain the shared labeled fallback. No explanation request runs automatically.
+
+Simulated name/model responses take 3–5 seconds per address. The shared discovery engine checks up to four addresses concurrently, so early arrival bursts show both waiting and active checks. Subnet responses establish presence only; they do not pre-fill the name/type results of unfinished identification. The identification progress bar is visible while these checks are outstanding and returns to monitoring afterward. This response delay applies only to simulated input, not live network requests.
+
+Stop the previous launcher with Ctrl+C, then run from the project root:
+
+```powershell
+.\start.cmd --demo-seed
+```
+
+1. Open `http://127.0.0.1:8080/`. The fresh simulation starts empty; addresses arrive quickly, then more slowly. No baseline is approved automatically.
+2. Expand **Identification activity details**. After the initial subnet search finishes, note its search pass/result. New addresses should still receive name/type checks without a new subnet-search pass. The main known-address total and identification workload update automatically. Fast checks can finish between updates; a long-running progress bar is not required.
+3. Click **Export audit HTML**. Open the newly downloaded file, not an older export. Its opening summary must start with **SIMULATED NETWORK DATA**, qualifying the report as generated walkthrough data rather than a real-network assessment.
+4. Print the HTML to PDF if desired. The same qualification must remain in the PDF.
+
+This uses an isolated simulation database and does not reset the live database. A new scheduled subnet search after its normal interval is expected; a new address alone should not restart it.

@@ -1,49 +1,79 @@
-# Week 6 release verification
+# Week 8 unified release verification
 
-Prerequisites: Go 1.26, supported Node/npm, frontend dependencies (`npm ci` in
-`frontend` for a fresh checkout), and a running Docker engine for full checks.
+Prerequisites: the Go version required by `go.mod`, supported Node/npm, frontend
+dependencies (`npm ci` in `frontend` for a fresh checkout), and a running Docker
+engine with Buildx and ARM64 emulation/native support for full checks. Base-image
+pulls and uncached dependencies may require Internet access. No host capture is
+required for these fixture checks.
 
 ```powershell
-powershell -File .\scripts\check-release-week6.ps1
+powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\check-release-week8.ps1
 ```
 
 ```sh
-sh scripts/check-release-week6.sh
+sh scripts/check-release-week8.sh
 ```
 
-The shared Node runner checks JavaScript regressions, uncached Go tests, frontend
-lint/build, native CLIs and static cross-builds of all commands for linux/amd64,
-linux/arm64 and windows/amd64. An isolated fixture backend verifies the packaged
-website, diagnostics, JSON/Markdown audit exports and preview/apply pruning on a
-temporary database. It removes inherited SENTINEL configuration, sends no real
-webhook, and stops only its own child. Real captures, live databases and existing
-services are not used. Cross-build success is not execution validation on those
-operating systems or architectures.
+The shared Node runner works from any current directory. It performs:
 
-Docker checks build the image, then run a fixture container without host
-networking, published ports, capture/device mounts or extra capabilities. API
-health, website and SQLite diagnostics are checked on container loopback. This
-validates packaging, not live capture visibility/performance on every Docker host.
-The image includes `sentinel-prune`. Production Compose still defaults to a
-NetFlow v5 receiver requiring an exporter; it does not capture the entire LAN.
+1. Docker preflight (full mode) and toolchain version recording.
+2. All JavaScript regression tests in `scripts/`.
+3. Uncached Go tests across `./...`, with a five-minute per-package timeout.
+4. Frontend lint, **Vitest (`npm test`)**, and production build as separate stages.
+5. Native CLI builds and static cross-builds of **all** `cmd/` tools for
+   Linux AMD64, Linux ARM64 and Windows AMD64.
+6. An isolated fixture backend on a temporary loopback port: health, SQLite
+   diagnostics, static website, JSON/Markdown/HTML audit exports and pruning
+   preview/apply against the run's disposable database.
+7. The shared edge packaging check: builds and loads AMD64/ARM64 images, runs
+   each architecture's fixture service, API/static website/SQLite diagnostics
+   and HTML export, then exports a two-platform OCI archive. Containers have no
+   external network, host mounts, published ports or additional capabilities.
+   The unified check also rejects images with root/unspecified configured users.
 
-Reports and disposable artifacts are saved in ignored `.sentinel/release-week6-*`
-folders. `release.json` records passed steps, Docker status and `complete`.
-Command failure returns a nonzero status. Missing Docker fails a full run before
-other checks. Explicitly partial checks are available:
+Inherited `SENTINEL_*` settings are removed from fixture subprocesses, preventing
+real capture sources, credentials and webhook configuration from entering the
+smoke server. Inherited Go cross-compilation settings are removed before tests;
+build targets are selected explicitly. Only the checker-owned fixture process and
+containers are stopped. Live databases, existing services and router settings are
+not modified. Images and evidence archives remain available after the checks.
+
+## Reports and failure handling
+
+Each invocation writes a new ignored `.sentinel/release-week8-*/release.json`.
+It includes platform/tool versions, per-step `running`/`passed`/`failed`/`skipped`
+state, timestamps, durations, step log filenames, Docker status and `complete`.
+Logs retain test output and build warnings for diagnosis. Edge results/archive
+paths are linked through `edge` in the successful full report.
+
+A missing/stopped Docker engine fails full mode early and produces a failed
+preflight record. Command failures/timeouts return nonzero and preserve partial
+results. A failed stage is not a pass. The command timeout is ten minutes, with
+separate shorter readiness/runtime limits in fixture/edge checks. Allow several
+minutes for initial compilation and multi-platform image builds.
 
 ```powershell
-powershell -File .\scripts\check-release-week6.ps1 -SkipDocker
+powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\check-release-week8.ps1 -SkipDocker
 ```
 
 ```sh
-sh scripts/check-release-week6.sh --skip-docker
+sh scripts/check-release-week8.sh --skip-docker
 ```
 
-Partial success prints **LOCAL CHECKS PASSED; DOCKER NOT VERIFIED** and records
-`complete:false`. It is not a complete container release. Images created by full
-runs remain available for inspection; containers use `--rm`. The scripts do not
-install Docker or alter host firewall settings.
+Partial success prints **LOCAL CHECKS PASSED; DOCKER NOT VERIFIED**, records
+`docker: skipped`, an explicitly skipped edge stage, and `complete: false`.
+Only a successful full run prints **FULL RELEASE CHECK PASSED** and records
+`docker: passed` / `complete: true`. Legacy `check-release-week6.ps1`, `.sh` and
+`.mjs` delegate to this suite and accept the same skip option. Their reports now
+use the Week 8 directory/schema; consumers expecting a list of step-name strings
+must adapt to the structured `steps` objects (`schemaVersion: 2`).
+
+A full pass establishes regression and packaging checks on this host. It does not
+establish physical Raspberry Pi performance, live whole-network visibility,
+lossless capture, real-world detection accuracy or independent accessibility
+certification. ARM64 may execute under emulation. `physicalHardwareTested` remains
+false. Inspect warnings and the evidence limitations before declaring deployment
+readiness. See [edge deployment](edge-deployment.md).
 
 ## Retention and telemetry
 
@@ -64,26 +94,29 @@ NetFlow counts flow records rather than their contained packets. Capacity
 rejections can be recovered by flush/retry. `droppedRecords` counts unrecoverable
 retry rejections. Flush failures may involve additional unquantified loss.
 OS/Npcap/socket drops are not measured. Webhook success means successful HTTP
-response, not proof a person received the notification. Telemetry discloses no
-secrets, webhook URLs or filesystem paths and follows configured read auth.
+response, not proof a person received the notification. Telemetry follows configured read auth. Backend webhook URL sanitization is
+tracked separately in W8-01; do not expose diagnostics publicly before that
+work is verified.
 
 ## Validation status
 
-Full release verification passed October 29, 2026 (local time), using the
-PowerShell entry point with Docker enabled. JavaScript and Go regression suites,
-frontend lint/build, native binaries, Linux amd64/arm64 and Windows amd64
-cross-builds, fixture API/static website/diagnostics, audit JSON/Markdown exports,
-and pruning preview/apply passed. Docker image build and isolated container
-API/static website/SQLite diagnostics checks also passed.
+Week 8 full verification passed November 10, 2026 (America/Los_Angeles), using
+PowerShell with Docker enabled. All Go and JavaScript regressions, all 40 frontend
+tests, lint/build, native and three-target cross-builds, fixture exports/storage
+smoke, AMD64 and emulated ARM64 container runtime, non-root image checks and the
+multi-platform OCI archive passed.
 
-Report: `.sentinel/release-week6-2026-10-30T04-31-02-196Z-24776/release.json`
-records `docker: passed` and `complete: true`. W6-07 is done.
+Report: `.sentinel/release-week8-2026-11-11T02-37-53-996Z-26620/release.json`
+records `docker: passed` / `complete: true`. The legacy PowerShell command with
+`-SkipDocker` also passed and correctly recorded partial status in
+`.sentinel/release-week8-2026-11-11T02-40-19-302Z-26232/release.json`.
+An initial full run with Docker stopped failed preflight as intended and retained
+its failure report. POSIX wrapper syntax was checked in an isolated Linux shell;
+the complete orchestration was executed on Windows, not a native Linux host.
 
-The verified image runs as its non-root user without baked-in file capabilities.
-Requiring NET_ADMIN file capabilities prevented startup with Docker's default
-capability bounding set (`operation not permitted`); capture privileges should
-be granted by deployment configuration only when needed. This fixture check does
-not establish live host-interface capture or whole-network visibility.
-
-Cross-build success does not establish execution on every target OS or device.
-Tests use isolated fixture databases; the live network database is not pruned.
+The frontend build still emits the existing >500 kB chunk warning (W9-01). It is
+retained in the build log, not suppressed. Physical ARM64 deployment and live
+capture visibility/performance remain separate field checks. The image runs as
+its configured non-root user with all capabilities dropped during fixture smoke.
+These ignored machine-local report files must be attached separately if distributing
+verification evidence outside this checkout.

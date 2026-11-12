@@ -3,6 +3,15 @@
 Target: 10 minutes plus questions. Use [the synthesis](project-synthesis.md) for
 results and limitations; use [the command guide](demo.md) for setup details.
 
+## Fast deterministic alternative (W8-03)
+
+Run `.\start.cmd --demo-seed` for a prepared offline walkthrough with all four
+findings immediately available at http://127.0.0.1:8080/. Follow
+[the isolated demo guide](demo-script.md). Clearly identify it as synthetic; use
+this instead of the live launch/learning steps below when time or Wi-Fi is limited.
+It uses the real detector with authored profiles, simulated notification outcomes,
+local explanation fallback and no live collector. Do not present it as field data.
+
 ## Before presenting
 
 1. Install the documented Go/Node/Wireshark/Npcap dependencies. For Docker checks,
@@ -146,7 +155,7 @@ go test -count=1 -timeout 5m ./internal/evaluate ./internal/detect ./internal/le
 npm --prefix frontend test
 
 # Full existing release checks, including Docker.
-powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\check-release-week6.ps1
+powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\check-release-week8.ps1
 
 # Multi-platform packaging checks; ARM64 execution uses emulation on AMD64.
 powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\check-edge.ps1
@@ -154,8 +163,8 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\check-edge.ps1
 
 Expected: evidence saved under a new `.sentinel/defense-...` directory; Go/frontend
 tests pass; release and edge reports record successful required stages. A timeout
-or skipped stage is not a pass. The release script's historical week-6 name remains
-the current release-check entry point. Tests use isolated stores; don't substitute
+or skipped stage is not a pass. The Week 8 runner includes frontend tests and multi-platform edge packaging;
+legacy Week 6 entry points forward to it. Tests use isolated stores; don't substitute
 the live DB for fixture/pruning test databases.
 
 ## Questions to prepare for

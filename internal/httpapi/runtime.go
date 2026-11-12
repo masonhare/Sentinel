@@ -1,6 +1,8 @@
 package httpapi
 
 import (
+	"crypto/sha256"
+	"fmt"
 	"net/http"
 	"strings"
 
@@ -10,6 +12,8 @@ import (
 // RegisterRuntime exposes effective non-secret configuration for inspection.
 // It does not mutate configuration or expose database filesystem paths.
 func (s *Server) RegisterRuntime(cfg config.Config) {
+	// Set provenance during route configuration, before serving requests.
+	s.simulation = cfg.DemoMode
 	s.Router.HandleFunc("/api/runtime", func(w http.ResponseWriter, r *http.Request) {
 		if !readMethod(w, r) {
 			return
@@ -34,8 +38,18 @@ func (s *Server) RegisterRuntime(cfg config.Config) {
 				collector = "none"
 			}
 		}
-		writeJSON(w, 200, map[string]any{
-			"service": cfg.ServiceName, "environment": cfg.Environment, "port": cfg.Port,
+		session := ""
+		if cfg.DemoMode {
+			session = fmt.Sprintf("%x", sha256.Sum256([]byte(cfg.DatabasePath)))
+		}
+		collectionAvailable := cfg.DemoMode || (collector == "pcap" && cfg.PCAPStream) || collector == "netflow"
+		sourceLabel := ""
+		if cfg.DemoMode {
+			sourceLabel = "Synthetic observation stream"
+		}
+		writeJSON(w, 200, map[string]any{"demoSession": session,
+			"networkCollectionAvailable": collectionAvailable, "collectorLabel": sourceLabel,
+			"demoMode": cfg.DemoMode, "service": cfg.ServiceName, "environment": cfg.Environment, "port": cfg.Port,
 			"requestTimeout": cfg.Timeout.String(), "analysisInterval": cfg.AnalysisInterval.String(),
 			"scheduledAnalysis": cfg.AnalysisInterval > 0, "observationStorage": storage,
 			"baselineStorage": storage, "findingStorage": storage, "collector": collector,

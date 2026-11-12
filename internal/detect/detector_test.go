@@ -78,7 +78,11 @@ func TestDetectorNormalAndChangedFixtures(t *testing.T) {
 			if err := got[0].Validate(); err != nil {
 				t.Fatal(err)
 			}
-			if got[0].Status != core.StatusDetected || got[0].Risk != core.RiskMedium || !reflect.DeepEqual(got[0].Evidence, scenario.Observations) {
+			expectedRisk := core.RiskLow
+			if scenario.Name == "volume-spike" {
+				expectedRisk = core.RiskMedium
+			}
+			if got[0].Status != core.StatusDetected || got[0].Risk != expectedRisk || !reflect.DeepEqual(got[0].Evidence, scenario.Observations) {
 				t.Fatal("incorrect change fields", got[0])
 			}
 			again, err := d.Detect(ctx, scenario.Observations, window, window.Add(time.Hour), now)

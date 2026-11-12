@@ -21,6 +21,14 @@ const mockChange: ApiChange = {
 };
 
 describe('NotesEditor', () => {
+  it('shows live saved notes while preserving an unsaved draft', () => {
+    const {rerender}=render(<NotesEditor change={{...mockChange,notes:'Initial note'}} onSaved={()=>{}}/>);
+    rerender(<NotesEditor change={{...mockChange,notes:'Updated elsewhere'}} onSaved={()=>{}}/>);
+    expect(screen.getByPlaceholderText(/what did you find/i)).toHaveValue('Updated elsewhere');
+    fireEvent.change(screen.getByPlaceholderText(/what did you find/i),{target:{value:'My unsaved work'}});
+    rerender(<NotesEditor change={{...mockChange,notes:'Another server update'}} onSaved={()=>{}}/>);
+    expect(screen.getByPlaceholderText(/what did you find/i)).toHaveValue('My unsaved work');
+  });
   beforeEach(() => {
     vi.clearAllMocks();
     localStorage.clear();
@@ -126,12 +134,12 @@ describe('NotesEditor', () => {
     expect(announcement).toHaveTextContent('Notes cleared');
   });
 
-  it('disables inputs and buttons in preview mode', () => {
+  it('disables inputs and buttons when disabled', () => {
     render(<NotesEditor change={mockChange} onSaved={() => {}} disabled={true} />);
 
     expect(screen.getByPlaceholderText(/saved in this browser/i)).toBeDisabled();
     expect(screen.getByPlaceholderText(/what did you find/i)).toBeDisabled();
     expect(screen.getByRole('button', { name: /save notes/i })).toBeDisabled();
-    expect(screen.getByText(/notes editing is disabled in preview mode/i)).toBeInTheDocument();
+    expect(screen.getByText(/notes editing is disabled/i)).toBeInTheDocument();
   });
 });

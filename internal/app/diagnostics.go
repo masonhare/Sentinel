@@ -51,5 +51,6 @@ func (a *App) Diagnostics(ctx context.Context) (health.Diagnostics, error) {
 	if a.alertDispatcher != nil {
 		r.Dispatcher = a.alertDispatcher.Diagnostics()
 	}
+
 	return r, ctx.Err()
 }

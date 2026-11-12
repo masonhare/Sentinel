@@ -182,7 +182,7 @@ npm run dev
 ```
 
 Open the Local URL printed by Vite, normally <http://localhost:5173>. Keep both
-terminals running. Select **Live API**, not **Design preview**. The frontend proxies
+terminals running. The frontend proxies
 `/api` to port 8080. If either port is occupied, stop your earlier process; avoid
 silently switching ports without also updating proxy/CORS settings.
 
