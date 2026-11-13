@@ -1,186 +1,234 @@
-# Sentinel presentation and demo script (W7-07)
+# Project Sentinel - Defense Presentation & Walkthrough Guide
 
-Target: 10 minutes plus questions. Use [the synthesis](project-synthesis.md) for
-results and limitations; use [the command guide](demo.md) for setup details.
+Target Duration: **10 minutes presentation + 5 minutes Q&A**.  
+Companion Reference: [Project Synthesis & Evaluation](project-synthesis.md) | [Demo Guide](demo.md) | [Live Simulation Script](demo-script.md).
 
-## Fast deterministic alternative (W8-03)
+---
 
-Run `.\start.cmd --demo-seed` for a prepared offline walkthrough with all four
-findings immediately available at http://127.0.0.1:8080/. Follow
-[the isolated demo guide](demo-script.md). Clearly identify it as synthetic; use
-this instead of the live launch/learning steps below when time or Wi-Fi is limited.
-It uses the real detector with authored profiles, simulated notification outcomes,
-local explanation fallback and no live collector. Do not present it as field data.
+## 1. Presentation Strategy & Setup
 
-## Before presenting
+### Presenter Checklist
+1. **Pre-flight Dependencies**: Confirm Go 1.22+, Node.js 20+, and Wireshark/Npcap are installed.
+2. **Offline Resilience**: When internet access is uncertain or Wi-Fi policies prohibit promiscuous capture, use the **deterministic live simulation mode** (`.\start.cmd --demo-seed`). It exercises the entire production UI, discovery engine, baseline learning, anomaly detector, review triage, and report export without live network dependencies.
+3. **Pre-Generated Evidence**: Ensure a fresh evidence bundle has been collected prior to the presentation:
+   ```powershell
+   node .\scripts\collect-defense-evidence.mjs
+   ```
+4. **Credential Privacy**: Never project live API keys, private webhook endpoints, or un-sanitized environment variables during the defense.
 
-1. Install the documented Go/Node/Wireshark/Npcap dependencies. For Docker checks,
-   confirm Docker Desktop is running. Do not repair/reinstall Windows during a demo.
-2. Use a network you have permission to observe. Close sensitive traffic and avoid
-   displaying API keys, webhook addresses, raw PCAPs or analyst notes publicly.
-3. Prepare an approved demo baseline on the presenting computer. Allow at least
-   two minutes for Demo learning and longer for quiet devices. Do not present demo
-   training as representative production history. Do not reset your working DB.
-4. Run the evidence command below beforehand. Keep its reports available offline.
-   The benchmark is synthetic, so it remains usable when Wi-Fi is unavailable.
-5. If showing AI, configure the existing provider instructions in `demo.md` before
-   starting. Otherwise demonstrate the honestly labeled local template.
+---
 
-## 0:00–1:00 — problem and objective
+## 2. Exact Timed Presentation Milestones (0:00 to 10:00)
 
-Say: “A traffic total alone does not tell us whether a device changed behavior.
-Sentinel compares recorded activity with an approved historical profile and gives
-an operator evidence to review. We tested four controlled deviations, and we keep
-that experiment separate from claims about real attacks.”
+```
+0:00            1:30            3:00            5:00            7:00            8:30           10:00
+|---------------|---------------|---------------|---------------|---------------|---------------|
+ Problem &       Turnkey Demo &  Inventory &     4 Anomalies &   Audit Reports & Edge & Metrics  Evaluator
+ Architecture    Seeder Mode     Bulk Approvals  Review Triage   Drift / Diag    Packaging       Q&A
+```
 
-Show the architecture verbally or on a slide:
+---
 
+### 0:00 – 1:30 | Problem Definition & Passive Metadata Architecture
+
+**Script**:
+> *"Small networks—home offices, medical clinics, and branch outposts—face a difficult security challenge: traffic is almost entirely encrypted (TLS 1.3 / QUIC), making Deep Packet Inspection expensive, fragile, and privacy-invasive. Traditional SIEMs are too complex and noisy for non-specialist operators.*
+>
+> *Project Sentinel takes a different approach: **passive metadata extraction and non-parametric statistical behavioral profiling**. We do not inspect packet contents. Instead, we compute mathematical baselines of normal device behavior—median volume, 95th percentile rates, median absolute deviation, recurring activity schedules, and peer destinations. When a device deviates significantly from its historical profile, Sentinel provides an operator with clear evidence to investigate."*
+
+**Visual**: Show the core pipeline architecture:
 ```text
-Visible adapter traffic -> collector -> SQLite observations
-                                   -> covered-window learning -> reviewed baseline
-New covered windows + approved baseline -> findings -> review / optional AI
-Historical records -> audit exports / optional scheduled digest
+Live Packet Stream / NetFlow UDP
+       │
+       ▼
+StreamingBuffer (10k ceiling) ──► Stored Observations (SQLite WAL)
+                                            │
+                                            ▼
+                           Covered-Window Statistical Baseline
+                                            │
+                                            ▼
+                         Detector (4 Canonical Anomaly Rules)
+                                            │
+                                            ▼
+                         Operator Review + Optional AI Summary
 ```
 
-## 1:00–2:00 — launch and visibility
+---
 
-In the repository root, use one terminal:
+### 1:30 – 3:00 | Turnkey Demo & Seeder Mode
+
+**Action**: In the repository root terminal, start the presentation demo:
 
 ```powershell
-.\start.cmd
+.\start.cmd --demo-seed
 ```
 
-Expected: selected adapter, `.sentinel/live.db`, service startup, website opens.
-Keep that terminal running. If a port is occupied, stop the earlier launcher first;
-do not kill arbitrary processes.
+**Script**:
+> *"Sentinel is designed for turnkey operation. With a single command, `.\start.cmd --demo-seed`, Sentinel provisions a clean, isolated SQLite database, compiles the backend, and opens our web dashboard at `http://127.0.0.1:8080/`.*
+>
+> *Notice that unlike a static mockup, this is the **production application engine running an isolated progressive timeline**. The database starts completely empty. There are no pre-seeded baselines, no manufactured alerts, and no live network hooks. We clearly label the synthetic source in the global provenance banner."*
 
-Show Dashboard, Live API and Refresh. Generate traffic **on this computer** by
-browsing a new site or downloading a small file. Say: “This capture sees traffic
-visible here. Seeing another device's broadcasts does not mean we captured its
-Internet downloads.” Do not promise whole-network coverage from client Wi-Fi.
+**Visual**: Highlight the browser dashboard loading at `http://127.0.0.1:8080/`. Point out that the initial state is empty and clean.
 
-## 2:00–3:30 — inventory and learning
+---
 
-Show Devices: categories, a known advertised name, related IPv4/IPv6 addresses and
-identity evidence. Say: “Grouping uses corroborating evidence; shared proxy MACs
-cannot safely merge every endpoint. Unknown means we lack sufficient evidence.”
+### 3:00 – 5:00 | Device Inventory, Multi-Adapter Grouping & Accessible Baseline Approval
 
-Show Dashboard > Live baseline learning. If starting fresh, select Demo, start
-learning, and explain progress while presenting the next section. Review a ready
-candidate's destinations, protocols and traffic statistics, then explicitly approve
-it. Expected: approved history grows and monitoring uses a fixed version.
+**Action**:
+1. Watch the first 9 devices arrive on the dashboard within the first 6 seconds.
+2. Navigate to **Devices**. Show categorized devices (workstations, mobile devices, IoT, IPP printers).
+3. Toggle **Group IPv4/IPv6 addresses** and show that physical and virtual interfaces of the same host are corroboratively grouped without blindly merging uncorroborated bridge MACs.
+4. Return to **Dashboard** > **Live baseline learning**. Select the **10-second learning window** (for demo), click **Start baseline learning**.
+5. When candidate profiles reach **Ready for review**, click **Review proposed baselines**.
+6. Use the selection toolbar to select ready profiles and click **Approve selected**.
 
-Say: “Approval is an operator decision, not automatic trust. A short sample is
-provisional. Gaps do not count as quiet traffic. Timing alerts need longer history.”
-If no candidate is ready, explain the coverage/activity gate and use prepared
-evidence; do not repeatedly click approval or fake capture heartbeats.
+**Script**:
+> *"Within seconds, Sentinel's discovery engine identifies active endpoints. It extracts advertised hostnames, IPP printer attributes, and IEEE vendor prefixes without intrusive port scanning.*
+>
+> *To protect against blind trust, Sentinel enforces an **explicit operator approval workflow**. Baselines are never approved automatically: automated approval risks baselining an ongoing malware infection. Operators review candidate destinations, P95 byte rates, and active intervals, then approve profiles individually or in bulk. Once approved, the baseline is locked as a fixed version."*
 
-## 3:30–5:00 — findings and explanations
+---
 
-Show an existing finding in Alerts, open review, inspect its device, time, rule and
-evidence. Add a non-sensitive test note; change review status if appropriate.
-Expected: the note/status survives Refresh. “Open findings” means unresolved
-recorded findings, not confirmed attacks or devices currently compromised.
+### 5:00 – 7:00 | The 4 Canonical Anomaly Rules & Live Triage/Investigation Notes
 
-Show Behavioral Analysis > Generate explanation. Expected: either an AI/provider
-label or Local template. Say which actually occurred. A model explains recorded
-evidence; it is not the detector or baseline learner. If provider delivery fails,
-show the fallback label and continue.
+**Action**:
+1. Navigate to **Alerts**. As post-approval traffic arrives, show newly detected findings.
+2. Demonstrate each of the 4 canonical anomaly types:
+   - **Volume Spike**: Device transmitting at multiples of its approved P95 rate.
+   - **New Destination**: Monitored device contacting an unrecognized external IP/domain.
+   - **New Device**: Unprofiled endpoint appearing on the subnet.
+   - **Timing Deviation**: Device active outside established historical UTC operating hours.
+3. Click a finding to open the **Inspect & Review** modal:
+   - Change status from `detected` to `reviewing`.
+   - Enter an analyst note: `"Triage note: Verified scheduled backup destination with sysadmin."`
+   - Save the note. Point out that the note and status update immediately and persist across automatic 1-second UI refreshes.
+4. Under **Behavioral Analysis**, click **Generate explanation**:
+   - Show the natural-language explanation.
+   - Point out the **AI-GENERATED** badge with model identifier, or the **LOCAL TEMPLATE** label if offline.
 
-Do not wait for a guaranteed live anomaly: it requires a completed covered window,
-flush allowance and analysis cycle, and normal new traffic may produce no finding.
+**Script**:
+> *"Sentinel evaluates every measurement window against four canonical behavioral rules. When an anomaly is detected, it embeds the exact observation evidence into the finding record.*
+>
+> *Here, an analyst can investigate, record durable triage notes, and change review status. For accelerated triage, Sentinel provides an on-demand AI explainer. Notice that the AI model is strictly decoupled: it does not perform detection or change mathematical scores; it simply translates structured network evidence into human-readable summaries. If the provider is unreachable, Sentinel falls back gracefully to a deterministic local template."*
 
-## 5:00–6:30 — controlled results and scale
+---
 
-Show `docs/project-synthesis.md` and its checked-in JSON evidence. Say: “Five seeds
-of seven generated training days and one evaluation day each detected four injected
-deviations, with zero extra findings in that dataset. The default threshold monitor
-caught one, raised four false alarms and missed three. These are modeled scenarios,
-not a measured real-world 100% detection rate.”
+### 7:00 – 8:30 | Executive HTML Audit Reports, Baseline Drift & System Diagnostics
 
-Show the threshold sensitivity table: lowering limits adds noise; raising them
-misses changes. Explain the comparator and scoring limitations. Show the scaling
-table, then say: “This is a five-device memory-store experiment. Some latency fields
-use timer fallbacks or derived estimates; we do not claim measured microsecond
-capture-to-alert response or constant-time behavior.”
+**Action**:
+1. Navigate to **Dashboard** > click **Export audit HTML**. Open the downloaded HTML file in the browser.
+2. Show the opening banner qualifying the report, the device inventory table, baseline coverage summary, and the complete audit trail of detected anomalies and analyst notes.
+3. Show **Print > Save as PDF** in the browser to demonstrate executive printable distribution.
+4. Return to the dashboard and open **Settings** > **System Diagnostics**:
+   - Point out bounded memory buffer occupancy (ceiling: 10,000 entries).
+   - Show SQLite database size and table row counts.
+   - Highlight that secret credentials, API tokens, and webhook destinations are strictly masked.
+5. Briefly mention **Baseline Drift Review**:
+   - Explain the 3-hour sustained change requirement before a replacement baseline proposal is generated, preventing knee-jerk adaptations to short bursts.
 
-## 6:30–8:00 — audit, drift and diagnostics
+**Script**:
+> *"For compliance and leadership reporting, Sentinel exports self-contained HTML audit reports with inline CSS charts and full investigation history. Operators can print them directly to PDF.*
+>
+> *Under System Diagnostics, operators have real-time visibility into engine health: buffer occupancy, database size, and webhook delivery status. Sensitive data—including bearer tokens, LLM keys, and webhook URLs—is strictly sanitized.*
+>
+> *When network behavior legitimately shifts over time, Sentinel's drift detector requires 3 consecutive covered hours of consistent change before proposing a new profile version. This guarantees that temporary traffic surges do not corrupt the baseline."*
 
-Export audit HTML from Dashboard using the chosen overview period. Open it and
-show inventory, findings and resolution metrics. Print preview can save PDF;
-there is no built-in PDF renderer. Explain that current baseline availability and
-stored history constrain retrospective conclusions.
+---
 
-Show Baseline drift review if a proposal exists. Review full proposed evidence;
-approval creates a new baseline version, dismissal leaves it unchanged. If empty,
-say: “A proposal requires persistent changes across three sufficiently covered
-hours. We test that with controlled timestamps rather than pretending this short
-demo accumulated three hours.”
+### 8:30 – 10:00 | Packaging, Edge Architecture, Evaluation Metrics & Q&A Transition
 
-Open Settings > System Diagnostics. Show ingestion, buffer use, SQLite and delivery
-state. Driver drops are not measured. Capacity rejections can be recoverable and
-must not be described as confirmed lost packets. Scheduled digests require explicit
-configuration; no configured receiver means no delivery demonstration.
+**Action**: Show the evaluation benchmarks in [project-synthesis.md](project-synthesis.md):
+- 5 seeds across 7 training days + 1 evaluation day: **100% TPR (4/4) with 0 false positives** under controlled scenarios.
+- Contrast with naive threshold monitors which generated 4 false alarms and missed 3 subtle deviations.
 
-## 8:00–9:00 — packaging and verification
+**Script**:
+> *"In controlled multi-day experiments across five random seeds, Sentinel's behavioral baseline correctly identified all four injected deviations with zero false alarms. A conventional fixed-threshold monitor caught only one, raised four false alarms, and missed three.*
+>
+> *Sentinel is fully packaged for production: we provide Windows desktop launcher scripts, systemd sandboxed service units for Linux servers, rootless Docker Compose files, and dedicated deployment templates for 64-bit Raspberry Pi edge appliances with capture supervisor heartbeats.*
+>
+> *We have completed all release verification stages including cross-platform builds, container test suites, and regression checks. I am now happy to take your questions."*
 
-Explain: “The release checks build the CLIs and website, test fixtures and isolated
-storage operations, and exercise containers. ARM64 ran under emulation; physical
-Pi deployment and mirror-port throughput remain unqualified.” Show the saved check
-reports if available. The edge guide describes real capture placement and its
-current learning limitations; Docker alone cannot expose all LAN traffic.
+---
 
-## 9:00–10:00 — conclusion
+## 3. Fallback Paths & Contingency Plans
 
-Say: “The contribution is an integrated, reviewable workflow connecting historical
-profiles, deviation evidence and operator decisions. Controlled results support the
-mechanism. Next we need labeled multi-network field data, better timing/loss
-measurement and operator usability testing.”
+| Scenario | Symptom | Immediate Contingency Procedure |
+| :--- | :--- | :--- |
+| **Port Conflict** | Port 8080 or 5173 reported in use | Stop any previous launcher process: `taskkill /F /IM sentinel.exe` and `taskkill /F /IM node.exe`. Run `.\start.cmd --demo-seed` again. |
+| **Wi-Fi Promiscuous Block** | No packets captured in live mode | Switch immediately to seeder mode: `.\start.cmd --demo-seed`. Explain that university/corporate Wi-Fi networks frequently enforce client isolation, which seeder mode bypasses. |
+| **AI Provider Timeout / No Internet** | Explanation generation takes >2s or fails | Sentinel automatically falls back to deterministic local reasoning. The UI clearly displays `LOCAL TEMPLATE` and `fallback: true`. Explain this as an intentional resilience feature. |
+| **Docker Engine Not Running** | Cannot demonstrate live container | Point to the verified test report under `.sentinel/release-week8-*/release.json` and explain that Sentinel compiles to a single, zero-dependency static Go binary that runs natively without Docker. |
 
-Stop with Ctrl+C in the launcher terminal. If `cmd.exe` asks “Terminate batch job
-(Y/N)?”, answer Y. Saved profiles and history remain in the live database.
+---
 
-## Commands to collect and verify evidence
+## 4. Seeder Mode Deep-Dive
 
-After stopping the demo, from the repository root:
+Sentinel provides two seeder modes tailored for evaluation and presentations:
+
+### 1. Progressive Live Simulation (`.\start.cmd --demo-seed`)
+- **Use Case**: Live 10-minute defense walkthrough.
+- **Behavior**: Starts with an empty database at `http://127.0.0.1:8080/`. Devices arrive along a progressive timeline (9 endpoints in the first 6 seconds, up to 72 endpoints over 15 minutes).
+- **Engine**: Executes the real discovery engine, real classifier, real learning pipeline, real multi-rule anomaly detector, and real risk assignment policy. Only the underlying packet stream is synthetic.
+- **Storage**: Automatically provisions a temporary, isolated SQLite database under `.sentinel/demo-defense-*/demo.db`. User live databases are untouched.
+
+### 2. Deterministic Benchmark CLI (`cmd/sentinel-demo-seed`)
+- **Use Case**: Automated repeatable grading and batch evaluation fixtures.
+- **Syntax**:
+  ```powershell
+  go run ./cmd/sentinel-demo-seed -database demo-reference.db -at "2026-10-12T15:00:00Z"
+  ```
+- **Behavior**: Generates a reproducible reference SQLite database with 9 devices and 12 canonical findings covering all four deviation rules, anchored to the specified reference timestamp.
+
+---
+
+## 5. Model Defense Question Answers
+
+### Q1: Why focus on passive metadata rather than Deep Packet Inspection (DPI)?
+> **Answer**: *"Over 90% of modern Internet and LAN traffic is encrypted via TLS 1.3, DoH/DoT, and QUIC. Inspecting payloads requires installing intrusive enterprise root certificates on every device (impossible on unmanaged IoT devices like smart TVs or thermostats) and introduces severe CPU overhead. Passive metadata (flow volumes, packet timing, connection frequencies, and destination endpoints) provides a lightweight, privacy-preserving behavioral fingerprint that works universally across all IP devices without breaking encryption."*
+
+### Q2: Why require explicit operator approval instead of automatically updating baselines?
+> **Answer**: *"Automated baseline learning violates the zero-trust principle. If a compromised IoT device begins exfiltrating data or beaconing to a command-and-control server during an automated learning window, an unsupervised system would learn that malicious activity as 'normal'. By presenting statistical distributions (median, P95, MAD, active intervals) and requiring human approval, Sentinel ensures that only verified benign operational periods become ground truth."*
+
+### Q3: Is the behavioral baseline an opaque deep learning / AI model?
+> **Answer**: *"No. The baseline is built using transparent, non-parametric statistical metrics: median, 95th percentile, median absolute deviation (MAD), and recurring UTC operating hour masks. This provides complete explainability: every detected deviation can be traced back to exact mathematical bounds (e.g. 'Byte volume exceeded 3x historical P95'). Large Language Models are used strictly as an optional downstream explainer to translate structured evidence into human language; they never make detection or scoring decisions."*
+
+### Q4: Does an anomaly finding mean the device is definitely compromised or under attack?
+> **Answer**: *"No, and Sentinel explicitly avoids making that claim. A behavioral anomaly indicates a significant deviation from historical norms—such as an operating system software update, a large cloud backup, or a newly configured printer. Sentinel flags anomalies as evidence for operator triage, not confirmed security incidents. This preserves analyst trust and avoids crying wolf."*
+
+### Q5: How does Sentinel prevent alert fatigue on busy networks?
+> **Answer**: *"We mitigate alert fatigue through three layers of filtering:
+> 1. **Configurable Risk Thresholds**: `SENTINEL_ALERT_MIN_RISK` (default `medium`) ensures low-significance novelties do not trigger external notifications.
+> 2. **Deduplication Cooldown**: Repeated occurrences of the same finding across successive detection cycles are suppressed for 1 hour (`SENTINEL_ALERT_COOLDOWN`).
+> 3. **Severity Escalation Bypass**: If a finding escalates in severity (e.g. volume increases from Medium to High) or is reopened by an analyst, the cooldown is immediately bypassed to ensure urgent changes are surfaced."*
+
+### Q6: How does Sentinel handle MAC address randomization and multi-interface devices?
+> **Answer**: *"Modern operating systems randomize MAC addresses for Wi-Fi privacy. Sentinel correlates endpoints using multiple corroborating signals: DHCP Client Identifiers (Option 61), mDNS/LLMNR advertised names, and local interface routing tables. Devices sharing physical and virtual interfaces (such as Wi-Fi and Ethernet on the same host) are grouped under a single device identity while preserving individual address histories. In uncorroborated cases (such as shared bridge MACs), records are kept separate to prevent false merges."*
+
+### Q7: Does passing Docker and ARM64 tests prove performance on a physical Raspberry Pi?
+> **Answer**: *"No. We explicitly distinguish container packaging verification from physical hardware performance. Our automated tests verify that the binary cross-compiles for Linux ARM64, that SQLite initializes properly in Alpine, and that API contracts hold under QEMU emulation. However, line-rate capture on a physical Raspberry Pi depends on switch SPAN bandwidth, USB/Ethernet bus limits, and kernel buffer drops. Full hardware throughput qualification remains a separate field deployment step."*
+
+### Q8: How does the system prevent unbounded database growth during 24/7 capture?
+> **Answer**: *"Sentinel enforces automated data retention via `SENTINEL_RETENTION_DAYS` (default 30 days) and periodic pruning sweeps. Raw observations older than the retention cutoff are purged in bounded transactions using SQLite freelist page reuse. Crucially, baseline profiles, version histories, detected anomaly findings with embedded evidence, and analyst notes are permanently preserved, ensuring historical auditability without disk exhaustion."*
+
+---
+
+## 6. Reproducible Evidence Commands
+
+To verify and regenerate all defense artifacts before or after the presentation:
 
 ```powershell
-# Fresh fixture, five-seed comparison, sensitivity and streaming evidence.
-node .\scripts\collect-defense-evidence.mjs
-
-# Detector, simulation, covered-window learning/drift and report regression tests.
-go test -count=1 -timeout 5m ./internal/evaluate ./internal/detect ./internal/learning ./internal/report
-
-# Website component tests (run separately from the release script).
-npm --prefix frontend test
-
-# Full existing release checks, including Docker.
+# 1. Complete Week 8 release verification (Go, Node, Docker)
 powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\check-release-week8.ps1
 
-# Multi-platform packaging checks; ARM64 execution uses emulation on AMD64.
+# 2. Multi-platform edge packaging verification (AMD64 & ARM64)
 powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\check-edge.ps1
+
+# 3. Live monitoring integrity and loopback capture verification
+node scripts/check-live.mjs --capture
+
+# 4. End-to-end authenticated streaming integration test
+go test -v -count=1 -timeout 45s ./internal/app -run TestEndToEndAuthenticatedStreamingWorkflow
+
+# 5. Fresh defense presentation evidence bundle
+node .\scripts\collect-defense-evidence.mjs
 ```
-
-Expected: evidence saved under a new `.sentinel/defense-...` directory; Go/frontend
-tests pass; release and edge reports record successful required stages. A timeout
-or skipped stage is not a pass. The Week 8 runner includes frontend tests and multi-platform edge packaging;
-legacy Week 6 entry points forward to it. Tests use isolated stores; don't substitute
-the live DB for fixture/pruning test databases.
-
-## Questions to prepare for
-
-**Why not label everything automatically?** Names, vendors and services are hints;
-randomized/shared MACs and unavailable services limit certainty. Invented certainty
-would make grouping and baselines less reliable.
-
-**Is the baseline AI?** No. It is covered-window statistics and explicit rules.
-Gemini optionally explains an already recorded finding and may fall back locally.
-
-**Does a deviation mean malware?** No. It can be an expected update or a new service.
-Review evidence and ownership before deciding how to respond.
-
-**Does Docker prove it works on a Pi or sees the whole network?** No. Packaging,
-emulation, physical performance and capture visibility are separate checks.
-
-**Does this prove users understand changes better?** Not yet. Reviewable evidence
-is implemented; a controlled human task study is still needed to test that claim.

@@ -20,8 +20,8 @@ Capture files, logs, and the compiled backend are stored in ignored `.sentinel/`
 
 ### Desktop demonstration scope
 
-Use desktop capture this semester. Docker packaging is planned for the end of the
-semester; mobile collection is next semester. The unfinished router setup and
+Use desktop capture this semester. Docker packaging and Linux systemd appliances are supported in Week 8;
+host-specific capture validation is still required. Mobile collection belongs to future work. The unfinished router setup and
 source-switching interface have been removed.
 
 If an older process is still waiting for router records, stop its launcher with
@@ -521,7 +521,7 @@ if ($item) {
 Run from the project folder:
 
 ```powershell
-cd "C:\Users\omynz\OneDrive\Desktop\Project-Sentinel"
+cd "C:\path\to\Project-Sentinel"
 ```
 
 1. **W6-04 and W6-06: regression tests.** Every package should finish with `ok`.

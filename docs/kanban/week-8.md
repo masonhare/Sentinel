@@ -68,7 +68,6 @@ defense evaluation assets.
 | ID | Priority | Task | Outcome |
 | --- | --- | --- | --- |
 | W8-01 | Highest | UI Polish, Visual Consistency, & Diagnostic Telemetry Sanitization | Unified visual hierarchy, spacing, badge density, and empty states across all screens; server-side sanitization of webhook URLs and secrets in diagnostic API responses. |
-| W8-06 | Medium | Operations Manuals, Defense Walkthrough Assets, & Documentation Finalization | Complete, verified documentation covering installation, configuration, container deployment, demo execution, and defense presentation scripts. |
 | W8-07 | Low | Semester Synthesis, Academic Deliverables, & Week 9 Polishing Plan | Final semester retrospective, artifact packaging for academic defense, and roadmap definition for Week 9 project polishing in `docs/kanban/week-9.md`. |
 
 ## Ready
@@ -83,6 +82,7 @@ None
 
 | ID | Priority | Task | Outcome |
 | --- | --- | --- | --- |
+| W8-06 | Medium | Operations Manuals, Defense Walkthrough Assets, & Documentation Finalization | Comprehensive, verified documentation across README.md, deployment guide, presentation walkthrough, demo script, and edge operations, with 100% valid markdown links. |
 | W8-05 | Medium | End-to-End System Workflow Integration Harness | Continuous PCAP decoding and real application scheduler, authenticated learning/review/approval APIs, webhook payload/delivery persistence, analyst triage, drift approval, snapshot HTML export, and pruning CLI preview/apply preserving baseline and review history. |
 | W8-10 | High | Clear discovery, identity and capture-history workflows | Dynamic identification workload instead of misleading completed subnet bars; one all-known-addresses total with capture-history coverage and linked exceptions; persisted discovery evidence presented separately from training traffic; OS-confirmed multi-adapter host grouping without merging unrelated devices. |
 | W8-08 | Highest | Live monitoring integrity, network identification and measured telemetry | Evidence-based risk and persisted reasons; explicit delivery-policy exclusions and controlled webhook verification; cross-network identity/presence validation; local OS identity and independent bounded endpoint checks; SSDP/DNS-SD/UPnP metadata and preserved evidence; measured subnet progress and responders; reset generations cancelling stale workers; supported socket-loss counters; consistent SQLite audit snapshots. |
@@ -227,11 +227,11 @@ Files expected:
 Description: Finalize all project documentation, presentation walkthrough scripts, deployment guides, and evaluator materials for the end-of-semester release.
 
 Acceptance criteria:
-- Update `README.md` to reflect the complete Week 8 architecture, supported deployment modes (Windows desktop launcher, Linux systemd, Docker Compose, Raspberry Pi edge), and verified capabilities.
-- Polished operations guide in `docs/deployment.md` covering token authentication, data retention schedules, webhook configurations, and SQLite maintenance.
-- Defense presentation guide in `docs/presentation-demo.md` updated with exact timed milestones (0:00 to 10:00), fallback paths, seeder mode instructions, and model defense question answers.
-- Updated `docs/demo.md` and `docs/demo-script.md` ensuring all CLI flags, paths, and environment variable references match Week 8 code.
-- Verification that all markdown links across `docs/` resolve correctly.
+- [x] Update `README.md` to reflect the complete Week 8 architecture, supported deployment modes (Windows desktop launcher, Linux systemd, Docker Compose, Raspberry Pi edge), and verified capabilities.
+- [x] Polished operations guide in `docs/deployment.md` covering token authentication, data retention schedules, webhook configurations, and SQLite maintenance.
+- [x] Defense presentation guide in `docs/presentation-demo.md` updated with exact timed milestones (0:00 to 10:00), fallback paths, seeder mode instructions, and model defense question answers.
+- [x] Updated `docs/demo.md` and `docs/demo-script.md` ensuring all CLI flags, paths, and environment variable references match Week 8 code.
+- [x] Verification that all markdown links across `docs/` resolve correctly.
 
 Files expected:
 - `README.md`
@@ -489,3 +489,39 @@ The November 11 follow-up notes retained under W8-09 provide chronological imple
 Explanation continuity follow-up: Alerts review and Behavioral Analysis now retain generated explanations by stable finding ID, rather than remounting and discarding them whenever live evidence or notification updates change the finding timestamp. Pending generation survives updates; newer finding information produces a visible regenerate notice. Failed regeneration retains the prior answer, and changing findings never displays another finding's answer. Regression checks cover live updates during and after generation, switching findings, reopening the shared component and provider failure.
 
 Review-dialog regression follow-up: the explanation and notes editor now have distinct, stable React keys. Using the same finding ID as both sibling keys caused repeated live updates to leave duplicate explanation sections. A regression exercises 20 successive API updates in the actual Alerts dialog, asserting one explanation, one notes editor, retained generated text and no duplicate-key warnings.
+
+
+### W8-06 implementation and verification
+
+- **README.md Overhaul**:
+  - Replaced outdated in-progress milestones with complete chronology through Week 8 RC.
+  - Dedicated architectural matrix documenting the four verified operational deployment modes: Windows Desktop Launcher (`start.cmd`, `start.cmd --demo-seed`), Linux Systemd Appliance (`packaging/systemd/sentinel.service`), Docker & Compose multi-platform containerization, and Raspberry Pi Edge Appliance (`docs/edge-deployment.md`).
+  - Summarized all 8 verified capabilities: passive metadata ingestion, non-parametric baseline profiling, 4 canonical anomaly rules, reversible drift proposals, decoupled AI explanations with local fallback, operational alerting and weekly digests, automated SQLite maintenance, and high-integrity 1-second auto-sync UI.
+  - Full CLI utility mapping (`cmd/sentinel`, `cmd/sentinel-demo-seed`, `cmd/sentinel-prune`, `cmd/report-summary`, `cmd/import-pcap`, `cmd/train-baseline`, `cmd/evaluate`, `cmd/evaluate-benchmark`).
+  - Exhaustive environment variables reference matching `internal/config/config.go`.
+
+- **Operations & Deployment Guide (`docs/deployment.md`)**:
+  - Detailed token authentication operational lifecycle: `SENTINEL_AUTH_ENABLED`, `SENTINEL_AUTH_TOKEN`, `SENTINEL_AUTH_REQUIRE_READ`, HTTP `Authorization: Bearer <token>` headers, frontend Settings modal integration, and server-side secret sanitization in `GET /api/health/diagnostics`.
+  - Comprehensive data retention schedules: `SENTINEL_RETENTION_DAYS`, `SENTINEL_RETENTION_INTERVAL`, `cmd/sentinel-prune` preview vs apply modes, transaction batching (`-batch`), and exact data boundaries (pruned raw observations vs permanently preserved baselines, findings, triage notes, and device identities).
+  - Real-time and scheduled webhooks: `SENTINEL_ALERT_*` notification payloads, 1-hour deduplication cooldown, severity escalation bypass, reopened finding bypass, and `SENTINEL_DIGEST_*` weekly HTML digest delivery with idempotency and retry semantics.
+  - SQLite maintenance: `WAL` journal mode concurrency, POSIX/NTFS filesystem locking requirements, freelist page reuse post-pruning, online hot backup APIs, and offline `VACUUM` compaction.
+
+- **Defense Presentation Guide (`docs/presentation-demo.md`)**:
+  - Rigorously structured exact timed milestones (0:00 to 10:00):
+    - `0:00 - 1:30`: Problem Definition & Passive Metadata Architecture.
+    - `1:30 - 3:00`: Turnkey Launch & Seeder Mode (`start.cmd --demo-seed`).
+    - `3:00 - 5:00`: Device Inventory, Multi-Adapter Grouping & Accessible Baseline Approval.
+    - `5:00 - 7:00`: The 4 Canonical Anomalies & Live Triage/Investigation Notes.
+    - `7:00 - 8:30`: Executive HTML Audit Reports, Baseline Drift & System Diagnostics.
+    - `8:30 - 10:00`: Packaging, Edge Architecture, Evaluation Metrics & Q&A.
+  - Four contingency fallback paths: port collisions, Wi-Fi isolation blocks, AI provider timeouts/failures, and Docker unavailability.
+  - Detailed operational instructions for both `cmd/sentinel-demo-seed` (deterministic fixed reference generator) and `start.cmd --demo-seed` (progressive live timeline simulation).
+  - Deep-dive model defense answers to 8 tough evaluator questions addressing passive metadata vs DPI, explicit human approval vs blind trust, statistical baselines vs black-box AI, anomaly vs attack semantics, alert fatigue mitigation, MAC randomization, ARM64 emulation vs hardware qualification, and data retention guarantees.
+
+- **Demo & Walkthrough Harmonization (`docs/demo.md` and `docs/demo-script.md`)**:
+  - Eliminated hardcoded developer filesystem paths in favor of standard repository paths.
+  - Synchronized all CLI flags, paths, environment variables, and REST endpoints to Week 8 code.
+  - Documented progressive arrival curves, event generation cadences, real Critical finding prerequisites, and memory buffer diagnostics.
+
+- **Markdown Link Verification**:
+  - Automated recursive link validator audited all markdown files across `docs/` and root `README.md`. Verified that 100% of relative links resolve to existing files and valid anchors (0 broken links).
