@@ -10,7 +10,7 @@ explainability, container packaging, and operational diagnostics, and Week 8 del
 release candidate with test automation and defense demo seeder, Week 9 ensures that the
 entire system is cohesive, robust, performant, and delightfully crafted.
 
-This milestone targets six core dimensions of system excellence:
+This milestone targets seven core dimensions of system excellence:
 1. **Frontend Bundle & Render Optimization**: Eliminating bundle size advisories via lazy
    loading and code-splitting, preventing layout shifts, and polishing loading transitions.
 2. **Backend Concurrency & Database Index Tuning**: Optimizing SQLite query execution plans,
@@ -23,13 +23,16 @@ This milestone targets six core dimensions of system excellence:
    and descriptive error diagnostics across all five CLI utilities.
 6. **Codebase Hygiene & Documentation Matrix**: Eliminating dead code, consolidating duplicate
    utilities, and authoring an exhaustive operational troubleshooting guide.
+7. **Email Notification Delivery**: Configurable immediate alerts, grouped finding digests,
+   and scheduled audit emails with rate limits and persisted delivery outcomes.
 
 ### Milestone Scope & Boundaries
 
 - **Focus**: Bundle optimization and code splitting, SQLite index and query tuning, interface
   disconnect/reconnect resilience, defensive packet parser recovery, UI copy and terminology
   standardization, keyboard navigation and screen-reader ARIA polish, CLI output ergonomics,
-  dead code retirement, and an operational troubleshooting matrix.
+  dead code retirement, an operational troubleshooting matrix, and usable email delivery
+  extending the existing notification and audit workflows.
 - **Out of Scope for Week 9**: Adding major new exploratory features (such as active packet
   blocking, raw payload decryption, or complex multi-tenant cloud orchestration). Sentinel's
   scope is intentionally locked to ensure thorough hardening, elegance, and reliability of
@@ -53,6 +56,10 @@ This milestone targets six core dimensions of system excellence:
     (e.g., consistent use of "Open findings", "Discovered inventory", "Baseline profiles"), adds
     helpful technical tooltips explaining network protocols and category assignments, and executes
     a comprehensive WCAG 2.1 AA accessibility pass ensuring complete keyboard focus trapping and ARIA support.
+- **High — W9-08 (Configurable Email Alerts, Grouped Digests, and Scheduled Audit Delivery):**
+  - Turns existing notification delivery into readable messages for users. Severity thresholds,
+    cooldowns, rate limits and grouped digests prevent one email per routine finding. Scheduled
+    audit emails reuse the existing report generator and remain separately configurable.
 - **Medium — W9-05 (CLI Suite Ergonomics, Terminal Formatting, & Operator Diagnostics) & W9-06 (Codebase Hygiene, Dead Code Retirement, & Static Analysis Hardening):**
   - **W9-05:** Polishes the developer and sysadmin experience across all five CLI tools (`sentinel`,
     `sentinel-prune`, `report-summary`, `benchmark-stream`, `evaluate-benchmark`), standardizing
@@ -76,6 +83,7 @@ This milestone targets six core dimensions of system excellence:
 | W9-05 | Medium | CLI Suite Ergonomics, Terminal Formatting, & Operator Diagnostics | Standardized flag conventions, formatted ANSI color output, batch progress bars, and uniform exit codes across all 5 CLI executables. |
 | W9-06 | Medium | Codebase Hygiene, Dead Code Retirement, & Static Analysis Hardening | Removal of deprecated utilities and unused CSS classes; consolidation of shared address helpers; strict zero-warning linter enforcement across Go and TypeScript. |
 | W9-07 | Low | Operational Troubleshooting Matrix, Packaging Verification, & Final Polish | Exhaustive troubleshooting guide (`docs/troubleshooting.md`) for interface permissions, container networking, and database locks; final idempotent launcher verification. |
+| W9-08 | High | Configurable Email Alerts, Grouped Digests, and Scheduled Audit Delivery | Website-configured SMTP delivery; severity-filtered immediate alerts with cooldowns and rate limits; daily/weekly finding digests; separate scheduled HTML audit attachments; durable queues, retries and channel-specific outcomes; controlled mailbox verification. |
 
 ## Ready
 
@@ -306,6 +314,64 @@ Files expected:
 
 ---
 
+### W9-08 task details
+
+**Priority:** High
+
+Description: Extend the existing webhook notification system with user-configurable email
+delivery. Prevent alert overload by sending immediate emails only for qualifying findings,
+grouping lower-severity findings into periodic summaries, and delivering scheduled behavioral
+audits separately. This task is planned work, not a claim that email delivery already exists.
+
+Acceptance criteria:
+- Website configuration:
+  - Add Settings controls for recipients, SMTP server, port, authentication, and encrypted transport.
+  - Allow users to enable immediate alerts, finding digests, and audit reports independently.
+  - Provide a **Send test email** action with clear success or failure feedback.
+  - Protect saved credentials and never return passwords through API responses or logs.
+- Immediate finding alerts:
+  - Default to High and Critical findings; allow users to change the minimum severity.
+  - Include device identity, severity, assessment reasons, detection time, and a link to the finding.
+  - Suppress repeated notifications for the same event during a configurable cooldown.
+  - Apply a configurable email rate limit.
+  - Include findings deferred by the rate limit in the next enabled digest, with their deferred
+    status visible on the website. If digests are disabled, retain and clearly display deferred
+    outcomes rather than implying those findings were delivered.
+  - Allow a meaningful severity escalation to qualify for a new notification, subject to the rate limit.
+- Grouped finding digests:
+  - Support daily and weekly schedules.
+  - Summarize findings by device, severity, and review status rather than sending one email per finding.
+  - Include lower-severity findings and any alerts deferred by rate limits.
+  - Clearly distinguish new findings from previously reported findings.
+  - Keep every individual finding available on the website.
+- Scheduled audit delivery:
+  - Reuse the existing audit generator and consistent database snapshot.
+  - Send a readable email summary with the generated HTML audit attached.
+  - Include the report period, inventory, baseline comparisons, deviations, and resolution metrics.
+  - Keep the audit schedule separate from the finding-digest schedule.
+- Delivery status and reliability:
+  - Persist schedules and pending deliveries across restarts.
+  - Track queued, deferred, accepted by mail server, and failed outcomes.
+  - Retry temporary failures with bounded backoff and clearly report permanent failures.
+  - Reduce duplicate delivery through stable message identifiers and persisted delivery records.
+  - Explain that mail-server acceptance does not confirm inbox placement or that a person read the email.
+  - Preserve existing webhook delivery and track email outcomes separately.
+- Verification:
+  - Test recipient validation, severity filtering, cooldowns, rate limits, grouping, escalation,
+    retries, and restart recovery.
+  - Test SMTP rejection, authentication failure, and timeout handling.
+  - Verify receipt in a controlled mailbox and confirm the audit attachment matches the generated report.
+  - Ensure automated tests and simulation use controlled receivers without emailing real users.
+
+Files expected:
+- `internal/alert/` and `internal/report/` email delivery and scheduling integration
+- `internal/config/`, `internal/store/`, and `internal/httpapi/` configuration, persistence and APIs
+- `frontend/src/` notification configuration, test-email controls and delivery status
+- Automated backend/frontend tests and controlled delivery verification
+- `docs/deployment.md` and `docs/troubleshooting.md` email setup and failure guidance
+
+---
+
 ## Week 9 Acceptance Criteria
 
 - Frontend production build completes without bundle size warnings; views load smoothly without layout shifts.
@@ -315,3 +381,5 @@ Files expected:
 - All five CLI utilities feature consistent flags, elegant ANSI formatting, progress bars, and standardized exit codes.
 - Dead code and orphaned styles are purged; shared network utilities are consolidated; static analysis reports zero warnings.
 - Exhaustive operational troubleshooting guide is published, and one-click startup scripts operate cleanly and idempotently.
+- Configurable email alerts, grouped finding digests and scheduled audit attachments are verified
+  against a controlled mailbox, with rate limits, durable delivery state and existing webhooks preserved.
