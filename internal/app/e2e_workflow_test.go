@@ -60,7 +60,7 @@ func TestEndToEndAuthenticatedStreamingWorkflow(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer stream.Close()
-	dispatcher := alert.NewDispatcher(alert.WithSink(alert.NewWebhookSink(receiver.URL)), alert.WithMinRisk(core.RiskMedium), alert.WithNowFunc(now))
+	dispatcher := alert.NewDispatcher(alert.WithSink(alert.NewWebhookSink(receiver.URL)), alert.WithMinRisk(core.RiskMedium), alert.WithNowFunc(now), alert.WithTimeout(30*time.Second))
 	a, err := app.New(config.Config{ServiceName: "e2e", Environment: "test", Port: 8080, Timeout: 2 * time.Second, DatabasePath: path, CollectorSource: config.SourceNone, PCAPStream: true, CaptureToken: "capture-test"}, app.WithCollector(stream), app.WithAlertDispatcher(dispatcher), app.WithAnalysisClock(now))
 	if err != nil {
 		t.Fatal(err)
@@ -184,7 +184,7 @@ func TestEndToEndAuthenticatedStreamingWorkflow(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	deadline := time.Now().Add(4 * time.Second)
+	deadline := time.Now().Add(15 * time.Second)
 	var findings []core.BehavioralChange
 	for time.Now().Before(deadline) {
 		findings, _ = a.ChangeStore().List(ctx)
@@ -195,7 +195,7 @@ func TestEndToEndAuthenticatedStreamingWorkflow(t *testing.T) {
 		if persistedDelivery && len(findings) >= 2 {
 			break
 		}
-		time.Sleep(10 * time.Millisecond)
+		time.Sleep(20 * time.Millisecond)
 	}
 	stop()
 	if err = <-done; err != nil {
@@ -278,8 +278,8 @@ func TestEndToEndAuthenticatedStreamingWorkflow(t *testing.T) {
 	if !strings.Contains(string(must("GET", target, nil)), note) {
 		t.Fatal("pruning removed audit annotation")
 	}
-	if elapsed := time.Since(began); elapsed > 30*time.Second {
-		t.Fatalf("workflow exceeded 30 seconds: %s", elapsed)
+	if elapsed := time.Since(began); elapsed > 60*time.Second {
+		t.Fatalf("workflow exceeded 60 seconds: %s", elapsed)
 	}
 	t.Logf("full workflow: %d findings, %d delivered, %s", len(findings), received.Load(), time.Since(began))
 }

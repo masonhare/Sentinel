@@ -1,69 +1,121 @@
-# Live simulation walkthrough (W8-17)
+# Live Simulation Walkthrough & Demo Script (W8-17)
 
-Prepare dependencies once:
+This walkthrough guides operators through the turnkey, offline defense simulation mode. It runs the complete production Sentinel engine (discovery, classification, learning, detector, review triage, diagnostics, and HTML report export) over an isolated, progressive synthetic timeline without requiring live packet capture or internet access.
+
+Companion Reference: [Defense Presentation Guide](presentation-demo.md) | [Operations & Deployment Guide](deployment.md) | [Demo Guide](demo.md)
+
+---
+
+## 1. Quickstart: One-Command Simulation Launcher
+
+Prepare dependencies once before presenting offline:
 
 ```powershell
 go mod download
 npm --prefix frontend ci
 ```
 
-Stop any existing launcher using port 8080, then run:
+Stop any existing launcher using port 8080 or 5173, then launch the simulation:
 
 ```powershell
 .\start.cmd --demo-seed
 ```
 
-Open http://127.0.0.1:8080/. This builds and serves the existing Sentinel application.
-The legacy flag name is retained; startup no longer seeds historical network data.
+Open `http://127.0.0.1:8080/`. The launcher compiles Go, builds frontend distribution assets into `frontend/dist`, and serves the complete production application on port 8080.
+*(Note: `--demo-seed` accepts optional flags such as `--no-open` to prevent automatically launching the default browser, or `--check` to verify offline build prerequisites).*
 
-1. **Watch discovery:** starts at zero addresses and zero baselines. The first devices appear after two seconds; nine arrive in the first six seconds. Additions taper, with a burst around three minutes and another around twelve minutes. Later arrivals continue at a slower rate, up to 72 fixture endpoints. Identity checks run in the production discovery engine, using fixture responses instead of network I/O.
-2. **Train manually:** choose the 10-second learning period, click Start baseline learning, allow about 90 seconds, and click Review proposed baselines. Select individual ready profiles and Approve selected. No profiles are trained or approved automatically. Standard learning retains its normal duration. Late arrivals need their own sufficient activity and approval.
-3. **Watch findings:** approved devices emit frequent small destination changes, less frequent moderate volume excursions, occasional large transfers and very rare extreme novel transfers. The existing detector and severity policy assign findings from the evidence. No risk field is randomly assigned or injected into the findings store.
-4. **Review and export:** inspect Alerts, save notes/status changes, view device/behavioral history and export the audit. These use the same APIs/stores as live capture and update automatically. History reflects only this session's generated activity and operator actions.
-5. **Reset:** Settings > Reset network data clears only the active isolated database. Device arrival starts over from zero after the reset cutover. No baseline approval survives reset.
+---
 
-Low-risk novelty is generated on a 30-second cadence across rotating devices;
-moderate volume opportunities recur every two minutes, large transfers every
-eight minutes, and extreme-transfer opportunities every thirty minutes. These are
-traffic-generation schedules, not guaranteed finding counts: window sizes,
-approved profiles, activity and the actual risk rules determine the resulting mix.
+## 2. Walkthrough Sequence
 
-**Critical has real prerequisites.** The production policy requires at least 100 MB,
-50 times the approved upper volume, five observations, a novel destination and
-activity outside a mature approved schedule. A short training session does not
-establish that schedule, so Critical stays zero until those conditions can be met.
-The simulator preserves this rule rather than manufacturing a critical finding.
-Newly untrained sessions do not emit baseline-deviation alerts before monitoring
-has been enabled through approval, matching live behavior.
+### Step 1: Endpoint Discovery (0:00 - 1:00)
+- The database starts completely empty with zero devices and zero pre-approved baselines.
+- The first endpoints appear within 2 seconds. Exactly 9 devices arrive in the first 6 seconds.
+- Endpoint additions taper, with a burst around 3 minutes and another around 12 minutes, arriving up to 72 fixture endpoints.
+- Identity checks execute in the production discovery engine using fixture probe responses instead of live network I/O. Endpoints are classified into workstations, mobile devices, IoT, and IPP printers.
 
-The entire UI, discovery engine, classifier, learning, risk, review, drift and
-reporting paths are shared. Only the observation and discovery input providers
-are synthetic. A global banner identifies the simulated source. Drift retains
-its real three-hour evidence requirements. Physical LAN probes are disabled. AI explanations use the configured provider only when you explicitly set its key/endpoint/model and click Generate explanation; otherwise the shared local-template fallback applies. Webhooks and one-minute digests use a process-owned loopback receiver; the existing sender measures actual delivery latency and status. The receiver returns 503 on every fifth valid request and 204 otherwise, exercising notification failures locally.
+### Step 2: Manual Baseline Learning & Bulk Approval (1:00 - 3:00)
+- On the **Dashboard**, locate **Live baseline learning**.
+- Select the **10-second learning window** (provisional demo mode).
+- Click **Start baseline learning**. Allow ~90 seconds for sufficient covered and active measurement windows to accumulate.
+- Click **Review proposed baselines**.
+- Review candidate destination sets, P95 byte rates, and active intervals.
+- Use the selection toolbar to select ready profiles and click **Approve selected**.
+- *Zero-trust guarantee*: Profiles are never approved automatically. Late-arriving devices require their own active traffic and explicit operator approval.
 
-Every launch creates a new `.sentinel/demo-defense-*/demo.db`; user live databases,
-captures, logs and reports are untouched. Ctrl+C stops the launcher. The standalone
-`go run ./cmd/sentinel-demo-seed` command still generates the fixed historical
-reference dataset for reproducible evaluator tests; it is not used at startup.
+### Step 3: Anomaly Detection Across the 4 Canonical Rules (3:00 - 5:00)
+- Once approved, devices resume post-training traffic emissions.
+- The production detector evaluates windows against the approved baseline:
+  - **Volume Spike**: Deviations exceeding 3x historical P95 byte rate.
+  - **New Destination**: Endpoints communicating with unprofiled external addresses.
+  - **New Device**: Unprofiled endpoints observed on the subnet.
+  - **Timing Deviation**: Traffic occurring outside approved historical UTC operational intervals.
+- Traffic generation cadences:
+  - Low-risk novelty: 30-second cadence across rotating devices.
+  - Moderate volume: 2-minute cadence.
+  - Large transfers: 8-minute cadence.
+  - Extreme transfers: 30-minute cadence.
+- *Critical Prerequisites*: The production policy requires at least 100 MB, 50x approved volume, 5 observations, a novel destination, and off-hours activity outside a mature schedule. Because short demo training cannot establish a 7-day schedule, Critical remains zero, preserving strict policy integrity.
 
+### Step 4: Review Triage, Notes & Decoupled AI Explanation (5:00 - 7:00)
+- Open **Alerts**. Select an active anomaly finding.
+- Open **Inspect & review**. Change the status to `reviewing` and add an investigation note (e.g. `"Verified with user: scheduled offsite backup"`). Save the note.
+- Verify that notes and status survive automatic 1-second UI clock updates.
+- Under **Behavioral Analysis**, select the finding and click **Generate explanation**:
+  - If `SENTINEL_LLM_API_KEY` was configured, it queries the external provider and displays an **AI-GENERATED** badge with the model identifier.
+  - If offline or unconfigured, Sentinel cleanly displays the deterministic **LOCAL TEMPLATE** summary with `fallback: true`.
 
-## Measured diagnostics
+### Step 5: Executive HTML Audit Report Export (7:00 - 8:30)
+- Click **Export audit HTML** on the Dashboard.
+- Open the downloaded file in any browser.
+- Point out the prominent **SIMULATED NETWORK DATA** qualification banner at the top of the report.
+- Inspect the embedded device inventory, baseline coverage, finding summaries, and analyst review notes.
+- Use **Print > Save as PDF** to demonstrate executive distribution.
 
-The simulator uses the production bounded buffer (10,000 entries), one-second
-measurement buckets and five-second flushes. Occupancy grows between flushes and
-can legitimately be zero immediately afterward. Driver/socket loss remains Not
-measured because those physical inputs are not used. New arrivals trigger fresh
-subnet searches; responder totals describe the latest completed search, while
-inventory includes addresses learned through both traffic and discovery. Low or
-zero losses and initial empty baselines are valid values, not missing fixtures.
+### Step 6: Isolated Reset (8:30 - 10:00)
+- Navigate to **Settings** > **Reset network data...**.
+- Type `RESET NETWORK` and confirm.
+- The isolated simulation database is purged; endpoint arrivals restart from zero.
+- No live user databases, captures, logs, or exports are touched.
 
-## Full workflow verification (W8-05 / W8-08)
+---
+
+## 3. Alternative: Deterministic Reference CLI Generator
+
+For automated regression scoring, CI pipelines, or evaluator repeatability where a pre-populated static database is desired:
 
 ```powershell
-go test -v -count=1 -timeout 45s ./internal/app -run TestEndToEndAuthenticatedStreamingWorkflow
-go test -count=1 -timeout 120s ./internal/demo ./internal/alert ./internal/detect ./internal/discovery ./internal/store ./internal/httpapi
+go run ./cmd/sentinel-demo-seed -database .sentinel/demo-reference.db -at "2026-10-12T15:00:00Z"
 ```
 
-These checks use disposable stores and loopback receivers. The first command
-verifies authenticated streaming-to-learning-to-drift-to-review-to-export and
-actual pruning CLI preview/apply while preserving investigation history.
+- Accepts `-database <path>` (refuses to overwrite existing files) and optional `-at <RFC3339>` timestamp.
+- Immediately writes 9 devices and 12 canonical findings covering all four deviation rules.
+- The resulting database can be served using:
+  ```powershell
+  $env:SENTINEL_DATABASE_PATH = ".sentinel/demo-reference.db"
+  go run ./cmd/sentinel
+  ```
+
+---
+
+## 4. Measured Diagnostics
+
+The simulator exercises the production bounded memory buffer (`collect.StreamingBuffer`):
+- **Buffer Capacity**: 10,000 entries ceiling.
+- **Aggregation Cadence**: 1-second buckets, flushed to SQLite every 5 seconds.
+- **Driver/Socket Drops**: Explicitly reported as `Not measured` because physical Npcap/raw-socket drivers are not attached.
+- **Discovery Workload**: Tracks queued, active, and completed identification checks through the shared discovery pipeline.
+
+---
+
+## 5. End-to-End Workflow Verification
+
+Run the automated integration and regression suites to verify the complete pipeline:
+
+```powershell
+# Authenticated continuous streaming workflow test (PCAP pipe -> learning -> drift -> review -> HTML export -> pruning CLI)
+go test -v -count=1 -timeout 45s ./internal/app -run TestEndToEndAuthenticatedStreamingWorkflow
+
+# Backend regression packages
+go test -count=1 -timeout 120s ./internal/demo ./internal/alert ./internal/detect ./internal/discovery ./internal/store ./internal/httpapi
+```
