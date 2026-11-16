@@ -83,7 +83,7 @@ This milestone targets seven core dimensions of system excellence:
 | W9-05 | Medium | CLI Suite Ergonomics, Terminal Formatting, & Operator Diagnostics | Standardized flag conventions, formatted ANSI color output, batch progress bars, and uniform exit codes across all 5 CLI executables. |
 | W9-06 | Medium | Codebase Hygiene, Dead Code Retirement, & Static Analysis Hardening | Removal of deprecated utilities and unused CSS classes; consolidation of shared address helpers; strict zero-warning linter enforcement across Go and TypeScript. |
 | W9-07 | Low | Operational Troubleshooting Matrix, Packaging Verification, & Final Polish | Exhaustive troubleshooting guide (`docs/troubleshooting.md`) for interface permissions, container networking, and database locks; final idempotent launcher verification. |
-| W9-08 | High | Configurable Email Alerts, Grouped Digests, and Scheduled Audit Delivery | Website-configured SMTP delivery; severity-filtered immediate alerts with cooldowns and rate limits; daily/weekly finding digests; separate scheduled HTML audit attachments; durable queues, retries and channel-specific outcomes; controlled mailbox verification. |
+| W9-08 | High | Configurable Email Alerts, Grouped Digests, and Scheduled Audit Delivery | Website-configured SMTP sender, recipients and manager Reply-To; severity-filtered alerts and daily/weekly finding digests; send-now and scheduled HTML audit emails to IT; manual replies through the recipient's email client; durable queues, rate limits, retries and channel-specific outcomes; controlled mailbox verification. |
 
 ## Ready
 
@@ -320,12 +320,36 @@ Files expected:
 
 Description: Extend the existing webhook notification system with user-configurable email
 delivery. Prevent alert overload by sending immediate emails only for qualifying findings,
-grouping lower-severity findings into periodic summaries, and delivering scheduled behavioral
-audits separately. This task is planned work, not a claim that email delivery already exists.
+grouping lower-severity findings into periodic summaries, and delivering on-demand or scheduled
+behavioral audits separately. The manager operates Sentinel's website; Sentinel's backend sends
+messages through a configured SMTP sender account. Recipients read and reply using their usual
+email client, such as Gmail. This task is planned work, not a claim that email delivery already exists.
+
+User workflow:
+1. The manager configures a sender account, their own alert-recipient and Reply-To addresses,
+   an IT recipient, and the monitored network's display name in Sentinel's website. Sentinel
+   does not automatically own an email address; sending uses the configured account/provider.
+2. After the manager learns and approves a laptop baseline, a qualifying deviation causes
+   Sentinel's backend to email the manager. Lower-severity findings can appear in a digest
+   instead; a routine traffic spike does not bypass the configured severity threshold.
+3. The manager opens Sentinel's website, compares normal and observed traffic, optionally
+   requests an AI explanation, and records investigation notes.
+4. The manager chooses the report period and IT recipient, reviews the destination and summary,
+   then clicks **Send audit report**. The backend generates and emails the report from the
+   configured Sentinel sender account to IT. No manual Gmail composition or attachment is needed.
+5. IT receives the report in their ordinary email inbox. Clicking Reply addresses a new message
+   from IT's own account to the manager's configured Reply-To address. IT writes and sends that
+   reply manually; Sentinel does not relay it, read the inbox, or save the conversation.
+6. Scheduled reports use the same delivery path after the manager explicitly enables a schedule
+   and its recipients. The manager can alternatively export a report and email it manually
+   outside Sentinel; that external delivery is not tracked by the application.
 
 Acceptance criteria:
 - Website configuration:
-  - Add Settings controls for recipients, SMTP server, port, authentication, and encrypted transport.
+  - Add Settings controls for sender address/display name, manager name and Reply-To address,
+    network display name, per-channel recipients, SMTP server, port, authentication, and encrypted transport.
+  - Validate addresses and require a sender supported by the configured SMTP account/provider.
+    Keep the SMTP credentials separate from the manager's Reply-To address.
   - Allow users to enable immediate alerts, finding digests, and audit reports independently.
   - Provide a **Send test email** action with clear success or failure feedback.
   - Protect saved credentials and never return passwords through API responses or logs.
@@ -344,11 +368,24 @@ Acceptance criteria:
   - Include lower-severity findings and any alerts deferred by rate limits.
   - Clearly distinguish new findings from previously reported findings.
   - Keep every individual finding available on the website.
-- Scheduled audit delivery:
+- On-demand and scheduled audit delivery:
+  - Provide a **Send audit report** action on the website with a report-period selector,
+    recipient confirmation, optional handoff message, and visible queued/success/failure feedback.
+  - Sending now must not require enabling a recurring schedule or changing its next due time.
   - Reuse the existing audit generator and consistent database snapshot.
   - Send a readable email summary with the generated HTML audit attached.
   - Include the report period, inventory, baseline comparisons, deviations, and resolution metrics.
   - Keep the audit schedule separate from the finding-digest schedule.
+- Email identity and IT follow-up:
+  - Set From to the configured sender, To to the selected recipient(s), and Reply-To to the
+    manager's configured address. Show these destinations clearly before sending.
+  - Identify the requesting manager and monitored network, include the investigation notes
+    and requested follow-up where supplied, and label scheduled versus manager-requested reports.
+  - Use subjects that distinguish a finding alert, grouped findings digest, and audit report.
+  - Explain that IT replies manually in their email client and that those replies are outside
+    Sentinel. Do not imply an in-application chat, inbox, or automatic investigation resolution.
+  - Validate that website links use a configured recipient-reachable base URL; do not assume
+    the manager's localhost address works on IT's computer. Reports remain readable as attachments.
 - Delivery status and reliability:
   - Persist schedules and pending deliveries across restarts.
   - Track queued, deferred, accepted by mail server, and failed outcomes.
@@ -361,12 +398,17 @@ Acceptance criteria:
     retries, and restart recovery.
   - Test SMTP rejection, authentication failure, and timeout handling.
   - Verify receipt in a controlled mailbox and confirm the audit attachment matches the generated report.
+  - Verify alert delivery to a manager test inbox and send-now audit delivery to an IT test inbox.
+    Inspect From, To and Reply-To headers; manually reply from IT's email client and confirm
+    the manager receives the reply from IT's account, without passing through Sentinel.
+  - Verify requester/network context, investigation notes, recipient confirmation, reachable links,
+    and independence of send-now, finding-digest and audit schedules.
   - Ensure automated tests and simulation use controlled receivers without emailing real users.
 
 Files expected:
 - `internal/alert/` and `internal/report/` email delivery and scheduling integration
 - `internal/config/`, `internal/store/`, and `internal/httpapi/` configuration, persistence and APIs
-- `frontend/src/` notification configuration, test-email controls and delivery status
+- `frontend/src/` notification configuration, test-email/send-audit controls and delivery status
 - Automated backend/frontend tests and controlled delivery verification
 - `docs/deployment.md` and `docs/troubleshooting.md` email setup and failure guidance
 
