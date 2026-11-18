@@ -35,6 +35,8 @@ func run() error {
 
 	flags := flag.NewFlagSet("sentinel", flag.ContinueOnError)
 	demoSeed := flags.Bool("demo-seed", false, "serve a fresh isolated synthetic demo; no capture or external delivery")
+	clinicSeed := flags.Bool("clinic-seed", false, "serve the pre-seeded clinic demo scenario; no capture or external delivery")
+	scenario := flags.String("scenario", "", "scenario name when running demo seed: clinic or defense")
 	if err := flags.Parse(os.Args[1:]); err != nil {
 		return err
 	}
@@ -42,6 +44,19 @@ func run() error {
 		return fmt.Errorf("unexpected arguments")
 	}
 	cfg := config.LoadFromEnv()
+	isClinic := *clinicSeed || (*demoSeed && *scenario == "clinic")
+	if isClinic {
+		path, err := demo.NewClinicPath()
+		if err != nil {
+			return err
+		}
+		if err := demo.SeedClinic(ctx, path, time.Now()); err != nil {
+			return err
+		}
+		cfg = demo.SafeConfig(cfg, path)
+		fmt.Fprintf(os.Stdout, "CLINIC DEMO SCENARIO: pre-seeded medical clinic scenario loaded. Database: %s\n", path)
+		return runWithConfig(ctx, cancel, cfg, os.Stdout, false)
+	}
 	if *demoSeed {
 		path, err := demo.NewPath()
 		if err != nil {
@@ -50,10 +65,10 @@ func run() error {
 		cfg = demo.SafeConfig(cfg, path)
 		fmt.Fprintf(os.Stdout, "LIVE SIMULATION: synthetic input and isolated local webhook receiver; no external delivery. Database: %s\n", path)
 	}
-	return runWithConfig(ctx, cancel, cfg, os.Stdout)
+	return runWithConfig(ctx, cancel, cfg, os.Stdout, *demoSeed)
 }
 
-func runWithConfig(ctx context.Context, cancel context.CancelFunc, cfg config.Config, output io.Writer) (err error) {
+func runWithConfig(ctx context.Context, cancel context.CancelFunc, cfg config.Config, output io.Writer, attachSimulation ...bool) (err error) {
 	if err := cfg.Validate(); err != nil {
 		return fmt.Errorf("invalid configuration: %w", err)
 	}
@@ -78,6 +93,10 @@ func runWithConfig(ctx context.Context, cancel context.CancelFunc, cfg config.Co
 	}
 	var options []app.Option
 	var simulated *demo.Source
+	shouldSimulate := cfg.DemoMode
+	if len(attachSimulation) > 0 {
+		shouldSimulate = attachSimulation[0]
+	}
 	if cfg.DemoMode {
 		receiver, receiverErr := demo.NewReceiver()
 		if receiverErr != nil {
@@ -87,9 +106,11 @@ func runWithConfig(ctx context.Context, cancel context.CancelFunc, cfg config.Co
 		cfg.AlertWebhookURL = receiver.URL()
 		cfg.DigestWebhookURL = receiver.URL()
 		cfg.DigestInterval = time.Minute
-		simulated = &demo.Source{}
-		options = append(options, app.WithCollector(simulated))
-		cfg.AnalysisInterval = time.Second
+		if shouldSimulate {
+			simulated = &demo.Source{}
+			options = append(options, app.WithCollector(simulated))
+			cfg.AnalysisInterval = time.Second
+		}
 	}
 	sentinel, err := app.New(cfg, options...)
 	if err != nil {

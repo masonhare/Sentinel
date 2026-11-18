@@ -13,6 +13,7 @@ export function parseOptions(args) {
   for (let i = 0; i < args.length; i++) {
     const key = args[i];
     if (key === '--demo-seed') options.demoSeed = true;
+    else if (key === '--clinic') { options.demoSeed = true; options.clinic = true; }
     else if (key === '--no-open') options.open = false;
     else if (key === '--check') options.check = true;
     else if (key === '--help') options.help = true;
@@ -169,7 +170,8 @@ async function launchDemo(root, options, children, signal) {
   const binary=join(logDir,'sentinel.exe');
   await success(logged('build','go',['build','-o',binary,'./cmd/sentinel'],root));
   await success(logged('website-build','cmd.exe',['/d','/c','npm run build'],frontend));
-  const backend=logged('backend',binary,['--demo-seed'],root);
+  const backendArgs = options.clinic ? ['--clinic-seed'] : ['--demo-seed'];
+  const backend=logged('backend',binary,backendArgs,root);
   await waitForHTTP('http://127.0.0.1:8080/api/health',[backend],signal);
   await verifyDemoWebsite('http://127.0.0.1:8080/',signal);
   console.log('Live simulation ready: http://127.0.0.1:8080/\nFresh isolated database path is in backend.log. Press Ctrl+C here to stop.');
@@ -180,7 +182,7 @@ async function launchDemo(root, options, children, signal) {
 async function main() {
   const options = parseOptions(process.argv.slice(2));
   if (options.help) {
-    console.log('Run .\\start.cmd to start desktop capture and the website. Ctrl+C stops all services.\nOptions: --demo-seed (isolated offline presentation), --check (no capture/start), --database PATH, --interface NUMBER, --dumpcap PATH, --no-open');
+    console.log('Run .\\start.cmd to start desktop capture and the website. Ctrl+C stops all services.\nOptions: --clinic (pre-seeded medical clinic scenario), --demo-seed (isolated offline presentation), --check (no capture/start), --database PATH, --interface NUMBER, --dumpcap PATH, --no-open');
     return;
   }
   if (process.platform !== 'win32') throw new Error('This launcher is for Windows.');

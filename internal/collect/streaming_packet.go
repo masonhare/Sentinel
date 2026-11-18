@@ -7,6 +7,8 @@ import (
 	"io"
 	"net"
 	"os"
+	"runtime"
+	"runtime/debug"
 	"sort"
 	"sync"
 	"time"
@@ -86,6 +88,7 @@ type StreamingBuffer struct {
 	accepted    uint64
 	discarded   uint64
 	retries     uint64
+	idleCycles  uint64
 }
 
 // NewStreamingBuffer allocates a streaming aggregation buffer bounded by maxEntries.
@@ -193,15 +196,37 @@ func (b *StreamingBuffer) Cap() int {
 	return b.maxEntries
 }
 
+// Compact opportunistically compacts the buffer and releases unused heap capacity
+// to the operating system during traffic lulls.
+func (b *StreamingBuffer) Compact() {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	b.compactLocked()
+}
+
+func (b *StreamingBuffer) compactLocked() {
+	if len(b.aggregates) == 0 {
+		b.aggregates = make(map[streamingKey]*streamingVal)
+	}
+	runtime.GC()
+	debug.FreeOSMemory()
+}
+
 // Drain extracts all aggregated observations in the buffer, sorts them deterministically,
-// and resets the internal map to bound memory.
+// resets the internal map to bound memory, and compacts memory during traffic lulls.
 func (b *StreamingBuffer) Drain() []core.Observation {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 
 	if len(b.aggregates) == 0 {
+		b.idleCycles++
+		// Opportunistic compaction during consecutive idle flush cycles
+		if b.idleCycles == 2 || (b.idleCycles > 2 && b.idleCycles%10 == 0) {
+			b.compactLocked()
+		}
 		return nil
 	}
+	b.idleCycles = 0
 
 	results := make([]core.Observation, 0, len(b.aggregates))
 	for k, v := range b.aggregates {
@@ -229,7 +254,7 @@ func (b *StreamingBuffer) Drain() []core.Observation {
 		return results[i].ObservedAt.Before(results[j].ObservedAt)
 	})
 
-	return results
+	return results[:len(results):len(results)]
 }
 
 // Len returns the number of active conversation aggregations currently in the buffer.
@@ -642,6 +667,19 @@ func (s *StreamingPacketCollector) Flush(ctx context.Context) error {
 		return s.flush(ctx, obs)
 	}
 	return nil
+}
+
+// Compact opportunistically compacts collector buffers and releases unused heap capacity to OS.
+func (s *StreamingPacketCollector) Compact() {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.buffer != nil {
+		s.buffer.Compact()
+	}
+	b := s.collector.activeBuffer.Load()
+	if b != nil {
+		b.Compact()
+	}
 }
 
 // Dropped returns the total number of dropped observations due to buffer capacity pressure.
