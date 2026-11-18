@@ -15,11 +15,16 @@ import (
 // SQLiteObservationStore owns a database connection pool for observation
 // history. Call Close when finished.
 type SQLiteObservationStore struct {
-	db   *sql.DB
-	path string
+	db        *sql.DB
+	path      string
+	stmtCache *StatementCache
 }
 
 var _ core.ObservationStore = (*SQLiteObservationStore)(nil)
+
+const insertObservationSQL = `INSERT INTO observations (
+	device_id, destination, protocol, bytes, connections, observed_at_unix_nano
+) VALUES (?, ?, ?, ?, ?, ?)`
 
 // OpenSQLiteObservationStore opens a file (or :memory:) and creates the
 // observation table if absent. The parent directory must exist.
@@ -34,7 +39,7 @@ func OpenSQLiteObservationStore(ctx context.Context, path string) (*SQLiteObserv
 	if err != nil {
 		return nil, fmt.Errorf("open observation database: %w", err)
 	}
-	if err = configureSQLite(ctx, db); err == nil {
+	if err = ConfigureOptimizedSQLite(ctx, db, path); err == nil {
 		_, err = db.ExecContext(ctx, `CREATE TABLE IF NOT EXISTS observations (
 			id INTEGER PRIMARY KEY AUTOINCREMENT,
 			device_id TEXT NOT NULL,
@@ -53,19 +58,41 @@ func OpenSQLiteObservationStore(ctx context.Context, path string) (*SQLiteObserv
 		_, err = db.ExecContext(ctx, `CREATE INDEX IF NOT EXISTS observations_time_idx ON observations(observed_at_unix_nano, id)`)
 	}
 	if err == nil {
+		// Targeted schema indexes for fast aggregation and window lookups
+		_, err = db.ExecContext(ctx, `CREATE INDEX IF NOT EXISTS idx_obs_device_time
+			ON observations(device_id, observed_at_unix_nano)`)
+	}
+	if err == nil {
+		// Composite covering index for protocol aggregation queries
+		_, err = db.ExecContext(ctx, `CREATE INDEX IF NOT EXISTS idx_obs_device_time_proto
+			ON observations(device_id, observed_at_unix_nano, protocol, bytes, connections)`)
+	}
+	if err == nil {
+		// Composite covering index for destination aggregation queries
+		_, err = db.ExecContext(ctx, `CREATE INDEX IF NOT EXISTS idx_obs_device_time_dest
+			ON observations(device_id, observed_at_unix_nano, destination, bytes, connections)`)
+	}
+	if err == nil {
 		_, err = db.ExecContext(ctx, `CREATE TABLE IF NOT EXISTS imported_batches (fingerprint TEXT PRIMARY KEY)`)
 	}
 	if err != nil {
 		_ = db.Close()
 		return nil, fmt.Errorf("initialize observation database: %w", err)
 	}
-	return &SQLiteObservationStore{db: db, path: path}, nil
+	return &SQLiteObservationStore{
+		db:        db,
+		path:      path,
+		stmtCache: NewStatementCache(db),
+	}, nil
 }
 
-// Close closes the underlying SQLite connection pool.
+// Close closes the underlying SQLite connection pool and cached statements.
 func (s *SQLiteObservationStore) Close() error {
 	if s.db == nil {
 		return nil
+	}
+	if s.stmtCache != nil {
+		_ = s.stmtCache.Close()
 	}
 	return s.db.Close()
 }
@@ -92,6 +119,13 @@ func (s *SQLiteObservationStore) saveBatch(ctx context.Context, observations []c
 	if len(observations) == 0 {
 		return nil
 	}
+
+	// Prepare statement before starting transaction to avoid deadlocking single-connection pools (e.g. :memory:)
+	var cachedStmt *sql.Stmt
+	if s.stmtCache != nil {
+		cachedStmt, _ = s.stmtCache.Prepare(ctx, insertObservationSQL)
+	}
+
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return fmt.Errorf("begin observation transaction: %w", err)
@@ -111,13 +145,21 @@ func (s *SQLiteObservationStore) saveBatch(ctx context.Context, observations []c
 			return nil
 		}
 	}
-	stmt, err := tx.PrepareContext(ctx, `INSERT INTO observations (
-		device_id, destination, protocol, bytes, connections, observed_at_unix_nano
-	) VALUES (?, ?, ?, ?, ?, ?)`)
-	if err != nil {
-		return fmt.Errorf("prepare observation insert: %w", err)
+
+	var stmt *sql.Stmt
+	if cachedStmt != nil {
+		txStmt := tx.StmtContext(ctx, cachedStmt)
+		defer txStmt.Close()
+		stmt = txStmt
 	}
-	defer stmt.Close()
+	if stmt == nil {
+		directStmt, pErr := tx.PrepareContext(ctx, insertObservationSQL)
+		if pErr != nil {
+			return fmt.Errorf("prepare observation insert: %w", pErr)
+		}
+		defer directStmt.Close()
+		stmt = directStmt
+	}
 
 	for _, observation := range observations {
 		_, err := stmt.ExecContext(ctx,
@@ -140,7 +182,11 @@ func (s *SQLiteObservationStore) saveBatch(ctx context.Context, observations []c
 
 // ListObservations queries the [start, end) half-open window for deviceID.
 func (s *SQLiteObservationStore) ListObservations(ctx context.Context, deviceID string, start, end time.Time) ([]core.Observation, error) {
-	return listObservationsSQL(ctx, s.db, deviceID, start, end)
+	reader := sqlReader(s.db)
+	if s.stmtCache != nil {
+		reader = s.stmtCache
+	}
+	return listObservationsSQL(ctx, reader, deviceID, start, end)
 }
 
 func listObservationsSQL(ctx context.Context, q sqlReader, deviceID string, start, end time.Time) ([]core.Observation, error) {
@@ -186,7 +232,11 @@ func listObservationsSQL(ctx context.Context, q sqlReader, deviceID string, star
 // ListDevices returns aggregate traffic totals for all known devices,
 // ordered by DeviceID ascending.
 func (s *SQLiteObservationStore) ListDevices(ctx context.Context) ([]core.DeviceTraffic, error) {
-	return listDevicesSQL(ctx, s.db)
+	reader := sqlReader(s.db)
+	if s.stmtCache != nil {
+		reader = s.stmtCache
+	}
+	return listDevicesSQL(ctx, reader)
 }
 
 func listDevicesSQL(ctx context.Context, q sqlReader) ([]core.DeviceTraffic, error) {

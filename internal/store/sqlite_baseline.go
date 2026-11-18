@@ -15,11 +15,20 @@ import (
 // SQLiteBaselineStore owns a database connection pool. Call Close when finished.
 // It stores only current baselines; observation storage is a separate component.
 type SQLiteBaselineStore struct {
-	db   *sql.DB
-	path string
+	db        *sql.DB
+	path      string
+	stmtCache *StatementCache
 }
 
 var _ core.BaselineStore = (*SQLiteBaselineStore)(nil)
+
+const (
+	saveBaselineSQL = `INSERT INTO baseline_snapshots(device_id, format_version, snapshot_json)
+		VALUES (?, 1, ?) ON CONFLICT(device_id) DO UPDATE SET
+		format_version = excluded.format_version, snapshot_json = excluded.snapshot_json`
+
+	getBaselineSQLStr = `SELECT format_version, snapshot_json FROM baseline_snapshots WHERE device_id = ?`
+)
 
 // OpenSQLiteBaselineStore opens a file (or :memory:) and creates the baseline
 // table if absent. The parent directory must exist. Other tables are untouched.
@@ -34,22 +43,39 @@ func OpenSQLiteBaselineStore(ctx context.Context, path string) (*SQLiteBaselineS
 	if err != nil {
 		return nil, fmt.Errorf("open baseline database: %w", err)
 	}
-	if err = configureSQLite(ctx, db); err == nil {
+	if err = ConfigureOptimizedSQLite(ctx, db, path); err == nil {
 		_, err = db.ExecContext(ctx, `CREATE TABLE IF NOT EXISTS baseline_snapshots (
 			device_id TEXT PRIMARY KEY NOT NULL,
 			format_version INTEGER NOT NULL CHECK (format_version = 1),
 			snapshot_json TEXT NOT NULL
 		)`)
 	}
+	if err == nil {
+		// Targeted index for historical and versioned baseline lookups
+		_, err = db.ExecContext(ctx, `CREATE INDEX IF NOT EXISTS idx_baselines_device_version
+			ON baseline_snapshots(device_id, format_version)`)
+	}
 	if err != nil {
 		db.Close()
 		return nil, fmt.Errorf("initialize baseline database: %w", err)
 	}
-	return &SQLiteBaselineStore{db: db, path: path}, nil
+	return &SQLiteBaselineStore{
+		db:        db,
+		path:      path,
+		stmtCache: NewStatementCache(db),
+	}, nil
 }
 
-// Close releases the store's connections. Saved snapshots remain on disk.
-func (s *SQLiteBaselineStore) Close() error { return s.db.Close() }
+// Close releases the store's connections and cached statements. Saved snapshots remain on disk.
+func (s *SQLiteBaselineStore) Close() error {
+	if s.db == nil {
+		return nil
+	}
+	if s.stmtCache != nil {
+		_ = s.stmtCache.Close()
+	}
+	return s.db.Close()
+}
 
 // Save validates and atomically replaces the current snapshot for its device.
 // JSON serialization gives the stored record independent ownership of slices.
@@ -64,9 +90,11 @@ func (s *SQLiteBaselineStore) Save(ctx context.Context, snapshot core.BaselineSn
 	if err != nil {
 		return fmt.Errorf("encode baseline: %w", err)
 	}
-	_, err = s.db.ExecContext(ctx, `INSERT INTO baseline_snapshots(device_id, format_version, snapshot_json)
-		VALUES (?, 1, ?) ON CONFLICT(device_id) DO UPDATE SET
-		format_version = excluded.format_version, snapshot_json = excluded.snapshot_json`, snapshot.DeviceID, string(payload))
+	if s.stmtCache != nil {
+		_, err = s.stmtCache.ExecContext(ctx, saveBaselineSQL, snapshot.DeviceID, string(payload))
+	} else {
+		_, err = s.db.ExecContext(ctx, saveBaselineSQL, snapshot.DeviceID, string(payload))
+	}
 	if err != nil {
 		return fmt.Errorf("save baseline: %w", err)
 	}
@@ -75,7 +103,11 @@ func (s *SQLiteBaselineStore) Save(ctx context.Context, snapshot core.BaselineSn
 
 // GetCurrent returns independently decoded data, or a zero snapshot on error.
 func (s *SQLiteBaselineStore) GetCurrent(ctx context.Context, deviceID string) (core.BaselineSnapshot, error) {
-	return getBaselineSQL(ctx, s.db, deviceID)
+	reader := sqlReader(s.db)
+	if s.stmtCache != nil {
+		reader = s.stmtCache
+	}
+	return getBaselineSQL(ctx, reader, deviceID)
 }
 
 func getBaselineSQL(ctx context.Context, q sqlReader, deviceID string) (core.BaselineSnapshot, error) {
@@ -87,7 +119,7 @@ func getBaselineSQL(ctx context.Context, q sqlReader, deviceID string) (core.Bas
 	}
 	var payload string
 	var version int
-	err := q.QueryRowContext(ctx, `SELECT format_version, snapshot_json FROM baseline_snapshots WHERE device_id = ?`, deviceID).Scan(&version, &payload)
+	err := q.QueryRowContext(ctx, getBaselineSQLStr, deviceID).Scan(&version, &payload)
 	if errors.Is(err, sql.ErrNoRows) {
 		return core.BaselineSnapshot{}, fmt.Errorf("%w: %q", core.ErrBaselineNotFound, deviceID)
 	}

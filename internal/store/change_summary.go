@@ -2,10 +2,13 @@ package store
 
 import (
 	"context"
+	"database/sql"
 	"project-sentinel/internal/core"
 	"sort"
 	"time"
 )
+
+const listSummariesSQL = `SELECT id,device_id,summary,risk,status,created_at_unix_nano,updated_at_unix_nano,notification_status,notified_at_unix_nano,notification_error FROM behavioral_changes ORDER BY created_at_unix_nano,id`
 
 func (s *SQLiteChangeStore) ListSummaries(ctx context.Context) ([]core.BehavioralChange, error) {
 	if err := ctx.Err(); err != nil {
@@ -13,7 +16,13 @@ func (s *SQLiteChangeStore) ListSummaries(ctx context.Context) ([]core.Behaviora
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	rows, err := s.db.QueryContext(ctx, `SELECT id,device_id,summary,risk,status,created_at_unix_nano,updated_at_unix_nano,notification_status,notified_at_unix_nano,notification_error FROM behavioral_changes ORDER BY created_at_unix_nano,id`)
+	var rows *sql.Rows
+	var err error
+	if s.stmtCache != nil {
+		rows, err = s.stmtCache.QueryContext(ctx, listSummariesSQL)
+	} else {
+		rows, err = s.db.QueryContext(ctx, listSummariesSQL)
+	}
 	if err != nil {
 		return nil, err
 	}
