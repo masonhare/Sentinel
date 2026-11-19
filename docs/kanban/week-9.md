@@ -2,8 +2,10 @@
 
 ## Overview
 
-Week 9 is dedicated entirely to holistic project polishing, technical debt retirement,
-and user/operator experience refinement across all of Project Sentinel.
+Week 9 combines project polishing and technical debt retirement with planned shared-portal,
+workspace collaboration, collector connectivity, and email delivery work. The shared-portal
+tasks expand the earlier single-installation scope; they are backlog requirements, not
+capabilities delivered by the existing desktop launcher or clinic seeder.
 
 While Weeks 1 through 7 established core behavioral detection, persistence, alerting,
 explainability, container packaging, and operational diagnostics, and Week 8 delivered the
@@ -23,8 +25,10 @@ This milestone targets seven core dimensions of system excellence:
    and descriptive error diagnostics across all five CLI utilities.
 6. **Codebase Hygiene & Documentation Matrix**: Eliminating dead code, consolidating duplicate
    utilities, and authoring an exhaustive operational troubleshooting guide.
-7. **Email Notification Delivery**: Configurable immediate alerts, grouped finding digests,
-   and scheduled audit emails with rate limits and persisted delivery outcomes.
+7. **Shared Portal, Collection & Email Collaboration**: Three separately deliverable tasks:
+   W9-09 for individual accounts, workspace permissions and investigation history; W9-10 for
+   independently running local collectors, synchronized evidence and connection status; and
+   W9-08 for configurable alerts, finding digests and manager-requested/scheduled audit emails.
 
 ### Milestone Scope & Boundaries
 
@@ -32,11 +36,15 @@ This milestone targets seven core dimensions of system excellence:
   disconnect/reconnect resilience, defensive packet parser recovery, UI copy and terminology
   standardization, keyboard navigation and screen-reader ARIA polish, CLI output ergonomics,
   dead code retirement, an operational troubleshooting matrix, and usable email delivery
-  extending the existing notification and audit workflows.
+  extending the existing notification and audit workflows. Planned collaboration uses one
+  shared portal with named accounts, isolated workspaces and independent local collectors.
+  Initial verification is over a private LAN using existing computers, without paid hosting
+  or new hardware. Collector placement still determines capture visibility.
 - **Out of Scope for Week 9**: Adding major new exploratory features (such as active packet
-  blocking, raw payload decryption, or complex multi-tenant cloud orchestration). Sentinel's
-  scope is intentionally locked to ensure thorough hardening, elegance, and reliability of
-  existing capabilities.
+  blocking, raw payload decryption, commercial SaaS billing, enterprise SSO, or public-cloud
+  orchestration). Basic workspace isolation and collector synchronization are explicitly
+  in scope for the new portal tasks. Internet-hosted access is a later deployment phase;
+  a LAN demonstration does not establish access from an external IT provider's office.
 
 ## Prioritization Rationale
 
@@ -60,6 +68,15 @@ This milestone targets seven core dimensions of system excellence:
   - Turns existing notification delivery into readable messages for users. Severity thresholds,
     cooldowns, rate limits and grouped digests prevent one email per routine finding. Scheduled
     audit emails reuse the existing report generator and remain separately configurable.
+- **High — W9-09 (Shared Portal Accounts, Workspaces, Invitations, and Investigation History):**
+  - Establishes one account with explicit membership in multiple workspaces, individual
+    owner/investigator permissions, and persistent attributed comments and review history.
+- **High — W9-10 (Local Collector Connections, Evidence Synchronization, and LAN Verification):**
+  - Connects independently running local capture/analysis services to the portal using
+    outbound authenticated connections, bounded synchronization and honest freshness status.
+  - Implementation order: W9-09 identity/workspace foundation, W9-10 collector integration,
+    then W9-08 end-to-end manager/IT delivery. Email transport can be developed in parallel,
+    but complete presentation acceptance depends on all three tasks.
 - **Medium — W9-05 (CLI Suite Ergonomics, Terminal Formatting, & Operator Diagnostics) & W9-06 (Codebase Hygiene, Dead Code Retirement, & Static Analysis Hardening):**
   - **W9-05:** Polishes the developer and sysadmin experience across all five CLI tools (`sentinel`,
     `sentinel-prune`, `report-summary`, `benchmark-stream`, `evaluate-benchmark`), standardizing
@@ -82,7 +99,9 @@ This milestone targets seven core dimensions of system excellence:
 | W9-05 | Medium | CLI Suite Ergonomics, Terminal Formatting, & Operator Diagnostics | Standardized flag conventions, formatted ANSI color output, batch progress bars, and uniform exit codes across all 5 CLI executables. |
 | W9-06 | Medium | Codebase Hygiene, Dead Code Retirement, & Static Analysis Hardening | Removal of deprecated utilities and unused CSS classes; consolidation of shared address helpers; strict zero-warning linter enforcement across Go and TypeScript. |
 | W9-07 | Low | Operational Troubleshooting Matrix, Packaging Verification, & Final Polish | Exhaustive troubleshooting guide (`docs/troubleshooting.md`) for interface permissions, container networking, and database locks; final idempotent launcher verification. |
-| W9-08 | High | Configurable Email Alerts, Grouped Digests, and Scheduled Audit Delivery | Website-configured SMTP sender, recipients and manager Reply-To; severity-filtered alerts and daily/weekly finding digests; send-now and scheduled HTML audit emails to IT; manual replies through the recipient's email client; durable queues, rate limits, retries and channel-specific outcomes; controlled mailbox verification. |
+| W9-08 | High | Configurable Email Alerts, Grouped Digests, and Scheduled Audit Delivery | Workspace-specific SMTP sender, explicit individual/team recipients and manager Reply-To; severity filters, cooldowns and rate limits; grouped digests; send-now/scheduled HTML audits; durable channel-specific delivery records; controlled mailbox and manager/IT workflow verification. Integrates W9-09 and W9-10. |
+| W9-09 | High | Shared Portal Accounts, Workspaces, Invitations, and Investigation History | One individual account with an authorized workspace selector; owner/investigator memberships, invitation acceptance and revocation; workspace-isolated access; append-only attributed comments and review history; login-first UI without automatic local capture. |
+| W9-10 | High | Local Collector Connections, Evidence Synchronization, and LAN Verification | Independent local capture/analysis collectors connect outbound to one shared portal; scoped pairing credentials, bounded/idempotent synchronization, owner-only learning controls, separate connection/capture freshness states, retained history while collectors are offline, and a two-computer LAN demonstration. Depends on W9-09. |
 
 ## Ready
 
@@ -320,41 +339,63 @@ Files expected:
 
 ### W9-08 task details
 
+**Title:** Configurable Email Alerts, Grouped Digests, and Scheduled Audit Delivery
+
 **Priority:** High
 
-Description: Extend the existing webhook notification system with user-configurable email
-delivery. Prevent alert overload by sending immediate emails only for qualifying findings,
-grouping lower-severity findings into periodic summaries, and delivering on-demand or scheduled
-behavioral audits separately. The manager operates Sentinel's website; Sentinel's backend sends
-messages through a configured SMTP sender account. Recipients read and reply using their usual
-email client, such as Gmail. This task is planned work, not a claim that email delivery already exists.
+**Status:** Backlog / planned; SMTP delivery is not implemented by the existing webhooks.
 
-User workflow:
-1. The manager configures a sender account, their own alert-recipient and Reply-To addresses,
-   an IT recipient, and the monitored network's display name in Sentinel's website. Sentinel
-   does not automatically own an email address; sending uses the configured account/provider.
-2. After the manager learns and approves a laptop baseline, a qualifying deviation causes
-   Sentinel's backend to email the manager. Lower-severity findings can appear in a digest
-   instead; a routine traffic spike does not bypass the configured severity threshold.
-3. The manager opens Sentinel's website, compares normal and observed traffic, optionally
-   requests an AI explanation, and records investigation notes.
-4. The manager chooses the report period and IT recipient, reviews the destination and summary,
-   then clicks **Send audit report**. The backend generates and emails the report from the
-   configured Sentinel sender account to IT. No manual Gmail composition or attachment is needed.
-5. IT receives the report in their ordinary email inbox. Clicking Reply addresses a new message
-   from IT's own account to the manager's configured Reply-To address. IT writes and sends that
-   reply manually; Sentinel does not relay it, read the inbox, or save the conversation.
-6. Scheduled reports use the same delivery path after the manager explicitly enables a schedule
-   and its recipients. The manager can alternatively export a report and email it manually
-   outside Sentinel; that external delivery is not tracked by the application.
+**Dependencies:** W9-09 for authenticated users/workspaces and W9-10 for synchronized
+findings/evidence. SMTP transport may be developed in parallel; complete workflow acceptance
+requires all three tasks. Keep W9-08 as the original email task identifier.
+
+Description: Extend the existing notification/report pipeline with workspace-specific email
+configuration and durable deliveries. Prevent alert overload with severity filtering, cooldowns,
+rate limits and grouped digests. Distinguish finding alerts, finding digests and audit reports.
+Email is a delivery channel, not an application login or an inbox/ticketing integration.
+
+Email identity and user workflow:
+1. A clinic owner/manager configures the sender account, manager work alert-recipient and
+   Reply-To addresses, and the contracted IT provider's support inbox or named technician.
+   Only configured recipients receive messages; there is no automatic company-wide broadcast.
+2. A qualifying finding causes the shared portal's delivery service to send an alert from
+   the configured Sentinel sender to the manager. A routine Medium spike does not bypass
+   the default High/Critical threshold; the scenario must qualify or explicitly configure
+   and show a different threshold. Do not force demo risk badges to satisfy email filtering.
+3. The manager reviews the finding, optionally requests an explanation, and adds a follow-up
+   comment. Through **Send audit report**, the manager selects the workspace, report period,
+   recipient and optional handoff message, then confirms sending.
+4. Sentinel sends an HTML audit attachment to IT's normal email inbox. From is the configured
+   sender, To is the selected IT recipient, and Reply-To is the manager's work address.
+   Sentinel does not automatically own an email address or require a paid company domain.
+5. The emailed workspace/finding link opens the shared portal. The named technician signs
+   in and must have investigator membership from W9-09; receipt or forwarding is not access.
+6. IT records conclusions through the portal's attributed comments/review controls. IT can
+   additionally reply manually in Gmail/Outlook from an individual or authorized team sender
+   to the manager via Reply-To. Sentinel does not receive, relay or import that email reply.
+7. The attachment remains a snapshot at send time. A later report includes subsequent IT
+   comments; the original delivered email is never silently updated.
+8. Scheduled audits and daily/weekly finding digests are separately enabled. Manual exports
+   sent through an external email client remain available but are not tracked as deliveries.
 
 Acceptance criteria:
+- Workspace configuration and permissions:
+  - Scope sender credentials, recipients, schedules, queues, reports and delivery history to
+    the selected workspace. Use the shared portal's account/session model; do not add a
+    second email-specific login or treat a shared mailbox as a named Sentinel user.
+  - Only authorized owners configure delivery or send reports. Investigators cannot change
+    SMTP credentials, recipients or schedules. Enforce this at the API, not just in controls.
+  - A team mailbox/group is managed by the email provider. The named investigator's portal
+    account may use a different email address; domain matching grants no membership.
 - Website configuration:
   - Add Settings controls for sender address/display name, manager name and Reply-To address,
     network display name, per-channel recipients, SMTP server, port, authentication, and encrypted transport.
   - Validate addresses and require a sender supported by the configured SMTP account/provider.
     Keep the SMTP credentials separate from the manager's Reply-To address.
   - Allow users to enable immediate alerts, finding digests, and audit reports independently.
+  - Label sender, immediate-alert recipients, digest recipients, audit recipients and Reply-To
+    separately. Support explicit individual and team addresses without assuming access to
+    every team member's mailbox or automatically adding the entire business.
   - Provide a **Send test email** action with clear success or failure feedback.
   - Protect saved credentials and never return passwords through API responses or logs.
 - Immediate finding alerts:
@@ -385,11 +426,16 @@ Acceptance criteria:
     manager's configured address. Show these destinations clearly before sending.
   - Identify the requesting manager and monitored network, include the investigation notes
     and requested follow-up where supplied, and label scheduled versus manager-requested reports.
+    Associate finding links with stable finding identifiers in the same workspace in the shared portal.
   - Use subjects that distinguish a finding alert, grouped findings digest, and audit report.
   - Explain that IT replies manually in their email client and that those replies are outside
-    Sentinel. Do not imply an in-application chat, inbox, or automatic investigation resolution.
+    Sentinel. Distinguish external email replies from authenticated in-application investigation
+    comments; do not imply an email inbox, mailbox synchronization, or automatic resolution.
   - Validate that website links use a configured recipient-reachable base URL; do not assume
     the manager's localhost address works on IT's computer. Reports remain readable as attachments.
+  - Access from a second computer uses a configured reachable deployment (for example, an
+    authorized LAN/VPN address with the appropriate transport). Email alone neither hosts the
+    application nor makes a laptop-local server reachable; do not silently expose it publicly.
 - Delivery status and reliability:
   - Persist schedules and pending deliveries across restarts.
   - Track queued, deferred, accepted by mail server, and failed outcomes.
@@ -398,23 +444,255 @@ Acceptance criteria:
   - Explain that mail-server acceptance does not confirm inbox placement or that a person read the email.
   - Preserve existing webhook delivery and track email outcomes separately.
 - Verification:
-  - Test recipient validation, severity filtering, cooldowns, rate limits, grouping, escalation,
-    retries, and restart recovery.
-  - Test SMTP rejection, authentication failure, and timeout handling.
-  - Verify receipt in a controlled mailbox and confirm the audit attachment matches the generated report.
-  - Verify alert delivery to a manager test inbox and send-now audit delivery to an IT test inbox.
-    Inspect From, To and Reply-To headers; manually reply from IT's email client and confirm
-    the manager receives the reply from IT's account, without passing through Sentinel.
-  - Verify requester/network context, investigation notes, recipient confirmation, reachable links,
-    and independence of send-now, finding-digest and audit schedules.
-  - Ensure automated tests and simulation use controlled receivers without emailing real users.
+  - Test recipient validation, severity filtering, cooldowns, rate limits, escalation,
+    deferred outcomes, digest grouping, retries and queue/schedule recovery after restart.
+  - Test SMTP rejection, authentication failure, timeout and channel-isolated outcomes.
+  - Verify workspace isolation for configuration, queued sends, reports and delivery history;
+    an investigator or member of another workspace cannot send or inspect unauthorized data.
+  - Verify alert receipt in a manager test mailbox and send-now audit receipt in an IT test
+    mailbox. Inspect From, To and Reply-To; manually reply from IT and verify manager receipt.
+  - Verify the attachment matches the report snapshot and later comments do not alter it.
+  - Verify the signed-in user is authorized for emailed finding/workspace links, including
+    while another workspace is selected. Forwarded links cannot bypass membership checks.
+  - Portal-side delivery continues independently of a stopped collector for already queued
+    reports. Do not fabricate fresh activity or notifications during a capture outage; label
+    historical/catch-up data and report freshness according to W9-10.
+  - Automated tests use controlled receivers; manual receipt verification uses explicitly
+    controlled mailboxes. No real customer or provider address is needed for the demo.
 
 Files expected:
-- `internal/alert/` and `internal/report/` email delivery and scheduling integration
-- `internal/config/`, `internal/store/`, and `internal/httpapi/` configuration, persistence and APIs
-- `frontend/src/` notification configuration, test-email/send-audit controls and delivery status
-- Automated backend/frontend tests and controlled delivery verification
-- `docs/deployment.md` and `docs/troubleshooting.md` email setup and failure guidance
+- `internal/alert/`, `internal/report/`, `internal/config/`, `internal/store/` and
+  `internal/httpapi/` workspace configuration, delivery records, report and scheduling APIs
+- `frontend/src/` workspace-aware sender settings, test-email/send-audit actions and outcomes
+- Email tests, controlled mailbox verification and `docs/deployment.md` / troubleshooting
+
+---
+
+### W9-09 task details
+
+**Title:** Shared Portal Accounts, Workspaces, Invitations, and Investigation History
+
+**Priority:** High
+
+**Status:** Backlog / planned; the existing Admin label, typed reviewer name and optional
+shared API token are not individual authenticated accounts or workspace collaboration.
+
+Description: Provide one shared Sentinel portal with a single individual account per person,
+explicit workspace memberships and persistent investigation collaboration. This replaces the
+previous proposal of separate local logins/saved-server connections. Start with a self-hosted
+LAN portal; commercial SaaS billing, enterprise SSO and public hosting are outside this task.
+
+Identity and workspace experience:
+- Show sign-in before protected portal data. Support initial controlled owner setup, sign-in,
+  sign-out and account/session recovery or revocation through a documented procedure.
+- The clinic manager normally sees only **Clinic - Owner**. Job titles do not determine
+  access: the visible list comes from explicit memberships.
+- After accepting an invitation, the technician sees **Clinic - Investigator**. A separate
+  **My network - Owner** entry appears only if that user explicitly creates/registers their
+  own workspace and collector; accepting an invitation does not start local capture.
+- Use one portal account across memberships, with a prominent workspace selector displaying
+  name, role and collection status. Switching views changes data scope, not collector state.
+- A manager may own a clinic while an external technician belongs to the clinic and their
+  own workspace. Matching domains or sharing an email inbox is neither required nor sufficient.
+- Workspace creation and first collector registration must be explicit and controlled. Do
+  not create or expose an existing live database merely because someone opens the login page.
+
+Acceptance criteria:
+- Accounts, invitations and sessions:
+  - Use established password hashing, expiring/revocable sessions, appropriate secure cookies,
+    CSRF protection, bounded sign-in attempts and encrypted transport beyond loopback.
+  - Deliver invitations using W9-08 when available; allow an owner to copy a controlled
+    invitation link for LAN verification before SMTP integration. Never publish invitation tokens.
+  - Invitations identify the intended person, workspace and offered role, expire, are single-use,
+    and can be revoked. Existing users accept through their own verified session; new users
+    complete account setup/verification. Forwarding an invitation cannot grant a different
+    account membership. Revoke workspace membership without disabling unrelated memberships.
+  - Show the signed-in name and selected-workspace role instead of a fixed Admin label.
+  - Email delivery recipients and application memberships are independently configured.
+- Owner and investigator permissions:
+  - Owner: manage workspace members and collectors; configure delivery; initiate learning,
+    review/approve profiles and drift; view evidence, comment/review and send audits.
+  - Investigator: view the invited workspace's evidence and report history, add comments,
+    and explicitly change review status. No member administration, capture controls, baseline
+    approval, workspace reset, SMTP secret access or delivery-setting changes by default.
+  - Enforce roles and workspace scope on every relevant API, including reads, exports,
+    explanations, device details, collector controls, resets and notification records.
+  - Owner/investigator permissions apply per workspace. An owner of their own network cannot
+    acquire owner privileges on the clinic merely by switching views or editing a request.
+- Workspace isolation and navigation:
+  - Scope records by workspace, including identical private IPs, device IDs, finding IDs,
+    baseline versions and collector-local identifiers. Do not merge identities across networks.
+  - Switching workspaces clears scoped forms, cancels/ignores older in-flight requests and
+    cannot display a response from the previously selected workspace as current data.
+  - Deep links select the authorized workspace and exact finding, or return a permission
+    error. Never silently switch to a user's own network when the requested clinic is offline.
+  - Existing local databases need an explicit migration/import path to a designated workspace,
+    with backup and ownership verification. Preserve original evidence and history; do not
+    automatically expose legacy databases or create duplicate observations.
+  - Preserve documented service-token integrations with separately scoped permissions; a
+    shared token must not masquerade as an authenticated named human reviewer.
+- Attributed investigation history:
+  - Store separate comments with server-recorded authenticated author and UTC timestamp;
+    append responses without replacing the manager's question or another investigator's note.
+  - Preserve actor/timestamp for status transitions, concurrent updates and restart recovery.
+    A comment or external email reply does not automatically mark a finding explained.
+  - Preserve legacy typed names/clinic-seeded notes as unverified legacy content, not verified
+    account actions. Keep detection severity/rationale distinct from human review conclusions.
+  - Central portal storage is authoritative for comments and reviews, even while the source
+    collector is disconnected. Both roles can read the same saved history; audit snapshots
+    include the history available when the report is generated.
+- Verification:
+  - Test invitation acceptance/expiry/reuse/revocation, sign-in/sign-out, session expiration,
+    disabled accounts, membership removal and server-side role boundaries.
+  - Use two independent browser sessions. Manager invites technician; technician joins the
+    same clinic workspace and adds comments; manager sees the author/outcome after refresh
+    and restart. Neither overwrites the other's contribution.
+  - Create another workspace with overlapping device identifiers. Test direct API requests,
+    exports, links and workspace switches cannot leak or mutate unauthorized records.
+  - Verify no local capture starts merely from account creation, invitation acceptance,
+    portal login or workspace selection. Test explicit collector registration in W9-10.
+
+Files expected:
+- Account/session/invitation/workspace/membership storage and migration components
+- Authentication/authorization APIs and workspace-scoped access across existing handlers
+- `frontend/src/` login, account/invitation UI, workspace selector and investigation history
+- Account/isolation/concurrency tests and shared-portal access/deployment documentation
+
+---
+
+### W9-10 task details
+
+**Title:** Local Collector Connections, Evidence Synchronization, and LAN Verification
+
+**Priority:** High
+
+**Status:** Backlog / planned; changing a listener from localhost to a LAN address alone
+is not collector synchronization or shared identity.
+
+**Dependencies:** W9-09 workspace/permission foundation. Integrate email and presentation
+verification with W9-08. This task does not add ML or make ordinary adapters see all LAN traffic.
+
+Description: Separate capture/analysis execution from the shared portal lifecycle. Existing
+local capture, statistical learning and detection remain at the monitored computer. Collectors
+connect outbound to the portal; browsers obtain authorized workspace data from that portal.
+The initial deployment uses existing computers on one private LAN without new hardware,
+paid hosting, inbound router port forwarding or an automatic public tunnel.
+
+Architecture and user workflow:
+1. Host one shared portal at an explicitly configured LAN-reachable address with encrypted
+   transport and appropriate firewall scope. Both manager and technician browsers use that
+   same URL, not their own localhost or separate portal databases.
+2. Register/pair the clinic collector to the clinic workspace through an authorized owner
+   action. Use a distinct revocable collector credential, not the owner's password/session.
+3. The manager computer captures and analyzes its visible traffic locally, then synchronizes
+   selected summaries, findings, baseline context and supporting evidence to the portal.
+4. An IT computer can operate a separate collector for its own workspace. Viewing the clinic
+   neither starts capture on IT's computer nor switches its collector to the manager's feed.
+5. The collector service can stop/restart independently of the portal. The portal stays usable
+   for synchronized history and comments while collection is unavailable. If both components
+   share a machine that is shut down, the portal also goes offline; document that limitation.
+
+Acceptance criteria:
+- Scoped collector registration and synchronization:
+  - Connect outbound using authenticated encrypted transport. Bind credentials to explicit
+    workspace/collector IDs, support revocation, and reject cross-workspace submissions.
+    Keep collector credentials separate from users, SMTP secrets and old shared API tokens.
+  - Reuse the existing capture, observation aggregation, learning, detector and risk policy.
+    Keep raw PCAP local by default; send bounded batches of measurements and evidence needed
+    for the supported portal views, baseline comparison, explanations and audit generation.
+  - Define the synchronization contract and initial/backfill policy. Display synchronized
+    time ranges, gaps and incomplete evidence instead of claiming the portal has all local history.
+    Preserve observation/event timestamps and original risk rationale/baseline snapshots.
+  - Use stable workspace/collector/event identifiers, acknowledgements and bounded retry/backoff
+    to make retries idempotent. Bound queue memory/disk and expose backlog, loss and sync errors.
+    Prevent duplicate counting across restart, retransmission, imported history and live updates.
+  - Keep discovery-only inventory distinct from captured observations; device discovery does
+    not fabricate traffic records or extend visibility. Preserve grouping within each workspace.
+  - Propagate reset/session generations so stale queued data cannot resurrect cleared records.
+    A returning collector must not overwrite portal investigation comments or human review status.
+  - Reuse or adapt existing report data interfaces for a consistent workspace snapshot of
+    synchronized evidence plus central investigation history; never silently read another
+    workspace's local database to fill missing evidence.
+- Learning controls and performance:
+  - Owner actions in the portal invoke explicitly allow-listed, workspace/collector-scoped
+    operations for existing learning/review/approval/drift workflows. Return acknowledged
+    outcomes and preserve local baseline versions. Investigators cannot invoke owner controls.
+  - Expired or disconnected control requests fail clearly; do not silently queue approvals
+    or resets for later execution on a changed session. No arbitrary remote shell execution.
+  - Batch and paginate data, bound subscriptions/polling and keep collection independent of
+    browser count or selected workspace. Document measurements for CPU, RAM, queue growth,
+    bandwidth and propagation delay; do not claim universal efficiency from fixture results.
+- Honest availability and freshness:
+  - Show separate collector connection, capture readiness and last-observation/synchronization
+    timestamps. An idle but healthy collector is not a stopped collector; no fresh packet
+    alone does not prove failure. Heartbeats use documented intervals and stale thresholds.
+  - Healthy collector/capture: show live updates within the measured synchronization delay.
+  - Portal reachable, capture inactive: retain history and show **Capture inactive** with last
+    data time and known reason where available. Do not call stale charts live.
+  - Heartbeat/connection lost: show **Collector disconnected / live updates unavailable** and
+    last successful contact. Do not infer deliberate manager shutdown from an unknown failure.
+  - Portal unreachable: show **Cannot reach Sentinel portal**, mark any retained browser data
+    stale, and disable saves that cannot be persisted. Do not promise new comments were saved.
+  - While only the collector is offline, authorized users can read synchronized history and
+    save comments centrally. Restart resumes idempotent synchronization; an uncaptured interval
+    remains a gap. Catch-up observations retain original timestamps and are not new live events.
+  - Never fall back to unrelated samples, the technician's network or a different database
+    when a clinic is unavailable. Existing emailed audit attachments remain readable snapshots.
+- Two-computer LAN verification:
+  - Document separate portal-only and collector-only startup/configuration, pairing, selected
+    capture interface, TLS trust, firewall scope, base URL, shutdown and recovery procedures.
+    Do not silently expose the service publicly or start capture merely from logging in.
+  - Manager and technician use different computers/private IPs and separate accounts against
+    one portal. Where hardware permits, host the portal independently from the clinic collector
+    so a collector shutdown can be demonstrated without also shutting down the website.
+  - Register clinic and optional IT-owned workspaces; verify selector entries, roles, overlapping
+    IDs, data isolation and live view switching. Manager sees only explicit memberships.
+  - Stop capture, stop the collector, interrupt its connection, then restart; verify distinct
+    status messages, retained comments, queue/retry behavior, gaps and absence of duplicates.
+    Stop the portal separately and verify honest browser-side unavailability.
+  - Two computers on one LAN demonstrate shared access and isolated workspaces, not two
+    physically independent business networks. Clinic data must be visibly synthetic in demo.
+  - External contracted IT access requires a later authorized reachable host/VPN/hosting plan.
+    An invitation does not bypass NAT, firewall policy, a stopped server or capture limitations.
+
+Files expected:
+- `cmd/`, `internal/app/`, `internal/config/` separate portal/collector lifecycle and settings
+- Collector pairing, synchronization/control protocol, queues and workspace-scoped persistence
+- `frontend/src/` selected-workspace freshness, availability and acknowledged learning controls
+- Integration/performance tests and LAN deployment, recovery and external-access boundaries
+
+---
+
+### Shared presentation workflow (W9-08, W9-09, W9-10)
+
+This is acceptance work after implementation, not a claim that current demos support accounts,
+workspace switching or email. Scenario consolidation is a proposal for team agreement; do not
+modify Oleksandr's separate clinic demo as part of this documentation change.
+
+- Proposed shared scenario: replace generic progressive-demo labels with a fixed clinic
+  catalogue, taper device arrivals until all are introduced, then continue synthetic traffic.
+  Retain discovery-only identities and later discovery-to-capture transitions.
+- Use the actual progressive discovery/learning/approval and shared detector/risk policy.
+  Do not preload the main investigation's resolution, override severity without matching
+  assessment, or fabricate Delivered status. Keep simulation discovery isolated from real LAN
+  probes and choose evidence that actually supports the intended timing/severity.
+- The clinic manager signs in, views devices, learns/reviews/approves their profiles, receives
+  a qualifying alert in their work-role test inbox, investigates and requests an explanation.
+- Through the portal, the manager sends an audit to the contracted IT provider's support-role
+  test inbox. A named technician accepts workspace membership, selects **Clinic - Investigator**,
+  reviews the exact findings and adds attributed comments plus an explicit review outcome.
+- The manager sees IT's saved history. IT can additionally reply manually from their email
+  account to the manager via Reply-To; that reply remains outside Sentinel. Neither role
+  shares credentials, and receiving an audit alone does not authorize portal access.
+- Show a collector-offline state with history retained while the portal remains running;
+  identify the difference if the entire portal host is unavailable. The technician does not
+  need to run a local collector to review the clinic.
+- Controlled mailboxes can represent individual work and external-provider addresses without
+  a paid business domain or actual shared mailbox. Only selected recipients receive messages.
+- Record actual application actions over synthetic clinic input, with narration and visible
+  time cuts for waits/setup to meet the 2-3 minute recording requirement. Short learning does
+  not establish a mature schedule or prove real-world attack detection accuracy. A LAN recording
+  demonstrates the planned local prototype, not an already deployed external/cloud service.
 
 ---
 
@@ -428,4 +706,10 @@ Files expected:
 - Dead code and orphaned styles are purged; shared network utilities are consolidated; static analysis reports zero warnings.
 - Exhaustive operational troubleshooting guide is published, and one-click startup scripts operate cleanly and idempotently.
 - Configurable email alerts, grouped finding digests and scheduled audit attachments are verified
-  against a controlled mailbox, with rate limits, durable delivery state and existing webhooks preserved.
+  against controlled mailboxes, with rate limits, durable delivery state and existing webhooks preserved.
+- One shared portal provides individual accounts, explicit workspace memberships and owner/
+  investigator permissions, with isolated evidence and persistent attributed investigation history.
+- Independent collectors synchronize bounded evidence without uploading raw PCAP by default;
+  LAN verification covers live switching, capture/collector/portal failures and restart recovery.
+- Email links resolve to the authorized workspace; report snapshots and manual IT replies remain
+  distinct from live portal updates. All three collaboration tasks must pass the shared workflow.
