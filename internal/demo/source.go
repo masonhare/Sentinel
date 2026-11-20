@@ -52,6 +52,8 @@ func (s *Source) active() []deviceSpec {
 	defer s.mu.Unlock()
 	return discoveryPopulation(s.ageLocked(s.clock()))
 }
+
+// Collect returns observations from the configured input source.
 func (s *Source) Collect(ctx context.Context) ([]core.Observation, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -129,6 +131,8 @@ func (s *Source) Collect(ctx context.Context) ([]core.Observation, error) {
 	s.lastFlush = now
 	return s.buffer.Drain(), nil
 }
+
+// CollectionDiagnostics reports measured capture and buffering counters.
 func (s *Source) CollectionDiagnostics() health.CollectionDiagnostics {
 	s.mu.Lock()
 	defer s.mu.Unlock()

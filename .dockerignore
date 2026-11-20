@@ -1,6 +1,11 @@
 .git
 .idea
 .sentinel
+.sentinel-portal
+.codex
+.agents
+tmp
+output
 *.db
 *.db-shm
 *.db-wal

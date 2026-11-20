@@ -7,6 +7,7 @@ import (
 	"io"
 	"net"
 	"os"
+	"project-sentinel/internal/cleanup"
 	"runtime"
 	"runtime/debug"
 	"sort"
@@ -289,7 +290,7 @@ func (c *PacketCollector) StreamFromProvider(ctx context.Context, interval time.
 		return ErrNoObservations
 	}
 	if closer, ok := reader.(io.Closer); ok {
-		defer closer.Close()
+		defer cleanup.Close(closer)
 	}
 	return c.Stream(ctx, reader, interval, flush)
 }

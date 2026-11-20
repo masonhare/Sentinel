@@ -65,7 +65,7 @@ func (s *Server) RegisterReports(observations report.ObservationReader, baseline
 			writeJSON(w, status, map[string]string{"error": message})
 			return
 		}
-		if s.simulation {
+		if s.simulation.Load() {
 			summary.ExecutiveSummary = "SIMULATED NETWORK DATA — generated for a walkthrough, not evidence of a real network. " + summary.ExecutiveSummary
 		}
 		if format == "html" {

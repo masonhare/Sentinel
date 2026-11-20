@@ -18,13 +18,16 @@ import (
 // Config contains explicit initial detection policy, not learned parameters.
 type Config struct{ VolumeMultiplier int64 }
 
+// DefaultConfig returns the detector's default rule configuration.
 func DefaultConfig() Config { return Config{VolumeMultiplier: 3} }
 
+// Detector compares observed traffic with saved baseline profiles.
 type Detector struct {
 	baselines core.BaselineReader
 	config    Config
 }
 
+// New initializes this package's service with the supplied dependencies.
 func New(reader core.BaselineReader, config Config) (*Detector, error) {
 	if reader == nil {
 		return nil, errors.New("baseline reader is required")

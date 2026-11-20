@@ -11,6 +11,8 @@ import (
 	"fmt"
 	"io"
 	"net"
+	"project-sentinel/internal/cleanup"
+	"project-sentinel/internal/timeutil"
 	"sort"
 	"strconv"
 	"strings"
@@ -22,7 +24,9 @@ import (
 // FlowLogFormat represents supported flow log file encodings.
 type FlowLogFormat string
 
+// Supported file-based flow input formats.
 const (
+	// FormatAuto selects flow-log format detection.
 	FormatAuto      FlowLogFormat = "auto"
 	FormatNetFlowV5 FlowLogFormat = "netflow5"
 	FormatJSON      FlowLogFormat = "json"
@@ -97,7 +101,7 @@ func (c *FlowLogCollector) Collect(ctx context.Context) ([]core.Observation, err
 		return nil, ErrNoObservations
 	}
 	if closer, ok := reader.(io.Closer); ok {
-		defer closer.Close()
+		defer cleanup.Close(closer)
 	}
 
 	// Buffer initial bytes for format detection if set to Auto
@@ -150,7 +154,7 @@ func (c *FlowLogCollector) ListenUDP(ctx context.Context, listenAddr string, int
 	if err != nil {
 		return err
 	}
-	defer listener.Close()
+	defer cleanup.Close(listener)
 
 	if err := listener.Start(ctx); err != nil {
 		return err
@@ -269,12 +273,12 @@ func (c *FlowLogCollector) convertJSONRecord(rec jsonFlowRecord) (core.Observati
 	if !rec.ObservedAt.IsZero() {
 		obsTime = rec.ObservedAt.UTC()
 	} else if rec.Timestamp != "" {
-		parsed, err := time.Parse(time.RFC3339, rec.Timestamp)
+		parsed, err := timeutil.ParseTimestamp(rec.Timestamp)
 		if err == nil {
 			obsTime = parsed.UTC()
 		}
 	} else if rec.TimeStr != "" {
-		parsed, err := time.Parse(time.RFC3339, rec.TimeStr)
+		parsed, err := timeutil.ParseTimestamp(rec.TimeStr)
 		if err == nil {
 			obsTime = parsed.UTC()
 		}
@@ -389,7 +393,7 @@ func (c *FlowLogCollector) convertCSVRecord(record []string, headerMap map[strin
 
 	var obsTime time.Time
 	if timeStr != "" {
-		parsed, err := time.Parse(time.RFC3339, timeStr)
+		parsed, err := timeutil.ParseTimestamp(timeStr)
 		if err == nil {
 			obsTime = parsed.UTC()
 		}

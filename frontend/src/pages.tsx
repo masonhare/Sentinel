@@ -389,7 +389,8 @@ function NotificationBadge({ change }: {
     }
     return null;
 }
-export function Alerts({ findingStorage, devices, changes, search, review, onDevice }: {
+export function Alerts({ findingStorage, devices, changes, search, review, onDevice, initialFindingId }: {
+    initialFindingId?: string;
     findingStorage?: string;
     devices: ApiDevice[];
     changes: ApiChange[];
@@ -409,6 +410,7 @@ export function Alerts({ findingStorage, devices, changes, search, review, onDev
     function setPage(index: number) { setPaging({ key: filterKey, index }); if (tableRef.current)
         tableRef.current.scrollTop = 0; }
     const [selectedId, setSelectedId] = useViewState(`alerts.false.selectedId`, "");
+    useEffect(() => { if (initialFindingId) setSelectedId(initialFindingId); }, [initialFindingId, setSelectedId]);
     const [loaded, setSelected] = useState<ApiChange | null>(null);
     const selected = loaded;
     const [error, setError] = useState("");

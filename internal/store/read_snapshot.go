@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"project-sentinel/internal/cleanup"
 	"project-sentinel/internal/core"
 	"time"
 )
@@ -46,6 +47,7 @@ func (r *auditReader) Get(c context.Context, id string) (core.BehavioralChange, 
 	return getChangeSQL(c, r.tx, id)
 }
 
+// WithReadSnapshot runs audit queries against a consistent storage snapshot.
 // The WAL read transaction pins all tables to one committed database generation.
 // Callback readers must not escape; writes continue through other connections.
 func (s *SQLiteObservationStore) WithReadSnapshot(ctx context.Context, fn func(core.AuditReader) error) error {
@@ -55,7 +57,7 @@ func (s *SQLiteObservationStore) WithReadSnapshot(ctx context.Context, fn func(c
 	if err != nil {
 		return err
 	}
-	defer db.Close()
+	defer cleanup.Close(db)
 	db.SetMaxOpenConns(1)
 	if _, err = db.ExecContext(ctx, "PRAGMA query_only=ON"); err != nil {
 		return err
@@ -64,7 +66,7 @@ func (s *SQLiteObservationStore) WithReadSnapshot(ctx context.Context, fn func(c
 	if err != nil {
 		return err
 	}
-	defer tx.Rollback()
+	defer cleanup.Rollback(tx)
 	var exists int
 	if err = tx.QueryRowContext(ctx, "SELECT COUNT(*) FROM sqlite_master WHERE type='table' AND name='live_learning_state'").Scan(&exists); err != nil {
 		return err

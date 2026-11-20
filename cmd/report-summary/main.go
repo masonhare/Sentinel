@@ -13,6 +13,8 @@ import (
 	"net/url"
 	"os"
 	"os/signal"
+	"project-sentinel/internal/cleanup"
+	"project-sentinel/internal/cli"
 	"project-sentinel/internal/report"
 	"strings"
 	"time"
@@ -21,10 +23,7 @@ import (
 func main() {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
 	defer stop()
-	if err := run(ctx, os.Args[1:], os.Stdout, os.Stderr); err != nil {
-		fmt.Fprintln(os.Stderr, "report-summary failed:", err)
-		os.Exit(1)
-	}
+	os.Exit(cli.Finish(run(ctx, os.Args[1:], os.Stdout, os.Stderr), os.Stdout, os.Stderr))
 }
 func run(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 	flags := flag.NewFlagSet("report-summary", flag.ContinueOnError)
@@ -35,37 +34,47 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 	format := flags.String("format", "markdown", "markdown, json or html")
 	output := flags.String("out", "", "new output file; omit for stdout; existing files are never overwritten")
 	timeout := flags.Duration("timeout", 30*time.Second, "HTTP request timeout")
-	if err := flags.Parse(args); err != nil {
+	options := cli.Register(flags)
+	if err := cli.Parse(flags, args, options, stdout); err != nil {
 		if errors.Is(err, flag.ErrHelp) {
 			return nil
 		}
 		return err
 	}
 	if flags.NArg() != 0 {
-		return errors.New("unexpected positional arguments")
+		return cli.Invalid(errors.New("unexpected positional arguments"))
 	}
 	if *format != "json" && *format != "markdown" && *format != "html" {
-		return errors.New("-format must be json, markdown or html")
+		return cli.Invalid(errors.New("-format must be json, markdown or html"))
 	}
 	if *timeout <= 0 {
-		return errors.New("-timeout must be positive")
+		return cli.Invalid(errors.New("-timeout must be positive"))
 	}
+	if err := cli.NoDatabase(options, "use -url to export the running service's database"); err != nil {
+		return err
+	}
+	if options.JSON {
+		*format = "json"
+	}
+	terminal := cli.NewTerminal(stdout, stderr, options.JSON, options.Verbose)
+	terminal.Header("Sentinel audit export")
+	terminal.Detail("Requesting saved report data from the running service")
 	base, err := url.Parse(*endpoint)
 	if err != nil || base == nil || base.Host == "" || (base.Scheme != "http" && base.Scheme != "https") || base.User != nil || base.RawQuery != "" || base.Fragment != "" {
-		return errors.New("-url must be an HTTP(S) base URL without credentials, query or fragment")
+		return cli.Invalid(errors.New("-url must be an HTTP(S) base URL without credentials, query or fragment"))
 	}
 	query := url.Values{}
 	if *start != "" || *end != "" {
 		a, err := time.Parse(time.RFC3339Nano, *start)
 		if err != nil {
-			return errors.New("-start and -end must both be RFC3339 timestamps with timezone")
+			return cli.Invalid(errors.New("-start and -end must both be RFC3339 timestamps with timezone"))
 		}
 		b, err := time.Parse(time.RFC3339Nano, *end)
 		if err != nil {
-			return errors.New("-start and -end must both be RFC3339 timestamps with timezone")
+			return cli.Invalid(errors.New("-start and -end must both be RFC3339 timestamps with timezone"))
 		}
 		if err = report.ValidatePeriod(a, b); err != nil {
-			return err
+			return cli.Invalid(err)
 		}
 		query.Set("start", a.UTC().Format(time.RFC3339Nano))
 		query.Set("end", b.UTC().Format(time.RFC3339Nano))
@@ -84,7 +93,7 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 	if err != nil {
 		return fmt.Errorf("request summary (start Sentinel with start.cmd first): %w", err)
 	}
-	defer response.Body.Close()
+	defer cleanup.Close(response.Body)
 	const maxBody = 64 << 20
 	body, err := io.ReadAll(io.LimitReader(response.Body, maxBody+1))
 	if err != nil {
@@ -127,11 +136,5 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 		_, err = stdout.Write(buffer.Bytes())
 		return err
 	}
-	file, err := os.OpenFile(*output, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0600)
-	if err != nil {
-		return fmt.Errorf("create report (choose a new filename): %w", err)
-	}
-	_, writeErr := file.Write(buffer.Bytes())
-	closeErr := file.Close()
-	return errors.Join(writeErr, closeErr)
+	return cli.CreateArtifact(*output, func(w io.Writer) error { _, err := w.Write(buffer.Bytes()); return err })
 }

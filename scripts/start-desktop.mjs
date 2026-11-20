@@ -1,0 +1,114 @@
+// One command owns the website, shared portal, and one mode-specific collector.
+import { existsSync, readFileSync, mkdirSync, openSync, closeSync, unlinkSync } from 'node:fs';
+import { resolve, join, dirname } from 'node:path';
+import { setTimeout as sleep } from 'node:timers/promises';
+import { networkInterfaces } from 'node:os';
+import { assertPortFree, assertLANPortFree, startProcess, abortable, waitForHTTP, verifyDemoWebsite, demoEnvironment } from './start-dev.mjs';
+
+export function desktopPlan(root, options, settings = {}) {
+  const mode = options.demoSeed ? 'demo' : 'live';
+  const port = settings.port ?? 8083;
+  if (!Number.isInteger(port) || port < 1024 || port > 65535) throw new Error('Desktop portal port must be an integer from 1024 to 65535');
+  const path = (value, fallback) => resolve(root, value || fallback);
+  const dataDir = path(settings.dataDir, '.sentinel-portal');
+  const credential = path(settings.credentialFile, ".sentinel/desktop-key.txt");
+  const database = path(options.database || settings.database, ".sentinel/collector.db");
+  const url = `http://127.0.0.1:${port}`;
+  const portalArgs = ['--listen', `127.0.0.1:${port}`, '--data-dir', dataDir, '--static-dir', join(root, 'frontend', 'dist'), '--desktop-credential-file', credential, '--desktop-mode', mode];
+  if (settings.lanAddress) {
+    if (!/^192\.168\.\d{1,3}\.\d{1,3}:\d+$|^10\.\d{1,3}\.\d{1,3}\.\d{1,3}:\d+$|^172\.(1[6-9]|2\d|3[01])\.\d{1,3}\.\d{1,3}:\d+$/.test(settings.lanAddress) || !settings.tlsCert || !settings.tlsKey) throw new Error('LAN sharing requires a private IPv4 address:port and both TLS files in desktop-launch.json');
+    portalArgs.push('--lan-listen', settings.lanAddress, '--tls-cert', path(settings.tlsCert), '--tls-key', path(settings.tlsKey));
+  }
+  const browserURL = settings.lanAddress ? `https://${settings.lanAddress}` : url;
+  return {mode, port, url, browserURL, dataDir, credential, database, portalArgs};
+}
+
+export function removeOwnedLock(path, pid) {
+  // Never clear another process's lock, including after a failed startup.
+  try { if (readFileSync(path, 'utf8').trim() === String(pid)) unlinkSync(path); } catch (error) { if (error.code !== 'ENOENT') throw error; }
+}
+
+async function command(command, args, root, children, signal) {
+  const child = startProcess(command, args, {cwd:root, signal, stdio:['ignore','pipe','pipe']}, children);
+  let output = '', errors = '';
+  child.stdout.on('data', chunk => { output += chunk; }); child.stderr.on('data', chunk => { errors += chunk; });
+  const result = await abortable(child.result, signal);
+  if (result.error || result.code !== 0) throw new Error(`${command} failed: ${errors.trim() || result.error?.message || result.code}`);
+  return output.trim();
+}
+
+export async function launchDesktop(root, options, children, signal) {
+  const settingsPath = process.env.SENTINEL_DESKTOP_CONFIG || join(root, '.sentinel', 'desktop-launch.json');
+  const settings = existsSync(settingsPath) ? JSON.parse(readFileSync(settingsPath, 'utf8').replace(/^\uFEFF/, '')) : {};
+  const plan = desktopPlan(root, options, settings);
+  await assertPortFree(plan.port);
+  if (settings.lanAddress) { const [host,port]=settings.lanAddress.split(':'); await assertLANPortFree(host,Number(port)); }
+  const windows = process.platform === 'win32';
+  const dumpcap = options.dumpcap || (windows ? join(process.env.ProgramFiles || 'C:\\Program Files','Wireshark','dumpcap.exe') : 'dumpcap');
+  await command('go', ['version'], root, children, signal);
+  let selected;
+  if (!options.demoSeed && windows) {
+    const args = ['-NoProfile','-ExecutionPolicy','Bypass','-File',join(root,'scripts','start-live-capture.ps1'),'-CheckOnly','-AsJson'];
+    if (options.interface) args.push('-Interface',options.interface);
+    if (options.dumpcap) args.push('-DumpcapPath',options.dumpcap);
+    selected = JSON.parse(await command('powershell.exe',args,root,children,signal));
+  }
+  if (!options.demoSeed && !windows) {
+    const device=options.interface || Object.entries(networkInterfaces()).find(([,addresses])=>addresses?.some(a=>!a.internal && a.family==='IPv4'))?.[0];
+    if (!device) throw new Error('No active network interface found. Supply --interface NAME.');
+    await command(dumpcap,['-i',device,'-L'],root,children,signal);
+    selected={Device:device,Description:device};
+  }
+  const frontend = join(root,'frontend');
+  const installed = existsSync(join(frontend,'node_modules','vite','bin','vite.js'));
+  if (options.demoSeed && !installed) throw new Error('Install frontend dependencies once with npm ci in frontend before using the offline demo');
+  console.log(`Mode: ${options.demoSeed ? 'DEMO SIMULATION' : 'REAL NETWORK'}${selected ? `\nAdapter: ${selected.Description}` : ''}\nShared portal: ${plan.browserURL}\nSource database: ${plan.database}`);
+  if (options.check) { console.log('Checks passed. No services, capture, pairing files or databases created.'); return; }
+  const logDir = join(root,'.sentinel',`desktop-${plan.mode}-${Date.now()}-${process.pid}`);
+  mkdirSync(logDir,{recursive:true});
+  const env = demoEnvironment(process.env,join(frontend,'dist'));
+  if (!options.demoSeed) { delete env.GOPROXY; delete env.GOSUMDB; delete env.npm_config_offline; }
+  if (selected?.Index) env.SENTINEL_DISCOVERY_INTERFACE_INDEX = String(selected.Index);
+  const logged = (name, command, args, cwd = root) => {
+    const log = join(logDir, name+'.log'); const fd = openSync(log,'a');
+    try { const child = startProcess(command,args,{cwd,env,stdio:['ignore',fd,fd]},children); child.log=log; return child; }
+    finally { closeSync(fd); }
+  };
+  const success = async child => { const result = await abortable(child.result,signal); if (result.error || result.code !== 0) throw new Error(`Build failed. See ${child.log}`); };
+  console.log(`Building portal, collector and website...\nLogs: ${logDir}`);
+  // Stable binary paths retain the operator's application-specific firewall rules.
+  const binDir = resolve(root,settings.binDir || '.sentinel');
+  mkdirSync(binDir,{recursive:true});
+  const portalBinary = join(binDir,'sentinel-portal'+(windows?'.exe':''));
+  const collectorBinary = join(binDir,'sentinel-collector'+(windows?'.exe':''));
+  await success(logged('portal-build','go',['build','-o',portalBinary,'./cmd/sentinel-portal']));
+  await success(logged('collector-build','go',['build','-o',collectorBinary,'./cmd/sentinel-collector']));
+  const npm = windows ? 'cmd.exe' : 'npm';
+  if (!installed) await success(logged('website-install',npm,windows?['/d','/c','npm ci']:['ci'],frontend));
+  await success(logged('website-build',npm,windows?['/d','/c','npm run build']:['run','build'],frontend));
+  const portal = logged('portal',portalBinary,plan.portalArgs);
+  // main() cleans only these exact locks after its tracked children have exited.
+  portal.ownedLock = join(plan.dataDir,'portal.lock');
+  await waitForHTTP(plan.url+'/',[portal],signal);
+  await verifyDemoWebsite(plan.url,signal);
+  console.log(`\nSentinel ready: ${plan.browserURL}\nLocal operator setup key: ${join(plan.dataDir,'registration-key.txt')}\nPress Ctrl+C in this terminal to stop the portal and collector. Browser sign-out does not stop them.`);
+  if (options.open && windows) await command('cmd.exe',['/d','/c','start','""',plan.browserURL],root,[],signal);
+  else if(options.open && (process.env.DISPLAY || process.env.WAYLAND_DISPLAY)) {
+    try { await command('xdg-open',[plan.browserURL],root,[],signal); } catch { console.log('Open the Sentinel ready URL in your browser.'); }
+  }
+  if (!existsSync(plan.credential)) console.log('Sign in to your account. Your own collector connects automatically on first use; future launches reconnect without the browser.');
+  while (!existsSync(plan.credential)) {
+    signal.throwIfAborted();
+    if (portal.exitCode !== null || portal.signalCode !== null || portal.launchError) throw new Error(`Portal stopped. See ${portal.log}`);
+    await sleep(250,undefined,{signal});
+  }
+  mkdirSync(dirname(plan.database),{recursive:true});
+  const args = ['--portal',plan.url,'--credential-file',plan.credential,'--database',plan.database];
+  if (options.demoSeed) args.push('--demo-seed');
+  else args.push('--interface',selected.Device,'--dumpcap',dumpcap);
+  const collector = logged('collector',collectorBinary,args);
+  collector.ownedLock = plan.database+'.collector.lock';
+  console.log('Collector started automatically. Saved data and account settings are retained between launches.');
+  const ended = await abortable(Promise.race([portal,collector].map(child => child.result.then(result => ({child,result})))),signal);
+  throw new Error(`A service stopped (${ended.result.code}). See ${ended.child.log}`);
+}

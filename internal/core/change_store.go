@@ -71,8 +71,10 @@ type ReviewUpdate struct {
 	ReviewedBy *string
 }
 
+// ErrInvalidReviewUpdate identifies a malformed finding review update.
 var ErrInvalidReviewUpdate = errors.New("invalid review update")
 
+// Validate checks the receiver's required fields and value constraints.
 func (u ReviewUpdate) Validate() error {
 	if u.Status == nil && u.Notes == nil && u.ReviewedBy == nil {
 		return ErrInvalidReviewUpdate

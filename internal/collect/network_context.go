@@ -4,16 +4,24 @@ import (
 	"encoding/binary"
 	"fmt"
 	"net"
+	"project-sentinel/internal/netutil"
 	"strings"
 	"time"
 )
 
+// ObservedIdentity records a captured IP and MAC association.
 type ObservedIdentity struct{ IP, MAC string }
+
+// ObservedHostname records a captured hostname and its attribution source.
 type ObservedHostname struct{ IP, Name, Source string }
+
+// ObservedDNS records a captured client DNS answer and its lifetime.
 type ObservedDNS struct {
 	ClientIP, Address, Name string
 	TTL                     time.Duration
 }
+
+// PacketContext contains identity and DNS evidence extracted from a packet.
 type PacketContext struct {
 	SourceIP   string
 	At         time.Time
@@ -31,11 +39,7 @@ func localIP(ip string) bool {
 	return p != nil && !p.IsUnspecified() && (p.IsPrivate() || p.IsLinkLocalUnicast())
 }
 func validMAC(mac string) bool {
-	m, err := net.ParseMAC(mac)
-	if err != nil || len(m) != 6 || m[0]&1 != 0 {
-		return false
-	}
-	return mac != "00:00:00:00:00:00"
+	return netutil.UnicastMAC(mac) != ""
 }
 func (c *PacketCollector) packetContext(link uint32, data []byte, src, dst, srcMAC, dstMAC string, at time.Time) (p PacketContext) {
 	p = PacketContext{At: at}

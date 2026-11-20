@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	_ "modernc.org/sqlite"
+	"project-sentinel/internal/cleanup"
 	"project-sentinel/internal/core"
 )
 
@@ -25,7 +26,7 @@ func openRepository(ctx context.Context, path string) (*repository, error) {
 	r.db = db
 	for _, statement := range []string{`PRAGMA busy_timeout=5000`, `PRAGMA journal_mode=WAL`, `CREATE TABLE IF NOT EXISTS live_learning_state (id INTEGER PRIMARY KEY CHECK(id=1), payload TEXT NOT NULL)`} {
 		if _, err := db.ExecContext(ctx, statement); err != nil {
-			db.Close()
+			cleanup.Close(db)
 			return nil, err
 		}
 	}
@@ -71,7 +72,7 @@ func (r *repository) save(ctx context.Context, state State, b *core.BaselineSnap
 	if err != nil {
 		return err
 	}
-	defer tx.Rollback()
+	defer cleanup.Rollback(tx)
 	if b != nil {
 		if err := b.Validate(); err != nil {
 			return err

@@ -201,7 +201,9 @@ On Windows workstations, `start.cmd` provides a single-command operator workflow
 
 - Automatically discovers the primary network adapter.
 - Starts `dumpcap.exe` into an isolated run folder under `.sentinel/`.
-- Compiles the Go backend and launches the Vite dashboard on `http://localhost:5173/`.
+- Builds and starts the shared account portal, website, and collector at `http://127.0.0.1:8083/`.
+- On first use, sign in on the host computer; the launcher connects your owned workspace automatically. Later launches reconnect independently of browser sign-in.
+- Retains accounts and workspace settings in `.sentinel-portal/`, with one owner collection under `.sentinel/`. A real/demo mode change clears active network data in that same collection.
 - Pressing `Ctrl+C` terminates all child processes cleanly without leaving orphaned background sniffers.
 - For an isolated offline simulation without packet capture:
   ```powershell
@@ -465,3 +467,11 @@ cp /var/lib/sentinel/sentinel.db-shm /var/backups/sentinel/ 2>/dev/null || true
 | `SENTINEL_LLM_API_KEY` | string | `""` | API authentication key for LLM explanation queries. |
 | `SENTINEL_LLM_TIMEOUT` | duration | `2s` | Timeout for AI explanation queries before falling back to local reasoning. |
 | `SENTINEL_CORS_ORIGINS` | string | `http://localhost:5173,...` | Comma-separated list of allowed CORS origins for browser API clients. |
+
+
+## Shared portal SMTP email delivery
+
+The account portal provides workspace-specific email settings, finding alerts, grouped
+digests and audit attachments. See [Email delivery](email-delivery.md) for sender setup,
+recipient identities, delivery states, limits and controlled mailbox verification.
+The legacy collector webhook settings remain a separate channel.

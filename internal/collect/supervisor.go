@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"project-sentinel/internal/cleanup"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -446,7 +447,7 @@ func (h *HTTPHeartbeatEmitter) Heartbeat(ctx context.Context, runID string, now 
 	if err != nil {
 		return fmt.Errorf("send capture heartbeat to %s: %w", h.endpoint, err)
 	}
-	defer resp.Body.Close()
+	defer cleanup.Close(resp.Body)
 	_, _ = io.Copy(io.Discard, resp.Body)
 
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {

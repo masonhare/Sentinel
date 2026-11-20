@@ -120,3 +120,49 @@ capture visibility/performance remain separate field checks. The image runs as
 its configured non-root user with all capabilities dropped during fixture smoke.
 These ignored machine-local report files must be attached separately if distributing
 verification evidence outside this checkout.
+
+## Week 9 final-demo verification
+
+Use `powershell -File scripts/check-release-week9.ps1` or
+`sh scripts/check-release-week9.sh`. `-SkipDocker` / `--skip-docker` is an explicit
+partial run. `-LiveCapture` / `--live-capture` additionally tests real local capture
+in disposable Windows test databases; no actual workspace is reset or mailed.
+
+Prepare pinned error/comment checkers once with `node scripts/check-static.mjs --install-tools`.
+The Week 9 runner extends the packaging suite with those audits, `go vet`, stricter typed frontend
+lint, Windows shared-portal/collector reset/restart/sign-out checks, and a non-root
+Linux simulation launcher container. Windows and Linux use the same launcher engine.
+The Linux test has no external network, host mounts, or capture capabilities and
+therefore does not verify physical interface permissions or Pi hardware.
+
+Reports are under `.sentinel/release-week9-*/release.json`. The Linux tooling check
+also writes `.sentinel/linux-launcher-*/report.json` and build/run logs. Failed stages
+remain failures; partial runs never assert complete container verification.
+
+`complete` means the configured verification stages passed. `distributionReady`
+additionally requires a clean Git tree and an actual project license file. At the recorded verification time, this
+checkout had uncommitted development work and no project license file. No licensing
+terms were invented and no user artifacts were deleted. Committing reviewed source
+afterward does not supply the still-missing project license. Dependency licenses still apply. A public release
+requires team decisions and a reviewed, clean source snapshot.
+
+The Week 9 cleanup split chart loading into production chunks below 400 kB without
+raising the warning threshold, superseding the earlier November 11 bundle warning.
+The complete backend/frontend suites and native/cross-platform builds remain the
+regression gate. See [troubleshooting](troubleshooting.md) and [code quality](code-quality.md).
+
+### November 20, 2026 verification evidence
+
+- Full packaging and Windows shared-portal/live-capture verification passed:
+  `.sentinel/release-week9-1795169511358-9536/release.json` (`complete: true`).
+- Non-root, network-isolated Linux simulation and actual shell-entrypoint startup,
+  collision refusal, missing-Go handling and SIGTERM cleanup passed:
+  `.sentinel/linux-launcher-1795169680097-9536/report.json` (`complete: true`).
+- Pinned errcheck and revive checks passed, as did `go vet` and the complete backend suite.
+- All 93 frontend tests passed; typed lint and the production build had no warnings.
+- `gofmt -l internal cmd` returned no files after formatting cleanup.
+- `distributionReady: false` accurately records the working-tree/license gates.
+  No physical Linux/Pi live-capture claim is made. No business workspace was reset.
+
+These ignored reports and the OCI archive are machine-local evidence; attach them
+explicitly when sharing the verification record outside this checkout.

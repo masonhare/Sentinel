@@ -26,6 +26,7 @@ type Explainer interface {
 	Explain(context.Context, core.BehavioralChange, *core.BaselineSnapshot) (Result, error)
 }
 
+// Config holds settings used to initialize this package's service.
 type Config struct {
 	APIKey   string
 	Endpoint string // Full HTTP chat-completions URL; no provider chosen by default.
@@ -33,8 +34,10 @@ type Config struct {
 	Timeout  time.Duration
 }
 
+// Service coordinates this package's runtime operations and state.
 type Service struct{ provider Explainer }
 
+// New initializes this package's service with the supplied dependencies.
 func New(cfg Config) (*Service, error) {
 	s := &Service{}
 	if cfg.APIKey != "" {

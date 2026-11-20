@@ -1,0 +1,8 @@
+# Keep formatter and POSIX-shell checks reproducible on Windows checkouts.
+*.go text eol=lf
+go.mod text eol=lf
+go.sum text eol=lf
+*.sh text eol=lf
+*.mjs text eol=lf
+*.cmd text eol=crlf
+*.ps1 text eol=crlf

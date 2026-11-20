@@ -31,6 +31,7 @@ func (b *StreamingBuffer) discard() {
 	b.mu.Unlock()
 }
 
+// Discard clears currently buffered observations.
 func (b *StreamingBuffer) Discard() {
 	b.discard()
 }
@@ -41,10 +42,12 @@ func (b *StreamingBuffer) recordRetry() {
 	b.mu.Unlock()
 }
 
+// RecordRetry increments the stream's persistence retry counter.
 func (b *StreamingBuffer) RecordRetry() {
 	b.recordRetry()
 }
 
+// CollectionDiagnostics reports measured capture and buffering counters.
 func (s *StreamingPacketCollector) CollectionDiagnostics() health.CollectionDiagnostics {
 	s.mu.Lock()
 	running := s.running && s.err == nil
@@ -67,6 +70,7 @@ func (s *StreamingPacketCollector) CollectionDiagnostics() health.CollectionDiag
 	return r
 }
 
+// CollectionDiagnostics reports measured capture and buffering counters.
 func (l *NetFlowListener) CollectionDiagnostics() health.CollectionDiagnostics {
 	l.mu.Lock()
 	defer l.mu.Unlock()

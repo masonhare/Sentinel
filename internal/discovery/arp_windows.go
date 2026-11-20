@@ -3,6 +3,7 @@ package discovery
 import (
 	"encoding/binary"
 	"net"
+	"project-sentinel/internal/netutil"
 	"syscall"
 	"unsafe"
 )
@@ -20,9 +21,5 @@ func probeARP(address string) string {
 	if result != 0 || size != 6 {
 		return ""
 	}
-	mac := net.HardwareAddr(hardware[:6])
-	if mac[0]&1 != 0 || mac.String() == "00:00:00:00:00:00" {
-		return ""
-	}
-	return mac.String()
+	return netutil.UnicastMAC(netutil.MAC(hardware[:6]))
 }

@@ -4,10 +4,12 @@ import (
 	"context"
 	"fmt"
 	"io"
+	"log"
 	"project-sentinel/internal/store"
 	"time"
 )
 
+// RunRetention runs bounded observation pruning until cancellation.
 // The caller owns the context and waits for completion before closing stores.
 func (a *App) RunRetention(ctx context.Context, output io.Writer) {
 	if a.config.RetentionDays <= 0 {
@@ -30,9 +32,13 @@ func (a *App) RunRetention(ctx context.Context, output io.Writer) {
 		r, err := p.PruneBefore(ctx, cutoff, 1000, false)
 		a.cycleMu.Unlock()
 		if err != nil && ctx.Err() == nil {
-			fmt.Fprintln(output, "retention: storage operation failed")
+			if _, writeErr := fmt.Fprintln(output, "retention: storage operation failed"); writeErr != nil {
+				log.Printf("Retention status output failed: %v", writeErr)
+			}
 		} else if r.Deleted > 0 {
-			fmt.Fprintf(output, "retention: removed %d raw observations older than %s\n", r.Deleted, cutoff.Format(time.RFC3339))
+			if _, writeErr := fmt.Fprintf(output, "retention: removed %d raw observations older than %s\n", r.Deleted, cutoff.Format(time.RFC3339)); writeErr != nil {
+				log.Printf("Retention status output failed: %v", writeErr)
+			}
 		}
 		select {
 		case <-ctx.Done():

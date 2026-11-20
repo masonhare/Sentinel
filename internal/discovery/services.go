@@ -9,6 +9,7 @@ import (
 	"io"
 	"net"
 	"net/http"
+	"project-sentinel/internal/cleanup"
 	"regexp"
 	"strconv"
 	"strings"
@@ -37,8 +38,10 @@ func inspectService(ctx context.Context, ip string, port int) *Service {
 		if err != nil {
 			return s
 		}
-		defer c.Close()
-		c.SetReadDeadline(time.Now().Add(300 * time.Millisecond))
+		defer cleanup.Close(c)
+		if err := c.SetReadDeadline(time.Now().Add(300 * time.Millisecond)); err != nil {
+			return s
+		}
 		banner, _ := bufio.NewReader(io.LimitReader(c, 1024)).ReadString('\n')
 		if strings.HasPrefix(banner, "SSH-") {
 			s.Name = "ssh"
@@ -80,7 +83,7 @@ func inspectHTTPService(ctx context.Context, ip string, port int, scheme string)
 		}
 		return s
 	}
-	defer response.Body.Close()
+	defer cleanup.Close(response.Body)
 	s.Name = scheme
 	s.Product = cleanEvidence(response.Header.Get("Server"))
 	body, _ := io.ReadAll(io.LimitReader(response.Body, 32768))

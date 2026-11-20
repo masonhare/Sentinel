@@ -1,3 +1,4 @@
+import { portalSession } from "./portalSession";
 import { startLiveUpdates, notifyLiveUpdate } from "./liveUpdates";
 import { useViewState } from "./viewState";
 import { RememberDetails } from "./RememberDetails";
@@ -43,6 +44,7 @@ async function request<T>(path: string, body?: object, signal?: AbortSignal): Pr
 }
 
 export default function LearningPanel({ devices, onDevice }: { devices: ApiDevice[]; onDevice: (id: string) => void }) {
+  const canManage = !portalSession() || portalSession()?.role === "owner";
   const deviceIds = devices.map(device => device.deviceId);
   const [status, setStatus] = useState<LearningStatus>();
   const [error, setError] = useState("");
@@ -110,24 +112,24 @@ export default function LearningPanel({ devices, onDevice }: { devices: ApiDevic
     {error && <p role="alert" className="learning-error">{error}</p>}
     <p>Learn normal activity for devices on this local network. Matching IPv4 and IPv6 addresses appear under one device, using the same identity evidence as the Devices page. Review and approve each address profile; approved profiles stay fixed until you relearn them.</p>
     <div className="learning-controls">
-      <label>Learning period <select value={mode} onChange={e => setMode(e.target.value)} disabled={busy || phase === "learning"}>
+      <label>Learning period <select value={mode} onChange={e => setMode(e.target.value)} disabled={!canManage || busy || phase === "learning"}>
         <option value="standard">Standard: 1-minute windows, at least 30 covered windows</option>
         <option value="demo">Demo: 10-second windows, at least 6 covered windows</option>
       </select></label>
-      <button disabled={busy || !status?.captureHealthy || phase === "learning"} onClick={() => void action("start", { mode })}>{versions.length ? "Relearn baseline" : "Start baseline learning"}</button>
-      {phase === "learning" && <button disabled={busy} onClick={() => void action("review")}>Review proposed baselines</button>}
-      {(phase === "learning" || phase === "review") && <button disabled={busy} onClick={() => void action("cancel")}>Cancel learning</button>}
+      <button disabled={!canManage || busy || !status?.captureHealthy || phase === "learning"} onClick={() => void action("start", { mode })}>{versions.length ? "Relearn baseline" : "Start baseline learning"}</button>
+      {phase === "learning" && <button disabled={!canManage || busy} onClick={() => void action("review")}>Review proposed baselines</button>}
+      {(phase === "learning" || phase === "review") && <button disabled={!canManage || busy} onClick={() => void action("cancel")}>Cancel learning</button>}
     </div>
     <small>Demo profiles are provisional. Multiple days of representative activity are needed for meaningful normal patterns. Timing alerts remain disabled until at least seven days of history and six days of verified capture coverage. Existing findings remain historical records.</small>
     {status?.session && <p>Started {date(status.session.start)} · {status.session.mode} mode{status.session.end && !status.session.end.startsWith("0001") ? ` · review period ends ${date(status.session.end)}` : ""}</p>}
     <small>Profiles use only traffic visible to this computer. A discovered device without recorded traffic cannot be trained. Grouping does not combine traffic totals or extend an approval to an untrained address.</small>
     <div className="learning-controls baseline-approval-toolbar">
       <strong>{readyProfiles.length} address profiles ready for review</strong>
-      <button disabled={busy || phase === "learning" || !readyProfiles.length} onClick={()=>setSelectedProfiles(selectedReady.length===readyProfiles.length ? [] : readyProfiles)}>{selectedReady.length===readyProfiles.length && readyProfiles.length ? "Clear selection" : "Select all ready profiles"}</button>
-      <button disabled={busy || phase === "learning" || !selectedReady.length} onClick={()=>void approveSelected()}>Approve selected ({selectedReady.length})</button>
+      <button disabled={!canManage || busy || phase === "learning" || !readyProfiles.length} onClick={()=>setSelectedProfiles(selectedReady.length===readyProfiles.length ? [] : readyProfiles)}>{selectedReady.length===readyProfiles.length && readyProfiles.length ? "Clear selection" : "Select all ready profiles"}</button>
+      <button disabled={!canManage || busy || phase === "learning" || !selectedReady.length} onClick={()=>void approveSelected()}>Approve selected ({selectedReady.length})</button>
       {phase === "learning" && <small>Finish learning with “Review proposed baselines” before approving.</small>}
     </div>
-    <fieldset className="baseline-selection-list"><legend>Select individual ready baselines</legend>{readyProfiles.length ? readyProfiles.map(id=><label key={id}><input type="checkbox" checked={selectedReady.includes(id)} disabled={busy || phase === "learning"} onChange={e=>setSelectedProfiles(current=>e.target.checked ? [...new Set([...current,id])] : current.filter(value=>value!==id))}/><span>{deviceForAddress(id)?.name || id} · {id}</span></label>) : <p>No unapproved profiles are ready yet.</p>}</fieldset>
+    <fieldset className="baseline-selection-list"><legend>Select individual ready baselines</legend>{readyProfiles.length ? readyProfiles.map(id=><label key={id}><input type="checkbox" checked={selectedReady.includes(id)} disabled={!canManage || busy || phase === "learning"} onChange={e=>setSelectedProfiles(current=>e.target.checked ? [...new Set([...current,id])] : current.filter(value=>value!==id))}/><span>{deviceForAddress(id)?.name || id} · {id}</span></label>) : <p>No unapproved profiles are ready yet.</p>}</fieldset>
     {approvalProgress && <p role="status">{approvalProgress}</p>}
     <div className="learning-profiles" data-view-scroll="learning-profiles" role="region" aria-label="Local device baseline profiles" tabIndex={0}>{groups.map(group => {
       const approvedCount = group.profiles.filter(p => p.approved).length;
@@ -143,8 +145,8 @@ export default function LearningPanel({ devices, onDevice }: { devices: ApiDevic
           const b = profile.snapshot;
           return <div key={profile.deviceId} className="learning-address-profile">
             <div className="learning-controls">
-              <label><input type="checkbox" aria-label={`Select baseline for ${profile.deviceId}`} checked={selectedReady.includes(profile.deviceId)} disabled={busy || phase === "learning" || !profile.eligible || profile.approved} onChange={e=>setSelectedProfiles(current=>e.target.checked ? [...current,profile.deviceId] : current.filter(id=>id!==profile.deviceId))}/>{profile.deviceId}</label>
-              <button aria-label={`${profile.approved ? "Approved baseline" : "Approve baseline"} for ${profile.deviceId}`} disabled={busy || !profile.eligible || profile.approved || phase === "learning"} onClick={() => void action("approve", { deviceId: profile.deviceId })}>{profile.approved ? "Approved" : "Approve baseline"}</button>
+              <label><input type="checkbox" aria-label={`Select baseline for ${profile.deviceId}`} checked={selectedReady.includes(profile.deviceId)} disabled={!canManage || busy || phase === "learning" || !profile.eligible || profile.approved} onChange={e=>setSelectedProfiles(current=>e.target.checked ? [...current,profile.deviceId] : current.filter(id=>id!==profile.deviceId))}/>{profile.deviceId}</label>
+              <button aria-label={`${profile.approved ? "Approved baseline" : "Approve baseline"} for ${profile.deviceId}`} disabled={!canManage || busy || !profile.eligible || profile.approved || phase === "learning"} onClick={() => void action("approve", { deviceId: profile.deviceId })}>{profile.approved ? "Approved" : "Approve baseline"}</button>
             </div>
             <RememberDetails stateKey={`learning.address.${profile.deviceId}`}>
             <summary>{profile.deviceId} · {profile.approved ? "Approved" : profile.eligible ? "Ready for review" : "Learning"}</summary>
@@ -183,8 +185,8 @@ export default function LearningPanel({ devices, onDevice }: { devices: ApiDevic
           <p>Protocols: {(p.candidate.NormalProtocols || []).join(", ")}</p>
           <p>Approval replaces this address profile with the reviewed candidate, including all destinations recorded during its covered training windows. The previous version and existing findings remain saved.</p>
         </RememberDetails>
-        <button disabled={busy || phase === "learning"} onClick={() => void action("drift-approve", { target: p.id })}>Approve replacement baseline</button>{" "}
-        <button disabled={busy || phase === "learning"} onClick={() => void action("drift-dismiss", { target: p.id })}>Dismiss proposal</button>
+        <button disabled={!canManage || busy || phase === "learning"} onClick={() => void action("drift-approve", { target: p.id })}>Approve replacement baseline</button>{" "}
+        <button disabled={!canManage || busy || phase === "learning"} onClick={() => void action("drift-dismiss", { target: p.id })}>Dismiss proposal</button>
       </article>)}
       <RememberDetails stateKey="drift.history"><summary>Drift decision history</summary>
         {(status?.drift || []).filter(p => p.status !== "pending").map(p => <p key={p.id}>{p.deviceId} · {p.status} · {p.id}</p>)}
@@ -199,7 +201,7 @@ export default function LearningPanel({ devices, onDevice }: { devices: ApiDevic
       <div className="learning-controls">
         <label>IP identity <select value={source} onChange={e => setSource(e.target.value)}><option value="">Choose identity</option>{identities.map(id => <option key={id.ip}>{id.ip}</option>)}</select></label>
         <label>Same device as <select value={target} onChange={e => setTarget(e.target.value)}><option value="">Choose target</option>{identities.map(id => <option key={id.ip}>{id.ip}</option>)}</select></label>
-        <button disabled={busy || !source || !target || source === target || phase === "learning"} onClick={() => void action("link", { deviceId: source, target })}>Confirm identity link</button>
+        <button disabled={!canManage || busy || !source || !target || source === target || phase === "learning"} onClick={() => void action("link", { deviceId: source, target })}>Confirm identity link</button>
       </div>
       <small>Links require shared, unambiguous MAC evidence. DNS context requires an observed matching query/response and an unexpired answer; encrypted DNS and unrelated services remain address-based.</small>
       {(status?.dns || []).slice(-20).map((binding, i) => <p key={`${binding.clientIp}-${binding.address}-${i}`}>{binding.clientIp}: {binding.name} → {binding.address} · expires {date(binding.expires)}</p>)}

@@ -13,6 +13,7 @@ import (
 	"project-sentinel/internal/learning"
 )
 
+// RegisterLearning adds live-learning and device-identity control endpoints.
 func (s *Server) RegisterLearning(service *learning.Service, token string, clocks ...func() time.Time) {
 	clock := func() time.Time { return time.Now().UTC() }
 	if len(clocks) > 0 && clocks[0] != nil {

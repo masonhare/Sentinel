@@ -7,6 +7,7 @@ import (
 	"io"
 	"net"
 	"net/http"
+	"project-sentinel/internal/cleanup"
 	"strconv"
 	"time"
 )
@@ -32,7 +33,7 @@ func printerAttributes(ctx context.Context, ip string, port int) map[string]stri
 			continue
 		}
 		body, _ := io.ReadAll(io.LimitReader(response.Body, 65536))
-		response.Body.Close()
+		cleanup.Close(response.Body)
 		if response.StatusCode == 200 {
 			if values := parseIPP(body); len(values) > 0 {
 				return values

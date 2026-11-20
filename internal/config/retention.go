@@ -2,6 +2,7 @@ package config
 
 import (
 	"os"
+	"project-sentinel/internal/timeutil"
 	"strconv"
 	"time"
 )
@@ -22,8 +23,8 @@ func retentionInterval() time.Duration {
 	if v == "" {
 		return 24 * time.Hour
 	}
-	d, err := time.ParseDuration(v)
-	if err != nil || d <= 0 {
+	d := timeutil.Duration(v, -1)
+	if d <= 0 {
 		return -1
 	}
 	return d

@@ -8,6 +8,7 @@ import (
 	"time"
 )
 
+// Diagnostics returns the receiver's measured operational diagnostics.
 func (a *App) Diagnostics(ctx context.Context) (health.Diagnostics, error) {
 	now := time.Now().UTC()
 	r := health.Diagnostics{StartedAt: a.startedAt, CheckedAt: now, UptimeSeconds: now.Sub(a.startedAt).Seconds(), Errors: []string{}, Collection: health.CollectionDiagnostics{Note: "This collector does not expose streaming telemetry."}, Storage: health.StorageDiagnostics{Mode: "custom", Rows: map[string]int64{}}}

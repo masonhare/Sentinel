@@ -3,9 +3,11 @@ package discovery
 import (
 	"net"
 	"os"
+	"project-sentinel/internal/netutil"
 	"strings"
 )
 
+// LocalInterface describes a locally assigned interface's MAC and hostname.
 type LocalInterface struct {
 	MAC  string
 	Name string
@@ -23,8 +25,7 @@ func LocalInterfaces() map[string]LocalInterface {
 		}
 		addresses, _ := iface.Addrs()
 		for _, address := range addresses {
-			raw := strings.Split(address.String(), "/")[0]
-			raw = strings.Split(raw, "%")[0]
+			raw := netutil.IP(strings.Split(address.String(), "/")[0])
 			ip := net.ParseIP(raw)
 			if ip == nil || ip.IsUnspecified() || ip.IsLoopback() {
 				continue

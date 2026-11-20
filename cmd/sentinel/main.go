@@ -8,10 +8,12 @@ import (
 	"io"
 	"os"
 	"os/signal"
+	"project-sentinel/internal/cleanup"
 	"syscall"
 	"time"
 
 	"project-sentinel/internal/app"
+	"project-sentinel/internal/cli"
 	"project-sentinel/internal/config"
 	"project-sentinel/internal/demo"
 	"project-sentinel/internal/discovery"
@@ -20,57 +22,81 @@ import (
 	"project-sentinel/internal/report"
 )
 
-func main() {
-	if err := run(); err != nil {
-		fmt.Fprintf(os.Stderr, "sentinel failed: %v\n", err)
-		os.Exit(1)
-	}
-}
+func main() { os.Exit(cli.Finish(run(), os.Stdout, os.Stderr)) }
 
-func run() error {
+func run() error { return runCLI(os.Args[1:], os.Stdout, os.Stderr) }
+func runCLI(args []string, stdout, stderr io.Writer) (err error) {
 	signalCtx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 	ctx, cancel := context.WithCancel(signalCtx)
 	defer cancel()
-
+	cfg := config.LoadFromEnv()
 	flags := flag.NewFlagSet("sentinel", flag.ContinueOnError)
+	flags.SetOutput(stderr)
 	demoSeed := flags.Bool("demo-seed", false, "serve a fresh isolated synthetic demo; no capture or external delivery")
 	clinicSeed := flags.Bool("clinic-seed", false, "serve the pre-seeded clinic demo scenario; no capture or external delivery")
-	scenario := flags.String("scenario", "", "scenario name when running demo seed: clinic or defense")
-	if err := flags.Parse(os.Args[1:]); err != nil {
+	scenario := flags.String("scenario", "", "demo scenario: clinic or defense")
+	flags.StringVar(&cfg.DatabasePath, "database", cfg.DatabasePath, "SQLite database path; blank uses memory")
+	flags.IntVar(&cfg.Port, "port", cfg.Port, "HTTP listen port")
+	flags.DurationVar(&cfg.AnalysisInterval, "analysis-interval", cfg.AnalysisInterval, "scheduled analysis interval")
+	flags.StringVar(&cfg.CollectorSource, "collector", cfg.CollectorSource, "none, fixture, pcap, flow or netflow")
+	flags.StringVar(&cfg.PCAPPath, "pcap", cfg.PCAPPath, "PCAP input file")
+	flags.StringVar(&cfg.FlowPath, "flow", cfg.FlowPath, "flow-log input file")
+	options := cli.Register(flags)
+	if err = cli.Parse(flags, args, options, stdout); err != nil {
 		return err
 	}
-	if flags.NArg() != 0 {
-		return fmt.Errorf("unexpected arguments")
+	if *scenario != "" && *scenario != "clinic" && *scenario != "defense" {
+		return cli.Invalid(errors.New("-scenario must be clinic or defense"))
 	}
-	cfg := config.LoadFromEnv()
+	terminal := cli.NewTerminal(stdout, stderr, options.JSON, options.Verbose)
+	terminal.Header("Project Sentinel")
+	terminal.Detail("Configuration: environment defaults, JSON config, explicit command flags")
+	output := stdout
+	if options.JSON {
+		lines := cli.NewJSONLines(stdout)
+		output = lines
+		defer func() { err = errors.Join(err, lines.Flush()) }()
+	}
 	isClinic := *clinicSeed || (*demoSeed && *scenario == "clinic")
 	if isClinic {
-		path, err := demo.NewClinicPath()
-		if err != nil {
-			return err
+		path, e := demo.NewClinicPath()
+		if e != nil {
+			return e
 		}
-		if err := demo.SeedClinic(ctx, path, time.Now()); err != nil {
-			return err
+		if e = demo.SeedClinic(ctx, path, time.Now()); e != nil {
+			return e
 		}
 		cfg = demo.SafeConfig(cfg, path)
-		fmt.Fprintf(os.Stdout, "CLINIC DEMO SCENARIO: pre-seeded medical clinic scenario loaded. Database: %s\n", path)
-		return runWithConfig(ctx, cancel, cfg, os.Stdout, false)
+		if _, writeErr := fmt.Fprintf(output, "CLINIC DEMO SCENARIO: pre-seeded medical clinic scenario loaded. Database: %s\n", path); writeErr != nil {
+			return fmt.Errorf("write service output: %w", writeErr)
+		}
+		return runWithConfig(ctx, cancel, cfg, output, false)
 	}
 	if *demoSeed {
-		path, err := demo.NewPath()
-		if err != nil {
-			return err
+		path, e := demo.NewPath()
+		if e != nil {
+			return e
 		}
 		cfg = demo.SafeConfig(cfg, path)
-		fmt.Fprintf(os.Stdout, "LIVE SIMULATION: synthetic input and isolated local webhook receiver; no external delivery. Database: %s\n", path)
+		if _, writeErr := fmt.Fprintf(output, "LIVE SIMULATION: synthetic input and isolated local webhook receiver; no external delivery. Database: %s\n", path); writeErr != nil {
+			return fmt.Errorf("write service output: %w", writeErr)
+		}
 	}
-	return runWithConfig(ctx, cancel, cfg, os.Stdout, *demoSeed)
+	for _, path := range []string{cfg.PCAPPath, cfg.FlowPath} {
+		if path != "" {
+			if err := cli.ExistingFile(path); err != nil {
+				return err
+			}
+		}
+	}
+
+	return runWithConfig(ctx, cancel, cfg, output, *demoSeed)
 }
 
 func runWithConfig(ctx context.Context, cancel context.CancelFunc, cfg config.Config, output io.Writer, attachSimulation ...bool) (err error) {
 	if err := cfg.Validate(); err != nil {
-		return fmt.Errorf("invalid configuration: %w", err)
+		return cli.Invalid(fmt.Errorf("invalid configuration: %w", err))
 	}
 
 	server, err := httpapi.New(cfg.Port, cfg.Timeout, cfg.CORSOrigins)
@@ -102,7 +128,7 @@ func runWithConfig(ctx context.Context, cancel context.CancelFunc, cfg config.Co
 		if receiverErr != nil {
 			return fmt.Errorf("start isolated webhook receiver: %w", receiverErr)
 		}
-		defer receiver.Close()
+		defer cleanup.Close(receiver)
 		cfg.AlertWebhookURL = receiver.URL()
 		cfg.DigestWebhookURL = receiver.URL()
 		cfg.DigestInterval = time.Minute
@@ -191,7 +217,10 @@ func runWithConfig(ctx context.Context, cancel context.CancelFunc, cfg config.Co
 			return err
 		}
 	}
-	fmt.Fprintf(output, "starting HTTP server on port %d\n", cfg.Port)
+	if _, writeErr := fmt.Fprintf(output, "starting HTTP server on port %d\n", cfg.Port); writeErr != nil {
+		cancel()
+		return fmt.Errorf("write service output: %w", writeErr)
+	}
 	if scheduled == nil {
 		return server.ListenAndServe(ctx)
 	}

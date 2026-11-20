@@ -15,13 +15,13 @@ go mod download
 npm --prefix frontend ci
 ```
 
-Stop any existing launcher using port 8080 or 5173, then launch the simulation:
+Stop any existing Sentinel launcher using port 8083, then launch the simulation:
 
 ```powershell
 .\start.cmd --demo-seed
 ```
 
-Open `http://127.0.0.1:8080/`. The launcher compiles Go, builds frontend distribution assets into `frontend/dist`, and serves the complete production application on port 8080.
+Open `http://127.0.0.1:8083/`. The launcher builds the website, starts the shared account portal and simulation collector, and retains saved accounts and evidence. On first use, sign in on the host computer; the launcher connects your owned workspace automatically.
 *(Note: `--demo-seed` accepts optional flags such as `--no-open` to prevent automatically launching the default browser, or `--check` to verify offline build prerequisites).*
 
 ---
@@ -29,7 +29,7 @@ Open `http://127.0.0.1:8080/`. The launcher compiles Go, builds frontend distrib
 ## 2. Walkthrough Sequence
 
 ### Step 1: Endpoint Discovery (0:00 - 1:00)
-- The database starts completely empty with zero devices and zero pre-approved baselines.
+- A newly connected simulation source starts empty with no approved baselines. Restarting preserves its saved evidence and baselines.
 - The first endpoints appear within 2 seconds. Exactly 9 devices arrive in the first 6 seconds.
 - Endpoint additions taper, with a burst around 3 minutes and another around 12 minutes, arriving up to 72 fixture endpoints.
 - Identity checks execute in the production discovery engine using fixture probe responses instead of live network I/O. Endpoints are classified into workstations, mobile devices, IoT, and IPP printers.

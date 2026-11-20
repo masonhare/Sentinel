@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"project-sentinel/internal/cleanup"
 	"project-sentinel/internal/core"
 	"project-sentinel/internal/discovery"
 	"project-sentinel/internal/store"
@@ -41,7 +42,7 @@ func (s *Service) ResetNetwork(ctx context.Context, changes core.ChangeStore, cu
 		if err != nil {
 			return err
 		}
-		defer tx.Rollback()
+		defer cleanup.Rollback(tx)
 		for _, statement := range []string{"DELETE FROM observations", "DELETE FROM imported_batches", "DELETE FROM baseline_snapshots", "DELETE FROM behavioral_changes", "DELETE FROM live_learning_state", "DELETE FROM sqlite_sequence WHERE name='observations'"} {
 			if _, err = tx.ExecContext(ctx, statement); err != nil {
 				return err
@@ -66,6 +67,8 @@ func (s *Service) ResetNetwork(ctx context.Context, changes core.ChangeStore, cu
 	s.discoveryStatus = discovery.EngineStatus{ResetAt: next.ResetAt, Stage: "resetting", Available: s.discoveryStatus.Available, Engine: s.discoveryStatus.Engine}
 	return nil
 }
+
+// ResetAfter returns the persisted network reset cutover time.
 func (s *Service) ResetAfter() time.Time {
 	if s == nil {
 		return time.Time{}

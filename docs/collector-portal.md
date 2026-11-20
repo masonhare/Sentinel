@@ -1,0 +1,309 @@
+# Connect a local collector to the shared portal (W9-10)
+
+The portal hosts accounts, workspace views and investigation history. A separate
+collector runs local capture, discovery, statistical learning and detection, then
+sends metadata outbound to its paired workspace. Browser login, logout and workspace
+selection do not start, stop or redirect capture. Raw PCAP files stay on the
+collector computer.
+
+## One-command desktop launch
+
+Run `.\start.cmd` for real visible network traffic, or `.\start.cmd --demo-seed`
+for progressive simulation. Both commands build and start the shared portal,
+website and collector. With LAN sharing configured, they open the private-IP HTTPS
+address for both owner and invited investigator views. Without LAN configuration,
+they open `http://127.0.0.1:8083/`. No separate portal or
+collector commands are required.
+
+Each account has one **My network — Owner** collection, plus workspaces it is
+invited to investigate. The desktop launcher connects its local collector to the
+existing owner workspace automatically, with no collector setup form or key entry.
+Live and demo launches reuse the same workspace, source database and credential.
+Switching modes clears active network records and advances the reset boundary
+before collecting in the new mode. Restarting the same mode keeps its current data.
+Selecting an invited workspace or signing out cannot redirect local collection.
+
+Previous live/demo owner workspace duplicates are consolidated at portal startup.
+The active machine pairing chooses the retained workspace. Investigator memberships
+and invitations move to it; old workspace links redirect to it. Account credentials
+and SMTP settings are retained. The retired duplicate's network history is cleared.
+
+Accounts, invitations and email settings remain in `.sentinel-portal/`; the default
+local source database and credential are `.sentinel/collector.db` and
+`.sentinel/desktop-key.txt`. Existing paths can be retained with the launch settings
+below. These internal files do not create additional owner workspaces.
+The separate `--clinic` scenario is retained; consolidation with its named devices
+remains subject to team agreement.
+
+Keep the launch terminal running. Chrome as manager and Edge as technician can
+show the same invited workspace side by side, each signed into its own account.
+Signing out or closing a browser leaves collection running. Ctrl+C in the launch
+terminal stops the portal and collector; the website is then unavailable until
+restarted. A collector interruption alone stops live updates while the running
+portal can still show synchronized history.
+
+For previously configured LAN access, the launcher reads local settings from
+`.sentinel/desktop-launch.json` (not committed). For example:
+
+```json
+{
+  "lanAddress": "192.168.4.30:8443",
+  "tlsCert": ".sentinel/lan-tls-20261119-v2/server.crt",
+  "tlsKey": ".sentinel/lan-tls-20261119-v2/server.key",
+  "credentialFile": ".sentinel/desktop-live-key.txt",
+  "database": ".sentinel/collector-live.db"
+}
+```
+
+Use this only with your actual private address, trusted certificate files and
+existing pairing file. Both local and LAN addresses serve the same portal and
+database. No certificates or credentials belong in Git. `--check` validates
+prerequisites without starting services or capture.
+
+SMTP alerts, digests, audit delivery and optional invitation emails are configured
+in portal Settings; see [email delivery](email-delivery.md). Simulation disables
+real capture and discovery, but configured email and AI requests still execute.
+
+## Advanced: run services separately
+
+The following commands are for a separately hosted portal or collector. Normal
+desktop use needs only `start.cmd` or `start.cmd --demo-seed`.
+
+Start the portal with `.\start-portal.cmd --listen 127.0.0.1:8083`. As the owner,
+create a collector credential in **Workspace access**, save it privately, then run:
+
+```powershell
+.\start-collector.cmd --demo-seed --portal http://127.0.0.1:8083 --credential-file .sentinel/clinic-collector-key.txt
+```
+
+The collector synchronizes metadata and acknowledges learning commands from the
+owner. The technician can comment and record outcomes in the shared workspace.
+Their own workspace requires a separately connected collector to contain data.
+
+## Capture real visible traffic
+
+Choose a capture interface using the installed Wireshark dumpcap:
+
+```powershell
+& "$env:ProgramFiles\Wireshark\dumpcap.exe" -D
+.\start-collector.cmd --interface INTERFACE_ID --portal http://127.0.0.1:8083 --credential-file .sentinel/live-collector-key.txt
+```
+
+Create a credential in an empty **real-network** workspace for that source; do not
+reuse the simulation workspace or credential. The managed capture defaults to
+`.sentinel/collector-live.db`. Use `--dumpcap PATH` if dumpcap is installed elsewhere.
+The collector starts dumpcap, ingests its growing PCAP through the existing pipeline
+and uses the existing supervisor for coverage heartbeats. Selecting an interface
+does not grant visibility of traffic it cannot receive.
+
+Alternatively, `--pcap PATH` reads an existing growing capture without managing its
+writer. Because that mode cannot verify whether the writer is alive, it does not
+invent healthy capture heartbeats. Recorded observations can synchronize while
+capture readiness remains unverified. Use managed `--interface` capture for verified
+live learning. PCAP stays local; captures are retained locally and must be managed
+according to available disk space.
+
+## Synchronization contract and limits
+
+- Exactly one source is bound to a workspace. Pairing first requires an empty
+  workspace; imported history is not silently merged with an independent source.
+  Rotating a credential revokes the old credential but preserves the source binding
+  and saved history. Switching to a different source requires a new empty workspace
+  and source database. An owner-confirmed network reset keeps the same source and
+  workspace while advancing a verified reset generation and clearing both copies.
+- The source persists its identity, acknowledged position, mutable-row fingerprints,
+  last command outcomes, and one pending batch in its local database. The pending
+  batch is retried exactly after a lost response or process restart. Receipt and
+  metadata rows commit together at the portal; retries do not duplicate counts.
+- Batches contain at most 40 rows from each of four allow-listed metadata tables:
+  observations, current baselines, findings and persisted learning/identity state.
+  Current snapshots also include learning/discovery status, source reset generation,
+  capture-state measurement time, latest observation time and backlog. No arbitrary
+  database table, raw packet payload or remote shell operation is accepted.
+- Requests and the durable pending payload are capped at 2 MiB. Oversized evidence or
+  learning state stops synchronization with an explicit error instead of allocating
+  an unlimited queue or silently dropping it. Existing source storage is the backlog;
+  the collector enables the existing 30-day observation retention policy. If an
+  outage outlasts local retention, pruned unsent data cannot later be recovered.
+- The source sends once per second after successful exchanges, with bounded retry
+  backoff up to 8 seconds and a 5-second HTTP timeout. Large initial histories can
+  take time at the bounded batch rate. The website polls; arrival is not instantaneous.
+  No broad throughput, CPU or RAM claim follows from the local demo test.
+- Mutable records are rescanned in bounded pages and transmitted only when changed.
+  Observation IDs and original nanosecond timestamps are preserved. Catch-up history
+  retains its original time; a newly received batch is not automatically fresh traffic.
+  Source-side deletions are not deletion commands for retained portal history.
+- Investigation comments and review outcomes live centrally in the portal and are
+  overlaid on source findings. Incoming rows cannot replace them. Re-baselining and
+  detection still run locally; preserved baseline/identity state supports portal views.
+- Owner commands are allow-listed, bounded to one outstanding command per workspace,
+  expire after 10 seconds, and require a connected collector. Old reset generations
+  are rejected. Execution is recorded before performing the command so a crash yields
+  an explicit uncertain outcome rather than silently repeating approval. Check current
+  state before retrying an uncertain or timed-out command.
+
+## Status and recovery
+
+The website shows collector connection separately from capture readiness, with last
+contact, last recorded observation, synchronization backlog and acknowledged batch.
+A 15-second contact timeout marks the collector disconnected. Capture measurements
+older than 15 seconds are stale, even if a queued batch has just reached the portal.
+Keep clocks synchronized; substantially skewed clocks cannot establish fresh capture.
+
+- Stop the managed dumpcap process while leaving the collector running: the portal
+  shows **Capture inactive**, with the reason, while synchronized history remains
+  accessible. Restart the collector to resume managed capture. This differs from
+  stopping the collector itself.
+- Stop the collector terminal: live updates become unavailable after the timeout;
+  saved workspace history and central comments remain accessible while the portal runs.
+- Stop the portal terminal: collector capture/analysis can continue locally and its
+  pending metadata retries. Browser data becomes stale and saving is disabled until
+  connectivity returns. Do not treat unacknowledged writes as saved.
+- Restart with the same source database, portal directory and credential: retries
+  resume without reseeding history. Rotating/revoking a collector credential does not
+  delete saved evidence. Signing out a person does not revoke the machine credential.
+- A changed reset generation fails closed; old queued data cannot restore cleared
+  records. Owners can now use **Settings → Reset network data** after typing RESET NETWORK. The connected collector clears its local network history, then the portal clears that workspace’s synchronized evidence and review notes after receiving the matching reset acknowledgement. Old batches are rejected and new traffic resumes. Accounts, invitations, credentials, email settings and other workspaces remain. Pending network emails are cancelled; previously submitted messages and exported files cannot be recalled. Offline collectors cannot receive reset commands.
+- Close processes cleanly with Ctrl+C. After an abnormal termination, confirm the
+  relevant process is stopped before removing its stale `portal.lock` or
+  `DATABASE_PATH.collector.lock`. Do not remove another running process's lock.
+
+## LAN verification
+
+The second client may be another computer **or a phone browser**. A phone need not
+run a collector to investigate an invited workspace. Use one portal, not a second
+portal database on the phone.
+
+For a private test installation, generate a seven-day certificate for the host's
+current private LAN IP (replace `LAN_IP` with that address):
+
+```powershell
+go run ./cmd/sentinel-lan-cert --ip LAN_IP --out .sentinel/lan-tls
+.\start-portal.cmd --listen 127.0.0.1:8083 --lan-listen LAN_IP:8443 --tls-cert .sentinel/lan-tls/server.crt --tls-key .sentinel/lan-tls/server.key
+```
+
+The two listeners use the same handler, accounts, workspace stores and central
+history. Localhost remains HTTP only on loopback; LAN sign-in remains HTTPS. LAN
+invitations use the configured HTTPS address even when the owner creates them from
+localhost. Do not give a remote client an invitation pointing at `127.0.0.1`.
+
+Only the public `sentinel-lan-ca.crt` goes to the phone/other collector. Keep
+`server.key` private on the server. The generator does not save the CA signing key
+and refuses to overwrite an existing certificate set. Check the printed CA SHA-256
+fingerprint when transferring the public certificate. On Android, install the
+public file through Settings as a **CA certificate**, not a Wi-Fi/VPN certificate.
+Remove the test CA from the phone after testing. Proceeding past Chrome's unsafe
+connection warning proves reachability, not trusted HTTPS verification.
+
+Chrome on recent Android versions may require **Nearby devices / Local network**
+permission under Android Settings > Apps > Chrome > Permissions. A denied permission
+can produce `ERR_TOO_MANY_RETRIES` before any connection reaches the server. See
+[the Chromium report](https://issues.chromium.org/issues/585631949) and
+[Google's certificate instructions](https://support.google.com/pixelphone/answer/2844832?hl=en).
+
+For an independent collector using this private CA:
+
+```powershell
+.\start-collector.cmd --demo-seed --portal https://LAN_IP:8443 --credential-file COLLECTOR_KEY_FILE --ca-file PUBLIC_CA_FILE
+```
+
+`--ca-file` extends the trusted root pool and keeps certificate-chain and hostname
+verification enabled. Collectors require HTTPS beyond loopback and
+verify certificates; there is no certificate-verification bypass or automatic public
+tunnel. Selectively allow the portal port through the host firewall for the intended
+private LAN. Do not expose it publicly for this exercise.
+
+The one-computer recording uses two independent browser sessions and two service
+processes. A separate verification on a second physical device must check the same
+workspace, invitation boundaries, comments, live updates and failure states through
+the LAN URL. Local automated tests and one-machine process tests do not establish
+that a particular second device's network permission or certificate trust is configured.
+External-provider access from another network still needs an authorized VPN or later
+reachable deployment; an invitation alone does not provide connectivity.
+
+Optional diagnosis: `--lan-probe-listen LAN_IP:8444` serves only a static public
+`/healthz` response. All portal/account routes return 404 on that listener. It never
+accepts credentials or serves network data. Omit this option after connectivity is
+diagnosed; do not use it as an HTTP alternative for signing into the portal.
+
+## Verification performed
+
+Local process verification used an isolated portal and independently running
+progressive-simulation collector, with two named accounts. It verified invitation
+membership, pairing, an acknowledged learning start, real-time coverage sufficiency,
+review/approval, shared device evidence, an empty technician-owned workspace,
+continued synchronization after manager sign-out, and disconnected status with
+retained history after collector termination. It did not use the user's portal
+accounts or live home-network capture.
+
+Automated tests additionally cover lost-response retries, sender restart, preserved
+nanosecond timestamps, revocation/rotation, reset/source-mode rejection, retained
+central comments, stale capture measurements, and investigator control restrictions.
+The full Go suite and 80 frontend tests passed during implementation.
+
+An in-process idle synchronization benchmark on this Windows/AMD Ryzen 9 6900HS
+machine measured approximately 4.29 ms per exchange, 29,386 allocated bytes and
+530 allocations per operation. These are Go allocation/processing measurements
+with temporary SQLite stores and an in-process HTTP transport, not network bandwidth,
+process RSS, full-load throughput or physical LAN propagation measurements.
+
+Additional managed Wi-Fi capture verification on November 19, 2026 used disposable
+accounts and a separate source/workspace. Captured traffic reached the portal;
+portal process termination/restart retained sessions and source identity and resumed
+synchronization, and collector termination retained accessible portal history.
+The test enabled the installed dumpcap only for its bounded run and kept PCAP local.
+
+During approximately one minute of steady-state sampling, the collector process
+used 9.78% of one CPU core and at most 78.91 MiB private memory; the portal used
+0.41% of one core and at most 61.82 MiB private memory. These process figures exclude
+the dumpcap child process. Maximum sampled backlog was 54 rows and the greatest age
+of the latest synchronized observation was 1.86 seconds. Across the recorded 64
+acknowledged exchanges, application request bodies totaled 1,507,220 bytes and
+response bodies 1,911 bytes; the greatest HTTP round trip was 16.55 ms. Payload byte
+counts exclude TCP/TLS overhead. Observation age is not a measured phone rendering
+delay, and this short run is not a claim of indefinite stability or high-load capacity.
+
+`scripts/verify-collector-process.ps1 -Interface INTERFACE_ID -Seconds 60` reproduces
+the isolated managed capture/recovery check and records local evidence under
+`.sentinel/verification-*`. Build `.sentinel/qa-portal.exe` and
+`.sentinel/qa-collector.exe` from the corresponding commands first. The first run's
+elapsed field included recovery time; sampling and recovery are separated in the
+current runner. Do not share its private captures or pairing files.
+
+A repeat managed Wi-Fi run after the capture-state and Settings changes measured
+30.29 seconds of steady-state sampling: collector CPU 7.95% of one core, portal CPU
+0.26%, peak private memory 76.14/60.77 MiB, zero sampled backlog, and maximum latest
+observation age 1.53 seconds. It also verified stopping only dumpcap leaves the
+collector connected with **Capture inactive**, then stopping the collector preserves
+portal history. Interface numeric indexes had changed on Windows; use the stable
+adapter identifier printed by `dumpcap -D` when reproducing a check.
+
+The full Go suite, 81 frontend tests, two additional Settings regression tests,
+frontend lint and production build passed after the Settings restoration. The
+existing large-bundle build warning remains a separate frontend optimization item.
+
+Android physical-device access was confirmed after enabling Chrome's Nearby devices
+permission. The user confirmed that the separately signed-in invited technician on
+the phone sees the laptop owner's workspace data. The user also reported installing
+the corrected CA certificate. On November 19, 2026, the user explicitly confirmed
+both final manual checks: Android Chrome opens Sentinel without a certificate warning,
+and an investigation comment saved from the phone technician account appears on the
+laptop owner's view. This completes the physical second-device acceptance check for
+W9-10; it does not establish external access beyond the tested private LAN.
+
+## Settings in the shared portal
+
+The original Service Configuration layout is retained: Service & HTTP, Collection &
+Scheduler, Storage, Changing configuration, and owner diagnostics. A Workspace
+connection section adds synchronization timestamps, backlog and capture details.
+Portal settings describe the portal process; collector settings and diagnostics are
+bounded metadata snapshots from the paired source, not the portal computer's capture.
+Disconnected telemetry remains historical and cannot claim running capture.
+
+Individual sessions replace shared API-token authentication in portal mode.
+Investigators see workspace status and configuration without owner diagnostics or
+collector controls. The old standalone Settings screen remains available in the
+legacy launcher. Remote network deletion is deliberately unavailable: pair a fresh
+workspace and source database instead of clearing synchronized investigation history.
+Owners configure SMTP delivery in the email section below the service settings.
+See `docs/email-delivery.md` for the W9-08 workflow and acceptance status.

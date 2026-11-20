@@ -7,6 +7,8 @@ import (
 	"fmt"
 	"io"
 	"net"
+	"project-sentinel/internal/cleanup"
+	"project-sentinel/internal/netutil"
 	"sort"
 	"sync/atomic"
 	"time"
@@ -94,7 +96,7 @@ func (c *PacketCollector) Collect(ctx context.Context) ([]core.Observation, erro
 		return nil, ErrNoObservations
 	}
 	if closer, ok := reader.(io.Closer); ok {
-		defer closer.Close()
+		defer cleanup.Close(closer)
 	}
 
 	rawObservations, err := c.parsePCAP(ctx, reader)
@@ -298,8 +300,8 @@ func (c *PacketCollector) parsePacketPayload(linkType uint32, data []byte, origL
 		if len(data) < 14 {
 			return "", "", "", "", "", 0
 		}
-		dstMAC = net.HardwareAddr(data[0:6]).String()
-		srcMAC = net.HardwareAddr(data[6:12]).String()
+		dstMAC = netutil.MAC(data[0:6])
+		srcMAC = netutil.MAC(data[6:12])
 		etherType = binary.BigEndian.Uint16(data[12:14])
 		offset := 14
 

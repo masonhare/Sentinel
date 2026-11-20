@@ -40,23 +40,23 @@ Sentinel supports four verified operational deployment modes tailored for workst
 
 ### 1. Windows Turnkey Desktop Launcher (Live Capture)
 
-Prerequisites: Go 1.22+, Node.js 20+, and [Wireshark](https://www.wireshark.org/) with Npcap.
+Prerequisites: Go 1.26 (as declared in `go.mod`), Node.js 20.19+ or 22.12+ (including Node 24), and [Wireshark](https://www.wireshark.org/) with Npcap.
 
 ```powershell
 .\start.cmd
 ```
 
-The launcher automatically detects your active network adapter, starts unprivileged `dumpcap`, compiles the Go backend, launches the Vite dashboard, and opens `http://localhost:5173/`. Capture files and logs remain isolated under `.sentinel/`.
+The launcher builds and starts the shared account portal, website, and local collector, detects your active adapter, and opens the private-IP HTTPS address when LAN sharing is configured (otherwise `http://127.0.0.1:8083/`). On first use, sign in and the launcher automatically connects your owned workspace. No collector setup form or key entry is needed. Subsequent launches reconnect automatically. Browser sign-out does not stop collection; Ctrl+C in the launch terminal stops both services. Capture files and logs remain under `.sentinel/`.
 
 ### 2. Isolated Presentation Simulation (`--demo-seed`)
 
-To demonstrate Sentinel offline without packet capture, live network dependencies, or external API access:
+To demonstrate Sentinel without capturing real network traffic:
 
 ```powershell
 .\start.cmd --demo-seed
 ```
 
-This starts Sentinel on a fresh, isolated database at `http://127.0.0.1:8080/`. Synthetic devices arrive deterministically over time, allowing operators to demonstrate device discovery, baseline training, manual bulk approval, anomaly detection, investigation notes, and HTML audit export in under 10 minutes. See the [presentation demo guide](docs/presentation-demo.md) and [walkthrough script](docs/demo-script.md).
+Both launch modes use one **My network — Owner** workspace, collector database, and machine credential. Restarting the same mode retains its collection; switching between real and demo mode clears active network data before the new mode starts, so synthetic and real traffic never mix. Accounts, invitations, investigator access, and email settings remain. Existing duplicate owner workspaces are consolidated on launch. Configured email and AI features can still use external providers. See the [collector and portal guide](docs/collector-portal.md). The separate `--clinic` presentation scenario remains available.
 
 ### 3. Docker Compose
 
@@ -180,3 +180,31 @@ node .\scripts\collect-defense-evidence.mjs
 - **[Live Monitoring Policy & Verification](docs/live-monitoring-verification.md)**: Details on risk severity policy, delivery thresholds, and loss counter reporting.
 - **[Project Synthesis & Evaluation](docs/project-synthesis.md)**: Research synthesis, evaluation benchmarks, confusion matrices, and architectural analysis.
 - **[Release Readiness](docs/release-readiness.md)**: Release gates, audit checklists, and staging procedures.
+
+
+### Shared portal email workflow
+
+Workspace owners can configure SMTP sender/Reply-To and explicit recipients in
+**Settings > Email delivery & audit reports**. The portal supports severity-filtered
+alerts, cooldowns/rate limits, grouped digests, and confirmed send-now or scheduled
+HTML audit attachments with durable email outcomes separate from webhooks.
+See [Email setup and verification](docs/email-delivery.md). Controlled local SMTP
+tests pass; controlled manager/IT mailbox receipt, report rendering and manual
+Reply-To follow-up were verified on November 19, 2026. Other installations must
+configure their own sender and recipient inboxes. Browser sign-in does not start a packet collector.
+
+
+### Operator command-line tools
+
+The five original tools share help/version, JSON configuration defaults, verbose
+diagnostics, machine-readable output and consistent exit codes. Interactive progress
+is separate from report stdout; existing reports are not overwritten. See the
+[CLI guide](docs/cli.md) for command-specific database scope, safe pruning previews,
+benchmark progress, configuration precedence and script examples.
+
+### Final demo support
+
+- [Troubleshooting](docs/troubleshooting.md): capture permissions, LAN/TLS access, database locks, resets and email.
+- [Code quality](docs/code-quality.md): the enforced checks and their limits.
+- Final verification: `powershell -File scripts/check-release-week9.ps1`, or `sh scripts/check-release-week9.sh` on Linux.
+- Linux desktop launch: `sh ./start.sh` for real capture or `sh ./start.sh --demo-seed` for simulation. Native Linux capture requires a correctly authorized dumpcap helper; cross-builds alone do not verify it.

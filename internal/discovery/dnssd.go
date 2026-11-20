@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/binary"
 	"net"
+	"project-sentinel/internal/cleanup"
 	"strings"
 	"time"
 )
@@ -43,7 +44,7 @@ func queryServices(ctx context.Context, ip, hostname string, multicast bool) []A
 		return nil
 	}
 	local := route.LocalAddr().(*net.UDPAddr).IP
-	route.Close()
+	cleanup.Close(route)
 	var connection *net.UDPConn
 	if multicast {
 		interfaces, _ := net.Interfaces()
@@ -67,8 +68,8 @@ func queryServices(ctx context.Context, ip, hostname string, multicast bool) []A
 			return nil
 		}
 	}
-	defer connection.Close()
-	stop := context.AfterFunc(ctx, func() { connection.Close() })
+	defer cleanup.Close(connection)
+	stop := context.AfterFunc(ctx, func() { cleanup.Close(connection) })
 	defer stop()
 	wait := 600 * time.Millisecond
 	destination := &net.UDPAddr{IP: net.ParseIP(ip), Port: 5353}
@@ -80,7 +81,9 @@ func queryServices(ctx context.Context, ip, hostname string, multicast bool) []A
 	if d, ok := ctx.Deadline(); ok && d.Before(deadline) {
 		deadline = d
 	}
-	connection.SetDeadline(deadline)
+	if err := connection.SetDeadline(deadline); err != nil {
+		return nil
+	}
 	for _, name := range serviceQuestions {
 		if _, err = connection.WriteToUDP(serviceQuestion(name), destination); err != nil {
 			return nil

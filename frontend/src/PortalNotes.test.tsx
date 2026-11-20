@@ -1,0 +1,23 @@
+import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { afterEach, expect, it, vi } from "vitest";
+import PortalNotes from "./PortalNotes";
+import { setPortalSession } from "./portalSession";
+import type { ApiChange } from "./api/types";
+afterEach(() => { cleanup(); setPortalSession(undefined); vi.unstubAllGlobals(); });
+it("keeps legacy notes separate and appends a comment using the authenticated session", async () => {
+  setPortalSession({ user: { id: "tech", name: "Technician", email: "tech@example.test" }, csrf: "csrf", workspace: "clinic", role: "investigator" });
+  const fetcher = vi.fn(async (_url: string, init?: RequestInit) => new Response(JSON.stringify(init?.method === "POST" ? { ok: true } : [{ id: 1, authorId: "manager", author: "Manager", at: "2026-11-19T18:00:00Z", comment: "Please investigate", status: "" }])));
+  vi.stubGlobal("fetch", fetcher);
+  const change: ApiChange = { id: "finding", deviceId: "10.0.0.1", summary: "New destination", evidence: [], risk: "low", status: "detected", createdAt: "2026-11-19T18:00:00Z", updatedAt: "2026-11-19T18:00:00Z", notes: "Prepared old note", reviewedBy: "Typed name" };
+  render(<PortalNotes change={change}/>);
+  await screen.findByText("Please investigate");
+  expect(screen.getByText("Unverified legacy note")).toBeInTheDocument();
+  fireEvent.change(screen.getByLabelText("Add a comment as Technician"), { target: { value: "Confirmed the scheduled backup" } });
+  fireEvent.click(screen.getByRole("button", { name: "Add comment" }));
+  await waitFor(() => expect(screen.getByRole("status")).toHaveTextContent("Comment saved"));
+  const post = fetcher.mock.calls.find(([, init]) => init?.method === "POST")!;
+  expect(JSON.parse(post[1]!.body as string)).toEqual({ comment: "Confirmed the scheduled backup" });
+  expect(new Headers(post[1]!.headers).get("X-Sentinel-Workspace")).toBe("clinic");
+  expect(screen.getByText("Please investigate")).toBeInTheDocument();
+  expect(screen.getByText("Prepared old note")).toBeInTheDocument();
+});

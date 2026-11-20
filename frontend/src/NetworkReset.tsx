@@ -3,7 +3,7 @@ import { Panel } from "./ui";
 import { clearNetworkViewState } from "./viewState";
 import { applyAuth } from "./api";
 
-export default function NetworkReset({ enabled }: { enabled: boolean }) {
+export default function NetworkReset({ enabled, shared = false }: { enabled: boolean; shared?: boolean }) {
   const [armed, setArmed] = useState(false);
   const [confirmation, setConfirmation] = useState("");
   const [busy, setBusy] = useState(false);
@@ -37,7 +37,7 @@ export default function NetworkReset({ enabled }: { enabled: boolean }) {
   return (
     <Panel title="Start a fresh network collection">
       <p>
-        Clear the active database's observations, imported-batch history, findings,
+        {shared ? "Clear this workspace’s collector data and its synchronized portal copy: " : "Clear the active database’s "}observations, imported-batch history, findings,
         investigation notes, baselines, learning history, device names/labels,
         MAC associations and DNS context. This cannot be undone through Sentinel.
       </p>
@@ -51,9 +51,10 @@ export default function NetworkReset({ enabled }: { enabled: boolean }) {
         This clears active network records, not capture files, logs, exported
         reports, other databases, API credentials or software settings. It is a
         logical database reset, not secure erasure of disk files.
+        {shared && " Accounts, invitations, email settings and other workspaces are preserved. Pending alert, digest and audit emails for this workspace are cancelled; emails already submitted cannot be recalled."}
       </small>
       {!enabled && (
-        <p>Available when a continuous network collection source is active.</p>
+        <p>{shared ? "Connect this workspace’s collector before resetting. No reset is queued while it is offline." : "Available when a continuous network collection source is active."}</p>
       )}
       {!armed ? (
         <p>

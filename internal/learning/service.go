@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"math"
 	"net"
+	"project-sentinel/internal/cleanup"
 	"sort"
 	"strings"
 	"sync"
@@ -19,17 +20,25 @@ import (
 	"project-sentinel/internal/discovery"
 )
 
+// ErrConflict identifies an action unavailable in the current learning phase.
 var ErrConflict = errors.New("learning action is not available in the current phase")
+
+// ErrInsufficient identifies insufficient verified measurement coverage.
 var ErrInsufficient = errors.New("not enough complete covered measurement windows; continue learning")
+
+// ErrInvalid identifies an invalid learning request.
 var ErrInvalid = errors.New("invalid learning request")
 
 func invalid(message string) error { return fmt.Errorf("%w: %s", ErrInvalid, message) }
 
+// Coverage records measurement intervals with verified collection coverage.
 type Coverage struct {
 	Start time.Time `json:"start"`
 	End   time.Time `json:"end"`
 	RunID string    `json:"runId"`
 }
+
+// Session creates an expiring account session and CSRF token.
 type Session struct {
 	ID    string    `json:"id"`
 	Start time.Time `json:"start"`
@@ -37,6 +46,8 @@ type Session struct {
 	Mode  string    `json:"mode"`
 	Phase string    `json:"phase"`
 }
+
+// Profile contains a proposed or approved device traffic profile.
 type Profile struct {
 	DeviceID string                `json:"deviceId"`
 	Snapshot core.BaselineSnapshot `json:"snapshot"`
@@ -44,11 +55,15 @@ type Profile struct {
 	Reason   string                `json:"reason"`
 	Approved bool                  `json:"approved"`
 }
+
+// Version records a saved traffic-profile version and its approval state.
 type Version struct {
 	Snapshot   core.BaselineSnapshot `json:"snapshot"`
 	ApprovedAt time.Time             `json:"approvedAt"`
 	SessionID  string                `json:"sessionId"`
 }
+
+// Identity contains the saved device identification profile and its evidence.
 type Identity struct {
 	IP                string                `json:"ip"`
 	MACs              []string              `json:"macs"`
@@ -65,6 +80,8 @@ type Identity struct {
 	Fingerprint       discovery.Fingerprint `json:"fingerprint,omitempty"`
 	LastSeen          time.Time             `json:"lastSeen"`
 }
+
+// DNSBinding associates a client's observed DNS answer with its validity interval.
 type DNSBinding struct {
 	ClientIP string    `json:"clientIp"`
 	Address  string    `json:"address"`
@@ -72,6 +89,8 @@ type DNSBinding struct {
 	Seen     time.Time `json:"seen"`
 	Expires  time.Time `json:"expires"`
 }
+
+// State contains persisted learning, identity and reset metadata.
 type State struct {
 	DriftError     string              `json:"driftError,omitempty"`
 	Drift          []DriftProposal     `json:"drift"`
@@ -85,6 +104,8 @@ type State struct {
 	Aliases        map[string]string   `json:"aliases"`
 	DNS            []DNSBinding        `json:"dns"`
 }
+
+// Status returns the current receiver state and measured progress.
 type Status struct {
 	DriftError       string                 `json:"driftError,omitempty"`
 	Drift            []DriftProposal        `json:"drift"`
@@ -103,6 +124,7 @@ type Status struct {
 	Discovery        discovery.EngineStatus `json:"discovery"`
 }
 
+// Service coordinates this package's runtime operations and state.
 type Service struct {
 	localAddress    func(string) bool
 	mu              sync.Mutex
@@ -115,12 +137,14 @@ type Service struct {
 	discoveryStatus discovery.EngineStatus
 }
 
+// IsLearning reports whether a learning session is active.
 func (s *Service) IsLearning() bool {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	return s.state.Session != nil && s.state.Session.Phase == "learning"
 }
 
+// SetLANScope sets the monitored interface prefixes before collection begins.
 // Configure before starting capture or serving requests. Old records stay stored,
 // but only hosts on the selected capture LAN can train or approve live profiles.
 func (s *Service) SetLANScope(networks []*net.IPNet) {
@@ -128,6 +152,7 @@ func (s *Service) SetLANScope(networks []*net.IPNet) {
 }
 func (s *Service) inScope(id string) bool { return s.localAddress == nil || s.localAddress(id) }
 
+// New initializes this package's service with the supplied dependencies.
 func New(ctx context.Context, path string, observations core.ObservationStore, baselines core.BaselineStore) (*Service, error) {
 	r, err := openRepository(ctx, path)
 	if err != nil {
@@ -135,7 +160,7 @@ func New(ctx context.Context, path string, observations core.ObservationStore, b
 	}
 	state, err := r.load(ctx)
 	if err != nil {
-		r.close()
+		cleanup.Report(r.close())
 		return nil, err
 	}
 	if state.Identities == nil {
@@ -146,7 +171,11 @@ func New(ctx context.Context, path string, observations core.ObservationStore, b
 	}
 	return &Service{state: state, repo: r, observations: observations, baselines: baselines}, nil
 }
+
+// Close releases the receiver's owned resources.
 func (s *Service) Close() error { return s.repo.close() }
+
+// DatabaseStats returns connection-pool statistics for the backing database.
 func (s *Service) DatabaseStats() sql.DBStats {
 	if s == nil || s.repo == nil || s.repo.db == nil {
 		return sql.DBStats{}
@@ -202,6 +231,7 @@ func (s *Service) Heartbeat(ctx context.Context, runID string, now time.Time) er
 	return nil
 }
 
+// Start begins a learning session with the requested mode and start time.
 func (s *Service) Start(ctx context.Context, mode string, now time.Time) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -219,6 +249,8 @@ func (s *Service) Start(ctx context.Context, mode string, now time.Time) error {
 	next.Candidates = nil
 	return s.persist(ctx, next, nil)
 }
+
+// Review ends learning and prepares profiles for operator review.
 func (s *Service) Review(ctx context.Context, now time.Time) error {
 	s.mu.Lock()
 	if s.state.Session == nil || s.state.Session.Phase != "learning" {
@@ -251,6 +283,8 @@ func (s *Service) Review(ctx context.Context, now time.Time) error {
 	next.Candidates = profiles
 	return s.persist(ctx, next, nil)
 }
+
+// Approve approves the proposed traffic profile for a device.
 func (s *Service) Approve(ctx context.Context, deviceID string, now time.Time) error {
 	if !s.inScope(deviceID) {
 		return invalid("baseline approval requires a device on the capture LAN")
@@ -279,6 +313,8 @@ func (s *Service) Approve(ctx context.Context, deviceID string, now time.Time) e
 	}
 	return invalid("candidate device was not found")
 }
+
+// Cancel cancels the active learning session.
 func (s *Service) Cancel(ctx context.Context) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -292,6 +328,8 @@ func (s *Service) Cancel(ctx context.Context) error {
 	next.Candidates = nil
 	return s.persist(ctx, next, nil)
 }
+
+// Status returns the current receiver state and measured progress.
 func (s *Service) Status(ctx context.Context, now time.Time) (Status, error) {
 	s.mu.Lock()
 	state := clone(s.state)
@@ -394,6 +432,8 @@ func sameSession(a, b *Session) bool {
 	}
 	return a.ID == b.ID && a.Phase == b.Phase
 }
+
+// Canonical resolves an observed identity to its approved device identifier.
 func (s *Service) Canonical(id string) string {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -410,6 +450,7 @@ func canonical(state State, id string) string {
 	return id
 }
 
+// Link records an operator-approved alias between observed device identities.
 // Alias changes require observed shared MAC evidence and explicit operator review.
 // Old records remain unchanged; window queries include the approved aliases.
 func (s *Service) Link(ctx context.Context, ip, target string) error {
@@ -445,6 +486,8 @@ func (s *Service) Link(ctx context.Context, ip, target string) error {
 	next.Aliases[ip] = target
 	return s.persist(ctx, next, nil)
 }
+
+// Identity records an observed IP and MAC association.
 func (s *Service) Identity(ip, mac string, at time.Time) {
 	if ip == "" || mac == "" {
 		return
@@ -484,6 +527,7 @@ func (s *Service) DeviceIdentity(ip string) (string, []string, string) {
 	return id.Name, append([]string(nil), id.MACs...), id.NameSource
 }
 
+// DeviceProfile returns the saved identity profile for an address.
 func (s *Service) DeviceProfile(ip string) Identity {
 	if s == nil {
 		return Identity{}
@@ -492,6 +536,8 @@ func (s *Service) DeviceProfile(ip string) Identity {
 	defer s.mu.Unlock()
 	return clone(s.state.Identities[ip])
 }
+
+// Enrich merges observed discovery evidence into device identity state.
 func (s *Service) Enrich(ctx context.Context, e discovery.Evidence) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -564,6 +610,7 @@ func (s *Service) Enrich(ctx context.Context, e discovery.Evidence) error {
 	return s.persist(ctx, next, nil)
 }
 
+// DiscoveryState records current discovery-engine progress.
 func (s *Service) DiscoveryState(status discovery.EngineStatus) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -573,6 +620,8 @@ func (s *Service) DiscoveryState(status discovery.EngineStatus) {
 	}
 	s.discoveryStatus = status
 }
+
+// DiscoveryReport returns the latest discovery-engine progress snapshot.
 func (s *Service) DiscoveryReport() discovery.EngineStatus {
 	if s == nil {
 		return discovery.EngineStatus{Stage: "disabled"}
@@ -581,6 +630,8 @@ func (s *Service) DiscoveryReport() discovery.EngineStatus {
 	defer s.mu.Unlock()
 	return clone(s.discoveryStatus)
 }
+
+// DeviceProfiles returns the current address-to-identity profile snapshot.
 func (s *Service) DeviceProfiles() map[string]Identity {
 	if s == nil {
 		return nil
@@ -589,6 +640,8 @@ func (s *Service) DeviceProfiles() map[string]Identity {
 	defer s.mu.Unlock()
 	return clone(s.state.Identities)
 }
+
+// DiscoveredDevices returns the currently known discovered address identifiers.
 func (s *Service) DiscoveredDevices() []string {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -603,6 +656,8 @@ func (s *Service) DiscoveredDevices() []string {
 	}
 	return result
 }
+
+// Label saves an operator-provided device label.
 func (s *Service) Label(ctx context.Context, ip, label string) error {
 	if len(label) > 100 || strings.ContainsAny(label, "\r\n\x00") {
 		return invalid("label must be at most 100 characters on one line")
@@ -619,6 +674,7 @@ func (s *Service) Label(ctx context.Context, ip, label string) error {
 	return s.persist(ctx, next, nil)
 }
 
+// Hostname records an observed device hostname with its evidence source.
 func (s *Service) Hostname(ip, name, source string, at time.Time) {
 	if ip == "" || name == "" || len(name) > 253 {
 		return
@@ -638,6 +694,8 @@ func (s *Service) Hostname(ip, name, source string, at time.Time) {
 	id.IP, id.Name, id.NameSource, id.LastSeen = ip, name, source, at.UTC()
 	s.state.Identities[ip] = id
 }
+
+// DNS records observed DNS context for device destination attribution.
 func (s *Service) DNS(binding DNSBinding) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -649,6 +707,8 @@ func (s *Service) DNS(binding DNSBinding) {
 	}
 	s.state.DNS = append(s.state.DNS, binding)
 }
+
+// Domain resolves observed destination DNS context at the requested time.
 func (s *Service) Domain(device, address string, at time.Time) string {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -664,6 +724,8 @@ func domain(state State, device, address string, at time.Time) string {
 	}
 	return name
 }
+
+// Window returns observations for a canonical device within a time interval.
 func (s *Service) Window(ctx context.Context, id string, start, end time.Time) ([]core.Observation, error) {
 	s.mu.Lock()
 	state := clone(s.state)
@@ -694,6 +756,8 @@ func (s *Service) windowForDevices(ctx context.Context, state State, devices []c
 	}
 	return items, ctx.Err()
 }
+
+// CanAnalyze reports whether a device has an approved analysis profile.
 func (s *Service) CanAnalyze(ctx context.Context, id string) (bool, error) {
 	_, err := s.baselines.GetCurrent(ctx, id)
 	if errors.Is(err, core.ErrBaselineNotFound) {
@@ -712,6 +776,7 @@ func (s *Service) CanAnalyze(ctx context.Context, id string) (bool, error) {
 	return err == nil, err
 }
 
+// UntrainedWindow returns the provisional observation window for untrained devices.
 func (s *Service) UntrainedWindow() time.Duration {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -721,6 +786,7 @@ func (s *Service) UntrainedWindow() time.Duration {
 	return time.Minute
 }
 
+// MonitorEpoch returns the active post-approval monitoring epoch identifier.
 func (s *Service) MonitorEpoch() string {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -738,6 +804,8 @@ func covered(state State, start, end time.Time) bool {
 	}
 	return false
 }
+
+// Covered reports whether the full measurement interval has capture coverage.
 func (s *Service) Covered(start, end time.Time) bool {
 	s.mu.Lock()
 	defer s.mu.Unlock()

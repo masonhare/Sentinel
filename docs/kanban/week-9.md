@@ -96,12 +96,6 @@ This milestone targets seven core dimensions of system excellence:
 | W9-01 | Highest | Frontend Bundle Optimization, Code-Splitting, & Asset Polishing | Code-splitting with `React.lazy` for heavy views, eliminating Vite chunk warnings; vendor bundle tree-shaking; smooth skeleton loaders preventing layout shifts. |
 | W9-03 | High | Edge Case Resilience, Interface Reconnection, & Failure Recovery | Automatic recovery from network interface drops and sleep/wake cycles; defensive parsing of corrupted/truncated PCAP frames; graceful handling of disk-full storage. |
 | W9-04 | High | UI Copy Harmonization, Micro-Interactions, & Deep Accessibility Audit | Consistent terminology across all views; contextual protocol/evidence tooltips; complete WCAG 2.1 AA keyboard navigation, focus management, and screen-reader audit. |
-| W9-05 | Medium | CLI Suite Ergonomics, Terminal Formatting, & Operator Diagnostics | Standardized flag conventions, formatted ANSI color output, batch progress bars, and uniform exit codes across all 5 CLI executables. |
-| W9-06 | Medium | Codebase Hygiene, Dead Code Retirement, & Static Analysis Hardening | Removal of deprecated utilities and unused CSS classes; consolidation of shared address helpers; strict zero-warning linter enforcement across Go and TypeScript. |
-| W9-07 | Low | Operational Troubleshooting Matrix, Packaging Verification, & Final Polish | Exhaustive troubleshooting guide (`docs/troubleshooting.md`) for interface permissions, container networking, and database locks; final idempotent launcher verification. |
-| W9-08 | High | Configurable Email Alerts, Grouped Digests, and Scheduled Audit Delivery | Workspace-specific SMTP sender, explicit individual/team recipients and manager Reply-To; severity filters, cooldowns and rate limits; grouped digests; send-now/scheduled HTML audits; durable channel-specific delivery records; controlled mailbox and manager/IT workflow verification. Integrates W9-09 and W9-10. |
-| W9-09 | High | Shared Portal Accounts, Workspaces, Invitations, and Investigation History | One individual account with an authorized workspace selector; owner/investigator memberships, invitation acceptance and revocation; workspace-isolated access; append-only attributed comments and review history; login-first UI without automatic local capture. |
-| W9-10 | High | Local Collector Connections, Evidence Synchronization, and LAN Verification | Independent local capture/analysis collectors connect outbound to one shared portal; scoped pairing credentials, bounded/idempotent synchronization, owner-only learning controls, separate connection/capture freshness states, retained history while collectors are offline, and a two-computer LAN demonstration. Depends on W9-09. |
 
 ## Ready
 
@@ -115,6 +109,12 @@ None
 
 | ID | Priority | Task | Outcome |
 | --- | --- | --- | --- |
+| W9-06 | Medium | Codebase Hygiene, Dead Code Retirement, & Static Analysis Hardening | Complete for final-demo scope. Shared netutil/timeutil helpers and boundary tests; retired direct-backend launcher helpers; 139 unused CSS rules removed; typed exhaustive-switch/no-any/hook lint with zero warnings; go vet and regression checks passed. Pinned production error-return and exported-comment audits also pass. |
+| W9-07 | Low | Operational Troubleshooting Matrix, Packaging Verification, & Final Polish | Complete for local final-demo verification. Troubleshooting guide, shared Windows/Linux launch paths, process cleanup, non-root AMD64/ARM64 packaging and repeatable Week 9 release reports. Public distribution requires a reviewed clean checkout and a chosen project license; physical Linux/Pi capture is not claimed. |
+| W9-05 | Medium | CLI Suite Ergonomics, Terminal Formatting, & Operator Diagnostics | Complete. Shared help/version/config/JSON/verbose conventions, scoped database aliases, terminal/no-color diagnostics, measured progress and consistent process exit codes across the five original tools. Full uncached backend regression and static checks passed; live databases were not pruned. |
+| W9-08 | High | Configurable Email Alerts, Grouped Digests, and Scheduled Audit Delivery | Complete. Workspace SMTP configuration, filtering/cooldown/rate limits, grouped digests, confirmed and scheduled audit delivery, and durable outcomes verified automatically. Real manager test/High-alert receipt, IT audit attachment receipt/rendering, and manual IT-to-manager Reply-To response verified on November 19, 2026. |
+| W9-09 | High | Shared Portal Accounts, Workspaces, Invitations, and Investigation History | Complete. Individual sessions, workspace isolation, exact-account invitations by private link or explicit SMTP email, offered-access preview, revocation, attributed comments/reviews and recovery verified. Prior independent-device collaboration passed; email invitation acceptance/cancellation verified with controlled transport. |
+| W9-10 | High | Local Collector Connections, Evidence Synchronization, and LAN Verification | Separate collector process with workspace-scoped pairing, bounded durable metadata synchronization, acknowledged owner controls and live/offline status. Complete. Automated/process checks passed; user verified warning-free Android HTTPS, invited-workspace viewing, and a technician comment appearing on the laptop. |
 | W9-02 | Highest | Backend Concurrency, Database Index Tuning, & Resource Footprint | SQLite composite indexes and query optimization for high-volume observation aggregation; prepared statement caching; collector idle memory footprint reduction. |
 
 ---
@@ -247,11 +247,24 @@ Files expected:
 
 ### W9-05 task details
 
+**Status:** Complete. Shared parsing/output helpers, all five command integrations,
+committed pruning progress, measured streaming diagnostics, evaluation phases and
+consistent process exit codes are implemented. Built-command tests verified help,
+JSON version output and actual 0/1/2 exits; unit tests cover configuration precedence,
+aliases, styling suppression, artifact preservation and JSON log safety. The full
+uncached backend suite and `go vet ./...` passed on November 19, 2026. Tests used
+temporary files and isolated servers; no live database was pruned or portal restarted.
+See `docs/cli.md` for supported per-command input scope and examples.
+
 Description: Refine the ergonomics, flag conventions, ANSI terminal formatting, and progress indicators across the entire Sentinel CLI suite.
 
 Acceptance criteria:
 - Standardized CLI flag conventions across all five binaries (`sentinel`, `sentinel-prune`, `report-summary`, `benchmark-stream`, `evaluate-benchmark`):
-  - Standard flags supported consistently: `-help` / `--help`, `-version` / `--version`, `-config <path>`, `-db <path>`, `-json`, and `-verbose`.
+  - Common help/version/config/JSON/verbose parsing with both dash spellings.
+    `-db` aliases `-database` for the service and pruning tool; the API report exporter
+    uses `-url`, and in-memory benchmarks use report-output flags. Those tools recognize
+    nonempty `-db` and return a clear configuration error rather than silently ignoring it.
+    Preserve each tool's data scope; do not add artificial database work to a benchmark.
   - Consistent flag syntax: supports both single dash (`-flag`) and double dash (`--flag`) transparently.
 - Rich ANSI terminal output:
   - Uses subtle, professional ANSI terminal styling: colored severity badges (green for success, yellow for warning/medium, red for high/critical), bold headers, and dim muted metadata.
@@ -280,6 +293,17 @@ Files expected:
 
 ### W9-06 task details
 
+**Status:** Complete for the final-demo implementation scope on November 20, 2026.
+The enforced gates are `go vet`, typed TypeScript/React lint with warnings treated
+as failures, complete tests and an unsuppressed warning-free production build.
+Shared helpers have documented contracts and boundary tests. Existing baseline
+code had no duplicate address helper to relocate. Used dependencies were retained.
+See [code quality](../code-quality.md) for the precise checks and remaining limits.
+Pinned errcheck v1.30.0 and revive v1.17.1 now enforce production error-return
+and exported-comment policies in addition to vet. Explicit blank assignments and
+the checker's built-in exclusions remain documented limits, not proof of runtime
+infallibility. Secondary cleanup failures are reported; primary errors propagate.
+
 Description: Perform comprehensive codebase cleanup, retire deprecated code paths and orphaned styles, eliminate duplication in shared utilities, and enforce strict zero-warning static analysis.
 
 Acceptance criteria:
@@ -290,7 +314,7 @@ Acceptance criteria:
   - Consolidate redundant IP address normalization, subnet masking, and MAC formatting routines between `internal/collect`, `internal/core`, `internal/baseline`, and `internal/discovery` into a unified `internal/netutil` package.
   - Consolidate common date/time formatting and duration parsing helpers into a shared package.
 - Static analysis and lint enforcement:
-  - Go: runs `golangci-lint` (or `go vet`, `staticcheck`, `revive`) with strict rules: mandatory comments on all exported types/functions, error wrapping with `%w`, checking all error returns, and zero unhandled errors.
+  - Go: require gofmt-clean source, zero `go vet ./...` diagnostics, zero errcheck production findings and zero revive exported-comment findings. Preserve error contracts and use `%w` for useful propagated context. Document intentional checker exclusions; do not equate a linter pass with runtime infallibility.
   - TypeScript/React: runs `npm run lint` with strict TypeScript rules: zero `any` types, exhaustive `switch` statements, and compliant React hook dependencies.
 - Regression verification:
   - Full backend test suite (`go test ./...`) passes with zero failures.
@@ -311,6 +335,14 @@ Files expected:
 
 ### W9-07 task details
 
+**Status:** Complete for final-demo verification on November 20, 2026.
+`docs/troubleshooting.md` covers capture, container and LAN/TLS access, SQLite
+recovery, reset, invitation and notification workflows. The Week 9 runner records
+regression, packaging and isolated shared-portal/collector process checks. Linux
+simulation verification runs separately in a non-root isolated tooling container.
+Public-distribution gates are reported honestly, not auto-fixed by deleting user
+artifacts, committing unrelated work, or choosing a license on the team's behalf.
+
 Description: Compile an exhaustive operational troubleshooting guide, verify packaging reproducibility, and execute final delivery validation for the completed project.
 
 Acceptance criteria:
@@ -319,14 +351,14 @@ Acceptance criteria:
     - Npcap installation, driver binding, and administrative capture permissions on Windows.
     - Linux socket privileges (`CAP_NET_RAW`, `CAP_NET_ADMIN`) and systemd service sandboxing.
     - Docker container networking limitations (host network mode vs. port mapping, bridge limitations).
-    - Port collisions (loopback port `8080` or `5173` occupied by other applications).
+    - Port collisions (shared portal `8083`, configured LAN HTTPS such as `8443`, and legacy service/Vite ports `8080`/`5173`).
     - SQLite database locking (`database is locked`, WAL journal synchronization, and stale locks).
     - Webhook delivery failures, firewall blocks, and timeout tuning.
 - One-click launcher hardening:
   - Verify that `start.cmd` and `start.sh` handle unexpected termination, port preflight checks, missing dependencies, and clean child process shutdown reliably without leaving orphaned background processes.
 - Final project delivery check:
   - Complete check ensuring `README.md`, all `docs/kanban/` milestones, architecture documents, and licenses are consistent and up to date.
-  - Working directory is clean, and automated release scripts confirm the build is ready for public distribution and oral defense.
+  - Automated release scripts verify the final-demo build and record public-distribution gates separately: clean working tree, chosen project license and completed container checks. Preserve uncommitted work and user data; do not silently claim a clean/public-ready checkout.
 
 Files expected:
 - `docs/troubleshooting.md`
@@ -343,7 +375,15 @@ Files expected:
 
 **Priority:** High
 
-**Status:** Backlog / planned; SMTP delivery is not implemented by the existing webhooks.
+**Status:** Complete. Portal email configuration, encrypted SMTP transport, durable
+queue/retry outcomes, finding filtering/grouped digests, and send-now/scheduled audit
+attachments are implemented and covered by automated tests. On November 19, 2026,
+owner screenshots confirmed real manager test-email and automatic High-alert receipt,
+IT audit email/HTML attachment receipt, readable downloaded HTML, and the final manual
+IT reply arriving in the manager inbox through Reply-To. The audit initially reached
+Gmail Spam; successful SMTP submission does not guarantee inbox placement. Gmail's
+HTML preview shows source, so recipients download the attachment to view it in a browser.
+See `docs/email-delivery.md` for evidence, supported limits and setup.
 
 **Dependencies:** W9-09 for authenticated users/workspaces and W9-10 for synchronized
 findings/evidence. SMTP transport may be developed in parallel; complete workflow acceptance
@@ -474,8 +514,18 @@ Files expected:
 
 **Priority:** High
 
-**Status:** Backlog / planned; the existing Admin label, typed reviewer name and optional
-shared API token are not individual authenticated accounts or workspace collaboration.
+**Status:** Complete. The account portal provides controlled account setup, expiring
+revocable sessions, isolated own/invited workspaces, owner/investigator enforcement,
+private-link or explicitly emailed invitations, invitation previews, append-only
+attributed investigation history, and documented offline recovery/import. Automated
+checks cover identity, permissions, expiry, revocation, concurrent comments, imports,
+workspace switching and targeted invitation email/acceptance/cancellation. The user
+previously verified independent Android investigator access and comment visibility on
+the laptop. Invitation-email tests use controlled transport; the actual Gmail sender
+and reply path were separately verified in W9-08. No real invitation was sent by the
+agent. See `docs/shared-portal.md` for setup and supported boundaries.
+The old standalone launcher's typed reviewer name/API token remain legacy behavior;
+they do not impersonate named account actions in the shared portal.
 
 Description: Provide one shared Sentinel portal with a single individual account per person,
 explicit workspace memberships and persistent investigation collaboration. This replaces the
@@ -485,17 +535,22 @@ LAN portal; commercial SaaS billing, enterprise SSO and public hosting are outsi
 Identity and workspace experience:
 - Show sign-in before protected portal data. Support initial controlled owner setup, sign-in,
   sign-out and account/session recovery or revocation through a documented procedure.
-- The clinic manager normally sees only **Clinic - Owner**. Job titles do not determine
-  access: the visible list comes from explicit memberships.
-- After accepting an invitation, the technician sees **Clinic - Investigator**. A separate
-  **My network - Owner** entry appears only if that user explicitly creates/registers their
-  own workspace and collector; accepting an invitation does not start local capture.
+- Each account receives an isolated default **My network - Owner** workspace during
+  completed account setup. The manager can name that same workspace **Clinic**; do not
+  create a duplicate own-network entry for it. Without invitations, the manager sees only
+  their own workspace. Job titles do not determine access; explicit memberships do.
+- The technician always retains **My network - Owner** and, after accepting an invitation,
+  additionally sees **Clinic - Investigator**. Their own workspace remains selectable even
+  without a paired collector; show **No collector configured** rather than invented traffic.
+  Creating an account or accepting an invitation does not start local capture.
 - Use one portal account across memberships, with a prominent workspace selector displaying
   name, role and collection status. Switching views changes data scope, not collector state.
 - A manager may own a clinic while an external technician belongs to the clinic and their
   own workspace. Matching domains or sharing an email inbox is neither required nor sufficient.
-- Workspace creation and first collector registration must be explicit and controlled. Do
-  not create or expose an existing live database merely because someone opens the login page.
+- Provision the empty default workspace as part of completed account setup; additional
+  workspace creation and first collector registration require explicit controlled actions.
+  Never attach or expose an existing live database merely because someone opens the login
+  page or creates an account. Pairing/importing existing collection requires owner approval.
 
 Acceptance criteria:
 - Accounts, invitations and sessions:
@@ -547,6 +602,9 @@ Acceptance criteria:
   - Use two independent browser sessions. Manager invites technician; technician joins the
     same clinic workspace and adds comments; manager sees the author/outcome after refresh
     and restart. Neither overwrites the other's contribution.
+  - Before invitation, verify each account has its own default workspace. After acceptance,
+    verify the technician can switch between their own workspace and the invited clinic.
+    An unpaired own workspace stays selectable and empty without starting collection.
   - Create another workspace with overlapping device identifiers. Test direct API requests,
     exports, links and workspace switches cannot leak or mutate unauthorized records.
   - Verify no local capture starts merely from account creation, invitation acceptance,
@@ -566,8 +624,13 @@ Files expected:
 
 **Priority:** High
 
-**Status:** Backlog / planned; changing a listener from localhost to a LAN address alone
-is not collector synchronization or shared identity.
+**Status:** Complete. Implementation, automated tests and process verification passed.
+`start-collector.cmd` runs analysis independently of portal login. Verified bounded durable
+synchronization, learning controls, portal restart recovery, distinct capture-inactive and
+disconnected states, preserved history, and restored Settings. The user confirmed separate
+Android technician access to the shared workspace, HTTPS without a certificate warning,
+and a phone-authored investigation comment appearing on the laptop owner's view on
+November 19, 2026. See `docs/collector-portal.md` for test evidence, limits and recovery.
 
 **Dependencies:** W9-09 workspace/permission foundation. Integrate email and presentation
 verification with W9-08. This task does not add ML or make ordinary adapters see all LAN traffic.
@@ -638,19 +701,34 @@ Acceptance criteria:
     remains a gap. Catch-up observations retain original timestamps and are not new live events.
   - Never fall back to unrelated samples, the technician's network or a different database
     when a clinic is unavailable. Existing emailed audit attachments remain readable snapshots.
-- Two-computer LAN verification:
+- One-computer side-by-side recording and separate second-device LAN verification:
   - Document separate portal-only and collector-only startup/configuration, pairing, selected
     capture interface, TLS trust, firewall scope, base URL, shutdown and recovery procedures.
     Do not silently expose the service publicly or start capture merely from logging in.
-  - Manager and technician use different computers/private IPs and separate accounts against
-    one portal. Where hardware permits, host the portal independently from the clinic collector
-    so a collector shutdown can be demonstrated without also shutting down the website.
-  - Register clinic and optional IT-owned workspaces; verify selector entries, roles, overlapping
-    IDs, data isolation and live view switching. Manager sees only explicit memberships.
+  - For the recording, Mason plays both characters on one computer: Chrome stays signed in
+    as the clinic manager and Edge stays signed in as the technician, displayed side by side.
+    Both windows access the same portal URL and database with independent account sessions.
+    These are two simultaneous views, not separate portal servers or a sign-out/sign-in swap.
+  - Start one portal process and a separate clinic collector process, which may run in two
+    command prompts on that same computer. Command prompts run the services; Chrome and Edge
+    provide the manager and technician views. Keep both services running during the normal
+    workflow. Closing a browser or signing out must not stop the clinic collector.
+  - Show the invitation adding the clinic to the technician's workspace selector. Select
+    the clinic in both windows and show the same synchronized findings and incoming data;
+    save a technician comment/review outcome and show it appearing in the manager's view.
+    Switching the technician back to My network must not change the clinic's collection.
+  - Separately verify two independent devices/private IPs and separate accounts can access
+    the same LAN-hosted portal. The one-computer recording demonstrates concurrent sessions
+    and shared data; it does not replace verification of access from a second LAN device (including a phone browser).
+    Where hardware permits, host the portal independently from the clinic collector so a
+    collector shutdown can be demonstrated without also shutting down the website.
+  - Verify clinic and technician-owned default workspaces, selector entries, permissions,
+    overlapping IDs, data isolation and live view switching. Pair a technician collector only
+    when testing their own collection; it is not required to view the invited clinic.
   - Stop capture, stop the collector, interrupt its connection, then restart; verify distinct
     status messages, retained comments, queue/retry behavior, gaps and absence of duplicates.
     Stop the portal separately and verify honest browser-side unavailability.
-  - Two computers on one LAN demonstrate shared access and isolated workspaces, not two
+  - Two devices on one LAN demonstrate shared access and isolated workspaces, not two
     physically independent business networks. Clinic data must be visibly synthetic in demo.
   - External contracted IT access requires a later authorized reachable host/VPN/hosting plan.
     An invitation does not bypass NAT, firewall policy, a stopped server or capture limitations.
@@ -676,11 +754,16 @@ modify Oleksandr's separate clinic demo as part of this documentation change.
   Do not preload the main investigation's resolution, override severity without matching
   assessment, or fabricate Delivered status. Keep simulation discovery isolated from real LAN
   probes and choose evidence that actually supports the intended timing/severity.
+- Mason performs both characters on one computer, with Chrome signed in as manager and
+  Edge signed in as technician side by side. Both use one shared portal/database; the portal
+  and clinic collector run as separate services, independently of either browser session.
 - The clinic manager signs in, views devices, learns/reviews/approves their profiles, receives
   a qualifying alert in their work-role test inbox, investigates and requests an explanation.
 - Through the portal, the manager sends an audit to the contracted IT provider's support-role
-  test inbox. A named technician accepts workspace membership, selects **Clinic - Investigator**,
-  reviews the exact findings and adds attributed comments plus an explicit review outcome.
+  test inbox and separately invites the technician to the clinic workspace. In the technician
+  session, accept the invitation and show Clinic appearing alongside the default My network
+  option. Select **Clinic - Investigator**, show the same live clinic evidence in both browser
+  windows, and add attributed comments plus an explicit review outcome.
 - The manager sees IT's saved history. IT can additionally reply manually from their email
   account to the manager via Reply-To; that reply remains outside Sentinel. Neither role
   shares credentials, and receiving an audit alone does not authorize portal access.
@@ -710,6 +793,8 @@ modify Oleksandr's separate clinic demo as part of this documentation change.
 - One shared portal provides individual accounts, explicit workspace memberships and owner/
   investigator permissions, with isolated evidence and persistent attributed investigation history.
 - Independent collectors synchronize bounded evidence without uploading raw PCAP by default;
-  LAN verification covers live switching, capture/collector/portal failures and restart recovery.
+  a one-computer, side-by-side manager/technician recording shows shared live data and comments.
+  Separate second-device LAN verification covers shared access, live switching,
+  capture/collector/portal failures and restart recovery.
 - Email links resolve to the authorized workspace; report snapshots and manual IT replies remain
   distinct from live portal updates. All three collaboration tasks must pass the shared workflow.

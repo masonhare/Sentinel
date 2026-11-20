@@ -12,7 +12,9 @@ import (
 	"project-sentinel/internal/core"
 )
 
+// Finding-review errors shared with the core domain contract.
 var (
+	// ErrChangeNotFound identifies a requested finding that is not stored.
 	ErrChangeNotFound      = core.ErrChangeNotFound
 	ErrInvalidReviewStatus = core.ErrInvalidReviewStatus
 	ErrInvalidChangeID     = core.ErrInvalidChangeID
@@ -134,6 +136,7 @@ func (s *ChangeMemoryStore) UpdateStatus(ctx context.Context, id string, status 
 	return s.UpdateReview(ctx, id, core.ReviewUpdate{Status: &status}, now)
 }
 
+// UpdateReview merges the supplied review fields into a stored finding.
 func (s *ChangeMemoryStore) UpdateReview(ctx context.Context, id string, update core.ReviewUpdate, now time.Time) (core.BehavioralChange, error) {
 	if err := validateReview(ctx, id, update, now); err != nil {
 		return core.BehavioralChange{}, err

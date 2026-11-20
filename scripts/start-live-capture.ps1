@@ -1,4 +1,4 @@
-# Starts the external packet capture only. Run Sentinel and Vite separately.
+# Capture-helper diagnostics and standalone capture. Normal use: start.cmd manages the portal and collector.
 [CmdletBinding()]
 param(
     [string]$Interface,

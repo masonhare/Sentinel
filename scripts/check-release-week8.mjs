@@ -91,6 +91,8 @@ export async function main(args=process.argv.slice(2)) {
   try {
     if(!options.skipDocker)await step('Docker preflight',()=>execute('docker',['info']));
     await step('Toolchain versions',()=>{report.platform.go=execute('go',['version']).trim();});
+    await step('Go formatting',()=>{if(execute('gofmt',['-l','internal','cmd']).trim())throw new Error('Go source needs gofmt');});
+    await step('Go static analysis',()=>execute('go',['vet','./...']));
     const tests=readdirSync(join(root,'scripts')).filter(name=>name.endsWith('.test.mjs')).map(name=>'scripts/'+name);
     await step('JavaScript regression checks',()=>execute(process.execPath,['--test',...tests]));
     await step('Go regression checks',()=>execute('go',['test','-count=1','-timeout','5m','./...']));

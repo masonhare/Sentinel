@@ -1,0 +1,143 @@
+# Shared portal email delivery (W9-08)
+
+## Configure and verify the sender
+
+Use the account portal (`start-portal.cmd`), sign in as the workspace owner, select
+the intended workspace, and open **Settings > Email delivery & audit reports**.
+This does not configure the legacy standalone launcher's webhook dispatcher.
+
+For a controlled Gmail demo, create/use a dedicated Gmail sender you control.
+Enable Google 2-Step Verification and create an app password if available for the
+account. Enter it privately in the website, never in chat, Jira or Git. Some account
+policies do not permit app passwords. Instructions:
+https://support.google.com/mail/answer/185833
+
+Choose **Use Gmail SMTP settings** (`smtp.gmail.com`, port 587, required STARTTLS).
+Use the complete sender address as SMTP username and From. Ordinary Gmail passwords
+are not the app password. Your provider must permit the configured sender; Sentinel
+cannot grant permission to impersonate a different address. Other SMTP providers
+can use required STARTTLS or implicit TLS with hostname/certificate verification.
+There is no plaintext or certificate-bypass option in the production sender.
+
+Enter the requesting manager name/work Reply-To, monitored network name, explicit
+alert/digest/audit recipients, and a recipient-reachable portal origin. Use your LAN
+HTTPS address for LAN recipients. Localhost links work only on the portal computer;
+an invitation does not make a private installation publicly accessible.
+
+Keep automatic channels off during initial setup. Save settings and choose **Send
+test email to manager**. The test goes only to the configured manager Reply-To
+address. Check history for mail-server acceptance, then inspect the actual inbox
+and spam folder. Acceptance alone does not prove inbox placement or reading.
+
+After the test succeeds, independently enable the desired channels. Investigators
+and users outside the workspace cannot read sender settings/history or send mail.
+An audit recipient need not use the same address as a named investigator account.
+
+## The clinic demonstration
+
+1. Configure a sender, manager test inbox and IT test inbox, all explicitly controlled.
+2. Enable immediate emails (High/Critical by default). Produce a qualifying finding
+   through the shared detector, rather than changing a badge to force an email.
+3. Open the received manager alert: inspect From, To, Reply-To, device, severity,
+   rationale, detection time and the authorized workspace/finding link.
+4. Investigate and add a question in Sentinel. Open **Send audit report**, choose the
+   period and configured IT recipient, and enter the optional handoff message.
+5. Review From/To/Reply-To and dates, then confirm. Sentinel generates and queues a
+   fixed HTML audit attachment with the existing report generator and attributed
+   investigation history. Later comments do not rewrite an already queued attachment.
+6. Open the actual IT inbox and attachment. Sign into Sentinel separately as the
+   invited technician to add attributed comments/review outcomes. Receiving or
+   forwarding email grants no membership; invitations remain separate actions.
+7. From the IT mailbox, reply manually in Gmail/Outlook. Reply-To directs that reply
+   to the manager's address. Verify it arrives in the manager inbox. Sentinel does
+   not import, relay or mark findings resolved from that external email reply.
+
+The source may be visibly simulated while SMTP/application actions are real. Source
+webhook/simulated notification badges are distinct from the new email history.
+
+## Policies, schedules and recovery
+
+- Immediate mail starts with newly detected findings after configuration. Existing
+  findings are historical, not a notification flood. Meaningful subsequent severity
+  increases can qualify. Lower-severity findings remain available for digests.
+- Equivalent device/summary/severity events share the configurable cooldown. A
+  severity escalation can qualify separately, subject to the hourly email limit.
+- Rate-limited, historical/catch-up or disconnected-source findings retain visible
+  deferred decisions. They enter the next enabled digest. With digests off they
+  remain deferred, not silently reported as delivered or automatically sent later.
+- Grouped digests and audits have separate Off/Daily/Weekly schedules. Both use
+  explicit UTC hour/day settings. The interface displays the next due time locally.
+  Digest grouping uses device, severity and review status, distinguishing findings
+  included in a prior accepted digest from new ones. Emails show counts and up to
+  three examples per group, at most 100 detailed groups; all findings stay in Sentinel.
+- Scheduled audits use their configured lookback and recipients. Manual confirmed
+  sends have their own request keys and do not move the recurring next-due time.
+  Offline schedules resume with one current report/digest, not a flood of missed runs.
+- The portal worker checks every five seconds. SMTP submissions are serial and can
+  delay later jobs; this is a small-installation prototype, not a throughput SLA.
+  Source collection continues independently. Offline collectors do not erase queued
+  reports, saved history or central comments; old evidence is not fresh live activity.
+- SMTP settings/password snapshots are saved with each queued message. Changing the
+  current configuration does not rewrite previously confirmed queued destinations.
+- Outcomes are **queued**, **retry**, **accepted**, **failed**, or **uncertain**.
+  Finding-level decisions also include excluded-policy, deferred and cooldown states.
+  Email does not overwrite detector risk or the existing webhook delivery fields.
+- Explicit temporary SMTP rejections and pre-message connection failures retry with
+  30/60/120/240-second backoff, at most five attempts. Permanent rejections stop.
+  Unknown acceptance after DATA, or a portal crash during submission, is uncertain
+  and is not automatically repeated. Inspect the mailbox before a deliberate new send.
+  Stable Message-ID and persisted request keys reduce duplication; exactly-once SMTP
+  delivery cannot be guaranteed if the connection fails around acknowledgement.
+- Pending mail is capped globally at 200 messages/64 MiB, with individual HTML audits
+  at most 4 MiB and MIME messages at most 6 MiB. Size/queue failures are surfaced rather
+  than silently dropping a finding. History APIs show the latest 100 records/decisions.
+  Delivered history and snapshots stay in the portal database; operators must monitor
+  disk use and backups. This task does not provide indefinite storage capacity.
+
+The portal protects SMTP passwords with AES-GCM, bound to the workspace. The local
+`email-encryption.key` in the portal data directory is separate from the database.
+Passwords are not returned to the browser or included in safe SMTP failure messages.
+Back up the key privately with the portal; protect the directory with OS account/file
+permissions. An administrator able to read both the key and database can decrypt
+credentials. Losing the key requires restoring it or configuring a new credential;
+old queued messages cannot silently recover their old password.
+
+## Verification evidence
+
+Automated tests use only controlled local TLS SMTP receivers and injected transport
+failures. They cover TLS trust, refusal to authenticate without STARTTLS, rejection,
+uncertain acceptance, workspace permissions, secret redaction/binding, thresholds,
+cooldown, escalation/rate limits, grouped/deferred outcomes, queue restart/idempotency,
+stable MIME snapshots, attributed audit notes and independent manual/recurring sends.
+Frontend checks cover StrictMode loading, private password input, audit recipient
+confirmation, workspace/CSRF headers, and honest queue-failure feedback.
+
+On November 19, 2026, the owner supplied a Gmail inbox screenshot confirming that
+the real Sentinel test email reached the manager mailbox from the configured sender.
+This verifies actual inbox receipt for the test-email action. The owner subsequently
+provided screenshots confirming real IT audit email receipt in Gmail's Spam folder,
+with an HTML attachment and the configured manager reply address in the message.
+Gmail's attachment preview displayed source text. Subsequent owner screenshots
+confirmed that the downloaded HTML renders as the formatted audit report and an
+automatic High finding alert reached the manager Gmail inbox. A final screenshot
+confirmed the manually sent IT reply arriving in the manager inbox, completing the
+Reply-To workflow. W9-08 is complete as of November 19, 2026, with the documented
+limits above. SMTP acceptance does not guarantee inbox placement; the audit initially
+arrived in Spam. Gmail HTML preview shows source; the downloaded attachment rendered
+correctly in the browser.
+
+
+## Workspace invitation emails (W9-09 integration)
+
+Workspace access now offers an explicit **Create and email invitation** action alongside
+private-link creation. It uses this workspace's SMTP sender/Reply-To and sends only to
+the intended Sentinel account email, independently of alert, digest and audit lists.
+The invitation names the workspace, inviter, investigator access and 48-hour expiry.
+The website previews the intended account/workspace/access before acceptance. A queued
+invitation revoked, accepted or expired before submission is recorded as **cancelled**
+and is not sent. Already delivered invitations still obey server-side expiry/revocation.
+
+No automatic invitation is sent when sending an audit or creating a private link. If
+SMTP configuration/queueing fails, the owner sees the error and retains the private
+copyable link. A real inbox is needed for emailed invitations; test account addresses
+without inboxes can continue using a privately copied link.
