@@ -91,7 +91,11 @@ func run() error {
 	var captureDone <-chan error
 	var captureAlive atomic.Bool
 	if *iface != "" {
-		path := *database + ".capture-" + rand.Text() + ".pcap"
+		captureDirectory := filepath.Join(filepath.Dir(*database), "captures")
+		if err := os.MkdirAll(captureDirectory, 0700); err != nil {
+			return err
+		}
+		path := filepath.Join(captureDirectory, filepath.Base(*database)+".capture-"+rand.Text()+".pcap")
 		*pcap = path
 		binary := *dumpcap
 		if binary == "dumpcap" {
@@ -248,7 +252,7 @@ func run() error {
 		return portal.SyncBatch{Diagnostics: &diagnostics, Runtime: recorder.Body.Bytes(), CaptureReason: reason, Learning: raw, Discovery: discovered, CaptureHealthy: healthy, Demo: *simulated, Reset: a.Learning().ResetAfter().UTC().Format(time.RFC3339Nano)}, nil
 	}
 	sender.Execute = func(c context.Context, command portal.Control) portal.ControlResult {
-		allowed := map[string]bool{"start": true, "review": true, "approve": true, "cancel": true, "label": true, "link": true, "drift-approve": true, "drift-dismiss": true}
+		allowed := map[string]bool{"start": true, "review": true, "approve": true, "cancel": true, "label": true, "link": true, "drift-approve": true, "drift-dismiss": true, "discovery-settings": true}
 		allowed["network-reset"] = true
 		if !allowed[command.Action] || time.Now().After(command.Expires) {
 			return portal.ControlResult{Code: 409, Body: json.RawMessage(`{"error":"command expired or forbidden"}`)}

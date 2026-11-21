@@ -77,7 +77,7 @@ func (s *Source) Collect(ctx context.Context) ([]core.Observation, error) {
 	for _, d := range trafficPopulation(age) {
 		i := populationIndex(d.ID)
 		volume := int64(50 + (s.ticks+i)%5*5)
-		destination := "updates.example.test"
+		destination := "updates.clinic.test"
 		// Only observation contents vary. The real detector assigns the risk.
 		if !learning && s.Baselines != nil {
 			b, err := s.Baselines.GetCurrent(ctx, d.ID)
@@ -103,6 +103,13 @@ func (s *Source) Collect(ctx context.Context) ([]core.Observation, error) {
 						destination = fmt.Sprintf("rare-transfer-%d.example.test", seconds/1800)
 					}
 				}
+				// The laptop's new backup upload is evidence to investigate,
+				// not a prewritten attack conclusion or off-hours claim.
+				if i == 3 && seconds%120 >= 20 && seconds%120 < 30 {
+					destination = "backup-vault.healthbackup.test"
+					volume = 1_550_000
+				}
+
 			} else if !errors.Is(err, core.ErrBaselineNotFound) {
 				return nil, err
 			}

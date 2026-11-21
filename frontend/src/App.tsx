@@ -27,7 +27,7 @@ const pageTitles: Record<Page, string> = {
     Settings: "Settings",
     "Device Detail": "Device Detail",
 };
-export default function App({ account, initialFindingId }: { account?: { name: string; role: string; collectionStatus?: string }; initialFindingId?: string } = {}) {
+export default function App({ account, initialFindingId }: { account?: { name: string; role: string; workspaceName?: string; collectionStatus?: string }; initialFindingId?: string } = {}) {
     const [storedPage, setPage] = useViewState<Page>("app.page", "Dashboard");
     const page = Object.hasOwn(pageTitles, storedPage) ? storedPage : "Dashboard";
     const [devices, setDevices] = useState<ApiDevice[]>([]);
@@ -143,10 +143,6 @@ export default function App({ account, initialFindingId }: { account?: { name: s
           </h1>
           {!account && <Badge>S-O_LAN_01</Badge>}
           <div className="header-controls">
-            <button type="button" className="topbar-diagnostics-btn" onClick={() => navigate("Settings")} title="Open System Diagnostics & Operational Telemetry" aria-label="System Diagnostics">
-              <Icon name="activity" size={15}/>
-              <span>Diagnostics</span>
-            </button>
             <label className="search">
               <Icon name="search" size={16}/>
               <input aria-label="Search network" placeholder="Search network..." value={search} onChange={(e) => setSearch(e.target.value)}/>
@@ -181,7 +177,7 @@ export default function App({ account, initialFindingId }: { account?: { name: s
           {page === "Alerts" && (<Alerts initialFindingId={initialFindingId} findingStorage={runtime?.findingStorage} devices={shownDevices} changes={shownChanges} search={search} review={review} onDevice={openDevice}/>)}
           {page === "Network Map" && (<NetworkMap refresh={refresh} devices={shownDevices} changes={shownChanges} device={device} search={search} onSelect={setSelected} onDevice={openDevice}/>)}
           {page === "Behavioral Analysis" && (<Analysis refresh={refresh} key={`false-${device?.deviceId}`} device={device} devices={shownDevices} changes={shownChanges} onSelect={setSelected}/>)}
-          {page === "Settings" && <ServiceSettings runtime={runtime} error={runtimeError} health={health} account={account}/> }
+          {page === "Settings" && <ServiceSettings runtime={runtime} error={runtimeError} account={account}/> }
         </div>
       </main>
     </div>);

@@ -14,8 +14,9 @@ Prepare offline dependencies with `go mod download` and `npm --prefix frontend c
 browser closed. The launch terminal must remain open.
 
 There is one **My network — Owner** per account. Invited investigator workspaces
-are separate. Switching live/demo launch modes clears active network records in
-the same owner collection; restarting the same mode retains them. Signing out or
+are separate. Demo accounts, email settings and collector records are isolated
+under `.sentinel/demo/`; real capture keeps its existing paths. Switching modes
+does not clear either collection. Restarting the same mode retains its data. Signing out or
 viewing another workspace never redirects the collector. A phone viewing the
 website does not run a phone collector.
 
@@ -23,7 +24,7 @@ website does not run a phone collector.
 
 | Symptom | Check | Resolution |
 | --- | --- | --- |
-| Launcher stops before a URL appears | Printed error and `.sentinel/desktop-*/` build logs | Resolve the named dependency or occupied port, then retry. |
+| Launcher stops before a URL appears | Printed error and `.sentinel/logs/desktop-*/` build logs | Resolve the named dependency or occupied port, then retry. |
 | Portal loads but all counts are zero | Selected workspace and collector status | A new account is empty until its local collector connects. An invited view does not collect the viewer's network. |
 | Collector disconnected | Collector log, last contact, terminal still running | Restart the one-command launcher. Saved portal history is not proof of current collection. |
 | Connected but capture inactive | Capture status detail and `dumpcap` process | Fix capture permissions/interface or restart the collector; do not approve baselines without coverage. |
@@ -113,7 +114,9 @@ automatically reachable from an outside IT provider's network.
 A certificate warning is distinct from a connection failure. The served certificate
 must cover the current private IP, be within its validity period, and chain to the
 CA trusted by each device/browser. Do not disable TLS verification or treat bypassing
-a warning as a successful trust test. Update `.sentinel/desktop-launch.json` when
+a warning as a successful trust test. The launcher now detects LAN addresses on each run. Legacy TLS is retained only when
+it matches the current address; otherwise trust `.sentinel/lan-auto-tls/sentinel-lan-ca.crt`
+once. Restart the launcher when
 the LAN address/certificate changes. See [collector/portal setup](collector-portal.md).
 
 ## SQLite locks, storage and resets
@@ -131,9 +134,11 @@ Do not delete `-wal`/`-shm` while any process is using it; committed data may li
 the WAL. Use SQLite backup/checkpoint procedures with services stopped as needed.
 
 `portal.lock` and `*.collector.lock` prevent duplicate processes. After a forced
-shutdown, verify the recorded PID and full executable/command line are no longer
-running before removing that specific stale lock. Never remove a lock just to let
-a second sender start. Normal launcher cleanup removes only locks it owns.
+shutdown, `start.cmd` automatically removes a stale marker only when the operating
+system confirms its recorded process no longer exists. Running processes, invalid
+markers and permission failures are left untouched. If a lock remains, verify the
+recorded PID and executable before manual recovery. Never remove a running
+process's lock. Normal launcher cleanup removes only locks it owns.
 
 Owner **Settings → Reset network data** requires `RESET NETWORK` confirmation.
 It clears network records and review notes in both copies while preserving accounts,

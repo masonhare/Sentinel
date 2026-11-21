@@ -20,6 +20,6 @@ export default function InvitationPreview({ value }: { value: string }) {
   }, [value]);
   if (!value.trim()) return null;
   return <section aria-label="Invitation details" aria-live="polite">
-    {details ? <p>Invitation to <strong>{details.workspaceName}</strong><br/>For: {details.email}<br/>Access: Investigator<br/>Expires: {new Date(details.expires).toLocaleString()}<br/>Use this exact email when signing in or creating your account. Your own workspace stays available.</p> : <p>{error || "Checking invitation..."}</p>}
+    {details ? <p>Invitation to <strong>{details.workspaceName}</strong><br/>For: {details.email || "The first person to accept this private link"}<br/>Access: Investigator<br/>Expires: {new Date(details.expires).toLocaleString()}<br/>{details.email ? "Use this exact email when signing in or creating your account." : "Sign in or create an account to accept. This link can be used once."} Your own workspace stays available.</p> : <p>{error || "Checking invitation..."}</p>}
   </section>;
 }

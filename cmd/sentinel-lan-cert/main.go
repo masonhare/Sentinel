@@ -1,5 +1,5 @@
-// sentinel-lan-cert generates a short-lived private LAN certificate. The CA's
-// signing key is never saved, so only the issued LAN server can use this CA.
+// sentinel-lan-cert generates private LAN certificates. Default mode discards
+// the CA key; --ensure retains a private local CA for automatic address renewal.
 package main
 
 import (
@@ -83,8 +83,13 @@ func create(dir, host string) error {
 func main() {
 	host := flag.String("ip", "", "private LAN IPv4 or IPv6 address")
 	dir := flag.String("out", ".sentinel/lan-tls", "new output directory")
+	managed := flag.Bool("ensure", false, "maintain address-specific server certificates under a persistent private LAN CA")
 	flag.Parse()
-	if err := create(*dir, *host); err != nil {
+	generate := create
+	if *managed {
+		generate = ensure
+	}
+	if err := generate(*dir, *host); err != nil {
 		fmt.Fprintln(os.Stderr, err)
 		os.Exit(1)
 	}

@@ -34,6 +34,7 @@ type Factory func(string) (Backend, error)
 type Server struct {
 	DesktopCredentialFile string
 	DesktopMode           string
+	DemoAccounts          bool
 	desktopMu             sync.Mutex
 	evidenceMu            sync.RWMutex
 	Email                 *EmailService
@@ -142,7 +143,7 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	path := r.URL.Path
 	if path == "/api/portal" && r.Method == "GET" {
-		jsonReply(w, 200, map[string]any{"enabled": true})
+		jsonReply(w, 200, map[string]any{"enabled": true, "demoAccounts": s.DemoAccounts})
 		return
 	}
 	if (path == "/api/portal/login" || path == "/api/portal/register") && r.Method == "POST" {
@@ -278,6 +279,25 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		switch {
+		case path == "/api/portal/access" && r.Method == "GET":
+			value, err := s.Store.Access(r.Context(), ws)
+			if err != nil {
+				failure(w, 503, "Workspace access list unavailable")
+				return
+			}
+			jsonReply(w, 200, value)
+		case path == "/api/portal/revoke-invite" && r.Method == "POST":
+			var req struct {
+				ID string `json:"id"`
+			}
+			if !body(w, r, &req) {
+				return
+			}
+			if _, err := s.Store.db.ExecContext(r.Context(), `DELETE FROM portal_invites WHERE token=? AND workspace=? AND used=0`, req.ID, ws); err != nil {
+				failure(w, 503, "Could not revoke invitation")
+				return
+			}
+			jsonReply(w, 200, map[string]bool{"ok": true})
 		case path == "/api/portal/pair-collector" && r.Method == "POST":
 			token, e := s.Store.Pair(r.Context(), ws)
 			if e != nil {
@@ -317,6 +337,10 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 					return
 				}
 				jsonReply(w, 200, map[string]bool{"ok": true})
+				return
+			}
+			if req.SendEmail && strings.TrimSpace(req.Email) == "" {
+				failure(w, 400, "Enter an email address to email an invitation")
 				return
 			}
 			token, e := s.Store.Invite(r.Context(), ws, req.Email)

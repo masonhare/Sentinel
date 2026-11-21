@@ -13,10 +13,12 @@ import (
 )
 
 func scanScopes(networks []*net.IPNet) ([]string, string) {
+	return configuredScopes(networks, strings.TrimSpace(os.Getenv("SENTINEL_DISCOVERY_CIDR")))
+}
+func configuredScopes(networks []*net.IPNet, explicit string) ([]string, string) {
 	scopes := []string{}
 	seen := map[string]bool{}
 	warning := ""
-	explicit := strings.TrimSpace(os.Getenv("SENTINEL_DISCOVERY_CIDR"))
 	for _, network := range networks {
 		if network.IP.To4() == nil || !network.IP.IsPrivate() {
 			continue
@@ -39,7 +41,7 @@ func scanScopes(networks []*net.IPNet) ([]string, string) {
 			ones, bits = n.Mask.Size()
 		}
 		if ones < 20 || ones > 30 {
-			warning = "Automatic sweep supports on-link IPv4 /20 to /30 subnets; set SENTINEL_DISCOVERY_CIDR to a smaller on-link subnet"
+			warning = "Automatic sweep supports on-link IPv4 /20 to /30 subnets; choose a smaller on-link subnet in Device discovery settings"
 			continue
 		}
 		key := n.String()

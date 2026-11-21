@@ -27,8 +27,8 @@ it("uses the LAN invitation URL returned by the portal", async () => {
   render(<Portal/>);
   await screen.findByText("Network view for Owner");
   fireEvent.click(screen.getByRole("button",{name:"Workspace access"}));
-  fireEvent.change(screen.getByLabelText("Technician email"),{target:{value:"tech@example.test"}});
-  fireEvent.click(screen.getByRole("button",{name:"Create investigator invitation"}));
+  expect(screen.queryByLabelText("Recipient’s account email")).not.toBeInTheDocument();
+  fireEvent.click(screen.getByRole("button",{name:"Create invitation link"}));
   await waitFor(()=>expect(screen.getByLabelText("Private invitation link")).toHaveValue("https://192.168.4.30:8443/?invite=private-token"));
 });
 it("emails an invitation only when the owner explicitly chooses that action", async () => {
@@ -40,9 +40,10 @@ it("emails an invitation only when the owner explicitly chooses that action", as
   vi.stubGlobal("fetch",fetcher);render(<Portal/>);
   await screen.findByText("Network view for Owner");
   fireEvent.click(screen.getByRole("button",{name:"Workspace access"}));
-  fireEvent.change(screen.getByLabelText("Technician email"),{target:{value:"tech@example.test"}});
+  fireEvent.click(screen.getByRole("button",{name:"Invite by email"}));
+  fireEvent.change(screen.getByLabelText("Recipient’s account email"),{target:{value:"tech@example.test"}});
   expect(fetcher.mock.calls.some(([path])=>path.endsWith("/invite"))).toBe(false);
-  fireEvent.click(screen.getByRole("button",{name:"Create and email invitation"}));
+  fireEvent.click(screen.getByRole("button",{name:"Send invitation email"}));
   await screen.findByText(/Invitation created and email queued/);
   expect(screen.getByLabelText("Private invitation link")).toHaveValue("https://portal.example.test/?invite=private-token");
 });
@@ -73,7 +74,7 @@ it("requires sign-in, retains My network, and adds an invited clinic without ano
   fireEvent.change(screen.getByLabelText("Workspace"), { target: { value: "clinic" } });
   expect(portalSession()?.workspace).toBe("clinic");
   expect(portalSession()?.role).toBe("investigator");
-  expect(screen.queryByRole("button", { name: "Create investigator invitation" })).not.toBeInTheDocument();
+  expect(screen.queryByRole("button", { name: "Create invitation link" })).not.toBeInTheDocument();
   fireEvent.change(screen.getByLabelText("Workspace"), { target: { value: "own" } });
   expect(portalSession()?.workspace).toBe("own");
   fireEvent.click(screen.getByRole("button", { name: "Sign out" }));
@@ -97,4 +98,42 @@ it("redirects a retired owner-workspace link to the consolidated collection", as
  expect(portalSession()?.workspace).toBe("canonical");
  expect(new URLSearchParams(location.search).get("workspace")).toBe("canonical");
  expect(screen.getAllByRole("option",{name:/Owner/})).toHaveLength(1);
+});
+
+it("identifies the isolated clinic demo and its pre-created sign-in accounts", async () => {
+ vi.stubGlobal("fetch",vi.fn(async()=>new Response(JSON.stringify({error:"Sign in"}),{status:401})));
+ render(<Portal demo/>);
+ expect(await screen.findByText(/Clinic demo: sign in as john@clinic.com/)).toHaveTextContent("Bob IT");
+ expect(screen.getByText(/Clinic demo: sign in/)).toHaveTextContent("separate from real capture");
+});
+
+it("shows people and pending links, and confirms removing investigator access", async()=>{
+ const fetcher=vi.fn(async(path:string,init?:RequestInit)=>{
+  if(path.endsWith("/me"))return new Response(JSON.stringify({user:{id:"owner",name:"Owner",email:"owner@example.test"},csrf:"csrf"}));
+  if(path.endsWith("/access"))return new Response(JSON.stringify({members:[{id:"owner",name:"Owner",email:"owner@example.test",role:"owner"},{id:"tech",name:"Bob IT",email:"tech@clinic.test",role:"investigator"}],invitations:[{id:"link-hash",email:"",expires:1800000000}]}));
+  if(path.endsWith("/revoke")||path.endsWith("/revoke-invite")){expect(init?.method).toBe("POST");return new Response("{}");}
+  return new Response(JSON.stringify([{id:"clinic",name:"Clinic",role:"owner"}]));
+ });
+ vi.stubGlobal("fetch",fetcher);render(<Portal/>);await screen.findByText("Network view for Owner");
+ fireEvent.click(screen.getByRole("button",{name:"Workspace access"}));
+ await screen.findByText("Bob IT");expect(screen.getByText("First person to accept · one use",{exact:false})).toBeInTheDocument();
+ fireEvent.click(screen.getByRole("button",{name:"Remove access"}));
+ expect(fetcher.mock.calls.some(([path])=>path.endsWith("/revoke"))).toBe(false);
+ fireEvent.click(screen.getByRole("button",{name:"Confirm removal"}));
+ await waitFor(()=>expect(fetcher.mock.calls.some(([path,init])=>path.endsWith("/revoke")&&JSON.parse(init!.body as string).email==="tech@clinic.test")).toBe(true));
+});
+
+it("opens access over the current page and closes with Escape without changing workspaces", async()=>{
+ vi.stubGlobal("fetch",vi.fn(async(path:string)=>new Response(JSON.stringify(path.endsWith("/me")?{user:{id:"owner",name:"Owner",email:"owner@example.test"},csrf:"csrf"}:path.endsWith("/access")?{members:[],invitations:[]}:[{id:"clinic",name:"Clinic",role:"owner"}]))));
+ render(<Portal/>);await screen.findByText("Network view for Owner");
+ const trigger=screen.getByRole("button",{name:"Workspace access"});trigger.focus();
+ fireEvent.click(trigger);
+ const dialog=await screen.findByRole("dialog",{name:"Workspace access"});
+ expect(document.body.style.overflow).toBe("hidden");
+ expect(dialog).toContainElement(screen.getByRole("button",{name:"Create invitation link"}));
+ expect(document.querySelector(".portal-workspace")).not.toContainElement(dialog);
+ fireEvent(dialog,new Event("cancel",{bubbles:true,cancelable:true}));
+ expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+ expect(document.body.style.overflow).toBe("");expect(trigger).toHaveFocus();
+ expect(portalSession()?.workspace).toBe("clinic");expect(screen.getByText("Network view for Owner")).toBeInTheDocument();
 });

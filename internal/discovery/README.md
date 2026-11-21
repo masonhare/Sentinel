@@ -91,3 +91,23 @@ previous independently observed services, bounded per identity.
 Unknown rows expose available service clues. TLS validation remains enforced;
 unverified certificate subjects are labeled as observations and do not authorize
 fetching device content or establish a hardware category.
+
+## Operational discovery settings
+
+Owners can use Settings > Device discovery to choose an on-link private IPv4
+subnet (/20 through /30), subnet search interval (5/10/30/60 minutes), and known
+device recheck interval (1/5/15/30 minutes). Blank scope uses connected local
+subnets. Turning off active discovery stops subnet searches and service probes;
+passive traffic capture and behavioral detection continue unchanged. Scope only
+limits active discovery, not captured traffic or saved inventory. Rechecks are
+batched, so large inventories or slow devices can take longer than the interval.
+
+Settings are saved in the collector's SQLite learning state, synchronized to the
+workspace, and preserved across restarts and network-data resets. Real and demo
+collectors retain separate settings. The portal requires a connected collector and
+owner access, and reports success only after the collector saves the command.
+Changes cancel the previous discovery generation before starting the new one.
+A subnet that is no longer on-link is not scanned; select Automatic or a subnet
+on the new network. SENTINEL_DISCOVERY_CIDR supplies the initial default until
+settings are saved. This feature does not add SNMP, SSH logins, WMI, custom
+script execution, or detector threshold controls.

@@ -10,6 +10,9 @@ test('options accept short startup and explicit overrides', () => {
   assert.throws(() => parseOptions(['--database']));
   assert.throws(() => parseOptions(['--unknown']));
   assert.throws(() => parseOptions(['--router']));
+  assert.throws(() => parseOptions(['--reset-demo']));
+  assert.throws(() => parseOptions(['--clinic', '--reset-demo']));
+  assert.equal(parseOptions(['--demo-seed', '--reset-demo']).resetDemo, true);
 
 });
 

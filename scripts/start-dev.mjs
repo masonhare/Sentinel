@@ -1,3 +1,4 @@
+import {createRun} from './runtime-paths.mjs';
 // Windows development launcher. Capture metadata and secrets stay local.
 import { spawn } from 'node:child_process';
 import { existsSync, mkdirSync, openSync, closeSync } from 'node:fs';
@@ -12,6 +13,7 @@ export function parseOptions(args) {
   for (let i = 0; i < args.length; i++) {
     const key = args[i];
     if (key === '--demo-seed') options.demoSeed = true;
+    else if (key === '--reset-demo') options.resetDemo = true;
     else if (key === '--clinic') { options.demoSeed = true; options.clinic = true; }
     else if (key === '--no-open') options.open = false;
     else if (key === '--check') options.check = true;
@@ -22,6 +24,7 @@ export function parseOptions(args) {
     } else throw new Error(`Unknown option: ${key}`);
   }
   if(options.demoSeed && (options.database || options.interface || options.dumpcap)) throw new Error('--demo-seed uses its separate simulation database and does not accept capture options or database overrides');
+  if (options.resetDemo && (!options.demoSeed || options.clinic)) throw new Error('--reset-demo requires --demo-seed and cannot reset real capture or --clinic');
   return options;
 }
 
@@ -47,7 +50,7 @@ export function assertLANPortFree(host, port) {
     const server = createServer(socket => socket.destroy());
     server.once('error', error => {
       const detail = error.code === 'EADDRINUSE' ? `LAN port ${port} is already in use. Stop the previous Sentinel launcher.`
-        : error.code === 'EADDRNOTAVAIL' ? `Configured LAN address ${host} is not assigned to this computer. Update .sentinel/desktop-launch.json.`
+        : error.code === 'EADDRNOTAVAIL' ? `LAN address ${host} changed during startup. Run the launcher again to detect the current address.`
         : `Cannot bind LAN address ${host}:${port}: ${error.code}`;
       reject(new Error(detail));
     });
@@ -148,7 +151,7 @@ export async function verifyDemoWebsite(url, signal) {
 async function launchDemo(root, options, children, signal) {
   const frontend=join(root,'frontend');
   if(!existsSync(join(frontend,'node_modules','vite','bin','vite.js'))) throw new Error('Demo requires prepared frontend dependencies. Run npm ci in frontend once while online, then retry.');
-  const logDir=join(root,'.sentinel',`demo-launch-${Date.now()}-${process.pid}`);mkdirSync(logDir,{recursive:true});
+  const logDir=createRun(root,'logs','demo-launch');mkdirSync(logDir,{recursive:true});
   console.log(`Mode: LIVE SIMULATION (fresh database; synthetic traffic and discovery inputs)\nLogs: ${logDir}`);
   if(options.check){console.log('Demo prerequisites found. No services started.');return;}
   const env=demoEnvironment(process.env,join(frontend,'dist'));
@@ -170,7 +173,7 @@ async function launchDemo(root, options, children, signal) {
 async function main() {
   const options = parseOptions(process.argv.slice(2));
   if (options.help) {
-    console.log('Run .\\start.cmd for real network data or .\\start.cmd --demo-seed for simulated data. Both start the shared account portal, website and collector. Ctrl+C stops all services.\nOptions: --clinic (pre-seeded medical clinic scenario), --demo-seed (shared portal with separate persistent simulation data), --check (no capture/start), --database PATH, --interface NUMBER, --dumpcap PATH, --no-open');
+    console.log('Run .\\start.cmd for real network data or .\\start.cmd --demo-seed for simulated data. Both start the shared account portal, website and collector. Ctrl+C stops all services.\nOptions: --clinic (pre-seeded medical clinic scenario), --demo-seed (shared portal with separate persistent simulation data), --reset-demo (with --demo-seed: archive all demo data and start fresh), --check (no capture/start), --database PATH, --interface NUMBER, --dumpcap PATH, --no-open');
     return;
   }
   if (!['win32','linux'].includes(process.platform)) throw new Error('The desktop launcher supports Windows and Linux.');

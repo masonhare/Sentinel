@@ -101,10 +101,10 @@ func clinicSpecFor(id string) clinicDeviceSpec {
 
 // NewClinicPath creates a fresh clinic demo directory; no existing database is reused.
 func NewClinicPath() (string, error) {
-	if err := os.MkdirAll(".sentinel", 0700); err != nil {
+	if err := os.MkdirAll(filepath.Join(".sentinel", "legacy-demo"), 0700); err != nil {
 		return "", err
 	}
-	dir, err := os.MkdirTemp(".sentinel", "demo-clinic-")
+	dir, err := os.MkdirTemp(filepath.Join(".sentinel", "legacy-demo"), "demo-clinic-")
 	if err != nil {
 		return "", err
 	}

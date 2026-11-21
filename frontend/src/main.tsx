@@ -12,8 +12,9 @@ root.textContent = 'Loading Sentinel…'
 async function mount() {
   try {
     const response = await fetch('/api/portal', { signal: AbortSignal.timeout(5000), credentials: 'same-origin' })
-    if (response.ok && (await response.json()).enabled === true) {
-      createRoot(root).render(<StrictMode><Portal /></StrictMode>)
+    const portal = response.ok ? await response.json() : undefined
+    if (portal?.enabled === true) {
+      createRoot(root).render(<StrictMode><Portal demo={portal.demoAccounts === true} /></StrictMode>)
       return
     }
   } catch { /* Legacy desktop mode has no account portal endpoint. */ }

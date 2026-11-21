@@ -38,6 +38,7 @@ type Fingerprint struct {
 
 // EngineStatus describes discovery progress and its collection epoch.
 type EngineStatus struct {
+	RestrictedScope string    `json:"restrictedScope,omitempty"`
 	SweepReason     string    `json:"sweepReason"`
 	NextSweepAt     time.Time `json:"nextSweepAt"`
 	BatchNumber     int       `json:"batchNumber"`

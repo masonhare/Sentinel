@@ -390,3 +390,130 @@ func TestDigestRetryDoesNotMarkLaterFindingsAsPreviouslyReported(t *testing.T) {
 		t.Fatal("later finding falsely marked as included in old snapshot", count, err)
 	}
 }
+
+func TestResetEmailSettingsIsConfirmedScopedAndCancelsPendingMail(t *testing.T) {
+	f := emailSetup(t)
+	ctx := context.Background()
+	id, err := f.e.queue(ctx, f.ws, f.c, "test", "", "reset-email-test", "Test", "body", f.c.Alerts, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	other := registerTest(t, f.s, "other@example.test")
+	otherWS := own(t, f.s, other)
+	if err := f.e.save(ctx, otherWS, f.c); err != nil {
+		t.Fatal(err)
+	}
+	b := logged(t, f.s, f.owner)
+	res := request(f.h, b, "POST", "/api/email/settings/reset", f.ws, map[string]string{"confirmation": "wrong"}, true)
+	if res.Code != 400 {
+		t.Fatal("missing confirmation accepted", res.Code)
+	}
+	res = request(f.h, b, "POST", "/api/email/settings/reset", f.ws, map[string]string{"confirmation": "RESET EMAIL SETTINGS"}, false)
+	if res.Code != 403 {
+		t.Fatal("missing CSRF accepted", res.Code)
+	}
+	res = request(f.h, b, "POST", "/api/email/settings/reset", f.ws, map[string]string{"confirmation": "RESET EMAIL SETTINGS"}, true)
+	if res.Code != 200 {
+		t.Fatal(res.Code, res.Body.String())
+	}
+	cleared, err := f.e.load(ctx, f.ws)
+	if err != nil || cleared.From != "" || cleared.Cipher != "" || cleared.Immediate || cleared.AuditEnabled {
+		t.Fatal("email configuration retained", err)
+	}
+	retained, err := f.e.load(ctx, otherWS)
+	if err != nil || retained.From != f.c.From {
+		t.Fatal("other workspace changed", err)
+	}
+	var state string
+	if err = f.s.db.QueryRow(`SELECT state FROM portal_email_deliveries WHERE id=?`, id).Scan(&state); err != nil || state != "cancelled" {
+		t.Fatal("queued mail survived reset", state, err)
+	}
+}
+
+func TestLocalEmailLinksFollowCurrentPortalLANAddress(t *testing.T) {
+	f := emailSetup(t)
+	ctx := context.Background()
+	f.h.PublicURL = "https://192.168.4.25:8443"
+	f.c.BaseURL = "https://192.168.4.30:8443"
+	if err := f.e.save(ctx, f.ws, f.c); err != nil {
+		t.Fatal(err)
+	}
+	c, err := f.e.load(ctx, f.ws)
+	if err != nil || c.BaseURL != f.h.PublicURL {
+		t.Fatal("email links retained a stale LAN IP", err)
+	}
+	f.c.BaseURL = "https://portal.example.test"
+	if err := f.e.save(ctx, f.ws, f.c); err != nil {
+		t.Fatal(err)
+	}
+	c, err = f.e.load(ctx, f.ws)
+	if err != nil || c.BaseURL != f.c.BaseURL {
+		t.Fatal("explicit public proxy URL overwritten", err)
+	}
+}
+
+func TestAuditOptionalInvitationIsScopedAndRevocable(t *testing.T) {
+	f := emailSetup(t)
+	ctx := context.Background()
+	token, err := f.s.Invite(ctx, f.ws, "tech@clinic.test")
+	if err != nil {
+		t.Fatal(err)
+	}
+	send := func(key, invitation string) (string, error) {
+		return f.e.audit(ctx, f.ws, f.c, f.now.Add(-time.Hour), f.now.Add(time.Minute), "it@example.test", "Manager", "Please investigate", key, invitation)
+	}
+	id, err := send("audit-no-invite", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var wire []byte
+	if err = f.s.db.QueryRow(`SELECT wire FROM portal_email_deliveries WHERE id=?`, id).Scan(&wire); err != nil {
+		t.Fatal(err)
+	}
+	_, text, _ := emailText(t, wire)
+	if strings.Contains(text, "?workspace=") || strings.Contains(text, "?invite=") || !strings.Contains(text, "No workspace invitation is included") {
+		t.Fatal("report includes misleading access link")
+	}
+	for _, bad := range []string{"https://portal.example.test/?workspace=" + f.ws, strings.Repeat("z", 32)} {
+		if _, err = send("invalid-invitation", bad); err == nil {
+			t.Fatal("invalid invitation accepted")
+		}
+	}
+	other := "another-workspace"
+	otherToken, err := f.s.Invite(ctx, other, "tech@clinic.test")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err = send("cross-workspace", otherToken); err == nil {
+		t.Fatal("cross-workspace invitation accepted")
+	}
+	id, err = send("report-with-invite", "https://portal.example.test/?invite="+token)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = f.s.db.QueryRow(`SELECT wire FROM portal_email_deliveries WHERE id=?`, id).Scan(&wire); err != nil {
+		t.Fatal(err)
+	}
+	_, text, _ = emailText(t, wire)
+	if !strings.Contains(text, "?invite="+token) || !strings.Contains(text, "tech@clinic.test") || !strings.Contains(text, "Accept invitation") || strings.Contains(text, "?workspace=") {
+		t.Fatal("invitation missing or misleading")
+	}
+	// Sending the attachment alone never grants workspace membership.
+
+	if _, err = f.s.db.Exec(`UPDATE portal_invites SET used=1 WHERE token=?`, hash(token)); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = send("used-invitation", token); err == nil {
+		t.Fatal("used invitation accepted")
+	}
+	f.e.Send = func(context.Context, EmailConfig, string, []string, []byte) error { return nil }
+	f.e.deliver(ctx) // The report without an invitation is still deliverable.
+	f.e.deliver(ctx)
+	var state string
+	if err = f.s.db.QueryRow(`SELECT state FROM portal_email_deliveries WHERE id=?`, id).Scan(&state); err != nil {
+		t.Fatal(err)
+	}
+	if state != "cancelled" {
+		t.Fatal("stale invitation was sent", state)
+	}
+}

@@ -1,3 +1,4 @@
+import {createRun} from './runtime-paths.mjs';
 import {spawnSync} from 'node:child_process';
 import {mkdirSync,writeFileSync} from 'node:fs';
 import {join,resolve} from 'node:path';
@@ -5,7 +6,7 @@ import {fileURLToPath} from 'node:url';
 
 const root=resolve(import.meta.dirname,'..');
 export function main(){
- const dir=join(root,'.sentinel',`linux-launcher-${Date.now()}-${process.pid}`);mkdirSync(dir,{recursive:true});
+ const dir=createRun(root,'checks','linux-launcher');mkdirSync(dir,{recursive:true});
  const name=`sentinel-linux-launcher-${process.pid}`;
  const report={startedAt:new Date().toISOString(),complete:false,nativeCaptureTested:false,network:'none',user:'node'};
  const run=(stage,args)=>{

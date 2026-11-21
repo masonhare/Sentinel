@@ -19,7 +19,7 @@ func (s *Service) ResetNetwork(ctx context.Context, changes core.ChangeStore, cu
 	if err := ctx.Err(); err != nil {
 		return err
 	}
-	next := State{ResetAt: cutoff.UTC(), Identities: map[string]Identity{}, Aliases: map[string]string{}}
+	next := State{DiscoveryOptions: clone(s.state.DiscoveryOptions), ResetAt: cutoff.UTC(), Identities: map[string]Identity{}, Aliases: map[string]string{}}
 	if s.repo.db != nil {
 		matches, err := store.SameSQLiteNetwork(ctx, s.repo.db, s.observations, s.baselines, changes)
 		if err != nil {

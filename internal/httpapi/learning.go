@@ -10,6 +10,7 @@ import (
 	"strings"
 	"time"
 
+	"project-sentinel/internal/discovery"
 	"project-sentinel/internal/learning"
 )
 
@@ -59,11 +60,12 @@ func (s *Server) RegisterLearning(service *learning.Service, token string, clock
 			return
 		}
 		var request struct {
-			Mode     string `json:"mode"`
-			DeviceID string `json:"deviceId"`
-			Target   string `json:"target"`
-			RunID    string `json:"runId"`
-			Name     string `json:"name"`
+			Discovery *discovery.Settings `json:"discoverySettings"`
+			Mode      string              `json:"mode"`
+			DeviceID  string              `json:"deviceId"`
+			Target    string              `json:"target"`
+			RunID     string              `json:"runId"`
+			Name      string              `json:"name"`
 		}
 		decoder := json.NewDecoder(http.MaxBytesReader(w, r.Body, 2048))
 		decoder.DisallowUnknownFields()
@@ -80,6 +82,12 @@ func (s *Server) RegisterLearning(service *learning.Service, token string, clock
 		switch r.PathValue("action") {
 		case "drift-approve", "drift-dismiss":
 			err = service.ResolveDrift(r.Context(), request.Target, r.PathValue("action") == "drift-approve", now)
+		case "discovery-settings":
+			if request.Discovery == nil {
+				err = learning.ErrInvalid
+			} else {
+				err = service.SaveDiscoverySettings(r.Context(), *request.Discovery)
+			}
 		case "label":
 			err = service.Label(r.Context(), request.DeviceID, request.Name)
 		case "start":

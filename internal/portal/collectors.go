@@ -486,7 +486,7 @@ func (s *Server) collectorView(w http.ResponseWriter, r *http.Request, ws, role 
 		if path == "/api/network/reset" {
 			action = "network-reset"
 		}
-		allowed := map[string]bool{"start": true, "review": true, "approve": true, "cancel": true, "label": true, "link": true, "drift-approve": true, "drift-dismiss": true, "network-reset": true}
+		allowed := map[string]bool{"start": true, "review": true, "approve": true, "cancel": true, "label": true, "link": true, "drift-approve": true, "drift-dismiss": true, "discovery-settings": true, "network-reset": true}
 		if !allowed[action] {
 			failure(w, 403, "collector action is not allowed")
 			return true

@@ -24,7 +24,8 @@ kill -0 "$launcher_pid"
 kill -TERM "$launcher_pid"
 wait "$launcher_pid"
 trap - EXIT INT TERM
-test ! -f .sentinel-portal/portal.lock
+test ! -f .sentinel/demo/portal/portal.lock
+test ! -f .sentinel/demo/collector.db.collector.lock
 if PATH=/usr/local/bin:/usr/bin:/bin sh start.sh --demo-seed --check >/tmp/missing-go.log 2>&1; then
   echo 'Missing Go toolchain unexpectedly passed preflight' >&2
   exit 1

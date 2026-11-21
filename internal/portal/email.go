@@ -50,6 +50,9 @@ type EmailConfig struct {
 }
 type savedEmail struct {
 	ScheduleError string `json:"scheduleError,omitempty"`
+	InviteHash    string `json:"inviteHash,omitempty"`
+	InviteEmail   string `json:"inviteEmail,omitempty"`
+	createInvite  bool
 	EmailConfig
 	Cipher     string `json:"secret,omitempty"`
 	Activated  int64  `json:"activated"`
@@ -72,10 +75,12 @@ type EmailDelivery struct {
 
 // EmailService manages workspace email configuration and the durable outbox.
 type EmailService struct {
-	server *Server
-	key    []byte
-	mu     sync.Mutex
-	Send   func(context.Context, EmailConfig, string, []string, []byte) error
+	server         *Server
+	key            []byte
+	mu             sync.Mutex
+	managed        bool
+	senderPassword string
+	Send           func(context.Context, EmailConfig, string, []string, []byte) error
 }
 
 // OpenEmailService opens the durable email outbox and workspace secret encryption.
@@ -150,8 +155,10 @@ func (e *EmailService) unseal(ws, encrypted string) (string, error) {
 func defaultEmail() savedEmail {
 	return savedEmail{EmailConfig: EmailConfig{Port: 587, Transport: "starttls", SenderName: "Sentinel", Minimum: "high", CooldownMinutes: 60, HourlyLimit: 10, DigestSchedule: "off", AuditSchedule: "off", HourUTC: 9, WeekdayUTC: 1, AuditHours: 24}}
 }
-func (e *EmailService) load(ctx context.Context, ws string) (savedEmail, error) {
-	c := defaultEmail()
+func (e *EmailService) load(ctx context.Context, ws string) (c savedEmail, loadErr error) {
+	c = defaultEmail()
+	defer e.applySender(&c)
+	c.BaseURL = e.server.PublicURL
 	var raw string
 	err := e.server.Store.db.QueryRowContext(ctx, `SELECT value FROM portal_email_config WHERE workspace=?`, ws).Scan(&raw)
 	if err != nil {
@@ -161,6 +168,17 @@ func (e *EmailService) load(ctx context.Context, ws string) (savedEmail, error) 
 		return c, err
 	}
 	err = json.Unmarshal([]byte(raw), &c)
+	// Local-IP links follow the active LAN listener after DHCP changes. Preserve
+	// deliberately configured public DNS/proxy URLs.
+	if e.server.PublicURL != "" {
+		u, parseErr := url.Parse(c.BaseURL)
+		if parseErr == nil {
+			ip := net.ParseIP(u.Hostname())
+			if c.BaseURL == "" || u.Hostname() == "localhost" || (ip != nil && (ip.IsPrivate() || ip.IsLoopback())) {
+				c.BaseURL = e.server.PublicURL
+			}
+		}
+	}
 	return c, err
 }
 func rank(r string) int { return map[string]int{"low": 1, "medium": 2, "high": 3, "critical": 4}[r] }
@@ -249,6 +267,10 @@ func (e *EmailService) save(ctx context.Context, ws string, c savedEmail) error 
 
 // Queue stores the immutable MIME snapshot and SMTP settings before any external send.
 func (e *EmailService) queue(ctx context.Context, ws string, c savedEmail, kind, finding, dedup, subject, text string, to []string, attachment []byte, digestItems ...[]string) (string, error) {
+	if e.managed && !e.SenderReady() {
+		return "", errors.New("Sentinel email delivery is not configured; contact the service operator")
+	}
+	e.applySender(&c)
 	if len(to) == 0 {
 		return "", errors.New("no recipients configured")
 	}
@@ -283,6 +305,11 @@ func (e *EmailService) queue(ctx context.Context, ws string, c savedEmail, kind,
 		return "", err
 	}
 	defer cleanup.Rollback(tx)
+	if c.createInvite {
+		if _, err = tx.ExecContext(ctx, `INSERT INTO portal_invites(token,workspace,email,expires) VALUES(?,?,'',?)`, c.InviteHash, ws, now.Add(48*time.Hour).Unix()); err != nil {
+			return "", err
+		}
+	}
 	_, err = tx.ExecContext(ctx, `INSERT INTO portal_email_deliveries(id,workspace,dedup,kind,finding,state,recipients,subject,wire,settings,created,due) VALUES(?,?,?,?,?,'queued',?,?,?,?,?,?)`, id, ws, dedup, kind, finding, string(recipients), subject, wire, string(settings), now.Unix(), now.Unix())
 	if err != nil {
 		return "", err
@@ -314,7 +341,7 @@ func (e *EmailService) deliveries(ctx context.Context, ws string) ([]EmailDelive
 	}
 	return result, rows.Err()
 }
-func (e *EmailService) audit(ctx context.Context, ws string, c savedEmail, start, end time.Time, recipient, by, message, key string) (string, error) {
+func (e *EmailService) audit(ctx context.Context, ws string, c savedEmail, start, end time.Time, recipient, by, message, key string, invitation ...string) (string, error) {
 	if !c.AuditEnabled {
 		return "", errors.New("enable audit delivery in email settings first")
 	}
@@ -340,7 +367,35 @@ func (e *EmailService) audit(ctx context.Context, ws string, c savedEmail, start
 	if rec.Code != 200 {
 		return "", errors.New("audit report could not be generated; check report dates")
 	}
-	text := fmt.Sprintf("Sentinel audit report for %s\nRequested by: %s\nReply to: %s\nReport period: %s to %s\n\n%s\n\nWorkspace: %s/?workspace=%s\nThe HTML attachment is an immutable snapshot. The portal may contain newer data. Portal access requires a separate invitation. Reply manually in your email client to contact the manager; email replies are not imported into Sentinel.", c.NetworkName, by, c.ReplyTo, start.UTC().Format(time.RFC3339), end.UTC().Format(time.RFC3339), message, c.BaseURL, url.QueryEscape(ws))
+	access := "No workspace invitation is included. You can review the attachment and reply to the manager."
+	if len(invitation) > 0 && strings.TrimSpace(invitation[0]) != "" {
+		token := strings.TrimSpace(invitation[0])
+		var account string
+		var expires int64
+		if token != "create" {
+			if u, parseErr := url.Parse(token); parseErr == nil && u.IsAbs() {
+				token = u.Query().Get("invite")
+			}
+			if len(token) < 20 || len(token) > 100 {
+				return "", errors.New("use a private invitation link from Workspace access, not a workspace link")
+			}
+			err = e.server.Store.db.QueryRowContext(ctx, `SELECT email,expires FROM portal_invites WHERE token=? AND workspace=? AND used=0 AND expires>?`, hash(token), ws, e.server.Store.now().Unix()).Scan(&account, &expires)
+			if err != nil {
+				return "", errors.New("invitation must be active and belong to this workspace")
+			}
+		} else {
+			token = secret()
+			expires = e.server.Store.now().Add(48 * time.Hour).Unix()
+			c.createInvite = true
+		}
+		c.InviteHash, c.InviteEmail = hash(token), account
+
+		access = fmt.Sprintf("Accept invitation to investigate %s: %s/?invite=%s\nSign in or create an account using exactly %s. Investigator access is granted after acceptance. This invitation expires %s. After accepting, select this workspace in Sentinel.", c.NetworkName, c.BaseURL, url.QueryEscape(token), account, time.Unix(expires, 0).UTC().Format(time.RFC3339))
+		if account == "" {
+			access = fmt.Sprintf("Accept invitation to investigate %s: %s/?invite=%s\nThis private link can be accepted once by a signed-in user, or used to create an account. Share only with your intended investigator. Expires %s.", c.NetworkName, c.BaseURL, url.QueryEscape(token), time.Unix(expires, 0).UTC().Format(time.RFC3339))
+		}
+	}
+	text := fmt.Sprintf("Sentinel audit report for %s\nRequested by: %s\nReply to: %s\nReport period: %s to %s\n\n%s\n\n%s\n\nThe HTML attachment is a saved report. Download it and open it in a browser if your email preview shows code. Reply in your email client to contact the manager; replies are not imported into Sentinel.", c.NetworkName, by, c.ReplyTo, start.UTC().Format(time.RFC3339), end.UTC().Format(time.RFC3339), message, access)
 	return e.queue(ctx, ws, c, "audit", "", key, "Sentinel audit report - "+c.NetworkName, text, []string{recipient}, rec.Body.Bytes())
 }
 
@@ -360,8 +415,42 @@ func (e *EmailService) handle(w http.ResponseWriter, r *http.Request, ws, role s
 		return true
 	}
 	switch {
+	case r.URL.Path == "/api/email/settings/reset" && r.Method == "POST":
+		var req struct {
+			Confirmation string `json:"confirmation"`
+		}
+		if !body(w, r, &req) {
+			return true
+		}
+		if req.Confirmation != "RESET EMAIL SETTINGS" {
+			failure(w, 400, "Confirm resetting this workspace's email settings")
+			return true
+		}
+		tx, resetErr := e.server.Store.db.BeginTx(r.Context(), nil)
+		if resetErr == nil {
+			defer cleanup.Rollback(tx)
+			_, resetErr = tx.ExecContext(r.Context(), `DELETE FROM portal_email_config WHERE workspace=?`, ws)
+			if resetErr == nil {
+				_, resetErr = tx.ExecContext(r.Context(), `UPDATE portal_email_deliveries SET state='cancelled',error='Email settings reset by workspace owner',wire=X'',settings='{}' WHERE workspace=? AND state IN ('queued','retry')`, ws)
+			}
+			if resetErr == nil {
+				resetErr = tx.Commit()
+			}
+		}
+		if resetErr != nil {
+			failure(w, 503, "Could not reset email settings")
+		} else {
+			jsonReply(w, 200, map[string]bool{"reset": true})
+		}
 	case r.URL.Path == "/api/email/settings" && r.Method == "GET":
-		jsonReply(w, 200, map[string]any{"config": c.EmailConfig, "passwordSet": c.Cipher != "", "nextDigest": c.NextDigest, "nextAudit": c.NextAudit, "activated": c.Activated, "scheduleError": c.ScheduleError})
+		public := c.EmailConfig
+		if e.managed {
+			public.Host = ""
+			public.Port = 0
+			public.Transport = ""
+			public.Username = ""
+		}
+		jsonReply(w, 200, map[string]any{"config": public, "passwordSet": c.Cipher != "", "senderManaged": e.managed, "senderReady": e.SenderReady(), "nextDigest": c.NextDigest, "nextAudit": c.NextAudit, "activated": c.Activated, "scheduleError": c.ScheduleError})
 	case r.URL.Path == "/api/email/settings" && r.Method == "POST":
 		var req struct {
 			Config        EmailConfig `json:"config"`
@@ -370,6 +459,21 @@ func (e *EmailService) handle(w http.ResponseWriter, r *http.Request, ws, role s
 		}
 		if !body(w, r, &req) {
 			return true
+		}
+		if e.managed {
+			if req.Password != "" || req.ClearPassword ||
+				(req.Config.From != "" && req.Config.From != c.From) ||
+				(req.Config.Host != "" && req.Config.Host != c.Host) ||
+				(req.Config.Username != "" && req.Config.Username != c.Username) ||
+				(req.Config.Port != 0 && req.Config.Port != c.Port) ||
+				(req.Config.Transport != "" && req.Config.Transport != c.Transport) ||
+				(req.Config.SenderName != "" && req.Config.SenderName != c.SenderName) {
+				failure(w, 403, "The Sentinel sender is managed by the service operator")
+				return true
+			}
+			effective := savedEmail{EmailConfig: req.Config}
+			e.applySender(&effective)
+			req.Config = effective.EmailConfig
 		}
 		if len(req.Password) > 1024 {
 			failure(w, 400, "SMTP credential exceeds limit")
@@ -392,7 +496,7 @@ func (e *EmailService) handle(w http.ResponseWriter, r *http.Request, ws, role s
 				return true
 			}
 		}
-		if c.Username != "" && c.Cipher == "" {
+		if !e.managed && c.Username != "" && c.Cipher == "" {
 			failure(w, 400, "SMTP username requires a saved password or app password")
 			return true
 		}
@@ -443,17 +547,23 @@ func (e *EmailService) handle(w http.ResponseWriter, r *http.Request, ws, role s
 		}
 	case (r.URL.Path == "/api/email/test" || r.URL.Path == "/api/email/audit") && r.Method == "POST":
 		var req struct {
-			Key       string    `json:"key"`
-			Recipient string    `json:"recipient"`
-			Start     time.Time `json:"start"`
-			End       time.Time `json:"end"`
-			Message   string    `json:"message"`
+			Key               string    `json:"key"`
+			Recipient         string    `json:"recipient"`
+			Start             time.Time `json:"start"`
+			End               time.Time `json:"end"`
+			Message           string    `json:"message"`
+			Invitation        string    `json:"invitation"`
+			IncludeInvitation bool      `json:"includeInvitation"`
 		}
 		if !body(w, r, &req) {
 			return true
 		}
 		if len(req.Key) < 16 || len(req.Key) > 100 || len(req.Message) > 4000 {
 			failure(w, 400, "A stable request key and handoff message up to 4000 bytes are required")
+			return true
+		}
+		if e.managed && !e.SenderReady() {
+			failure(w, 503, "Sentinel email delivery is not configured; contact the service operator")
 			return true
 		}
 		if err = validateEmail(&c.EmailConfig); err != nil {
@@ -464,7 +574,13 @@ func (e *EmailService) handle(w http.ResponseWriter, r *http.Request, ws, role s
 		if strings.HasSuffix(r.URL.Path, "/test") {
 			id, err = e.queue(r.Context(), ws, c, "test", "", "test:"+req.Key, "Sentinel test email - "+c.NetworkName, "This is a requested Sentinel SMTP test. From is the configured Sentinel sender. Reply-To is the manager's address. Mail-server acceptance does not prove inbox placement.", []string{c.ReplyTo}, nil)
 		} else {
-			id, err = e.audit(r.Context(), ws, c, req.Start, req.End, req.Recipient, u.Name+" ("+u.Email+")", req.Message, "manual:"+req.Key)
+			if req.IncludeInvitation {
+				req.Invitation = "create"
+			} else if req.Invitation == "create" {
+				failure(w, 400, "Choose whether to include a workspace invitation")
+				return true
+			}
+			id, err = e.audit(r.Context(), ws, c, req.Start, req.End, req.Recipient, u.Name+" ("+u.Email+")", req.Message, "manual:"+req.Key, req.Invitation)
 		}
 		if err != nil {
 			failure(w, 400, err.Error())
@@ -696,6 +812,9 @@ func (e *EmailService) produce(ctx context.Context, ws string, c savedEmail) {
 	}
 }
 func (e *EmailService) deliver(ctx context.Context) bool {
+	// Serialize selecting/submitting a message with owner settings resets.
+	e.mu.Lock()
+	defer e.mu.Unlock()
 	var id, ws, raw, recipients, kind, dedup string
 	var wire []byte
 	var attempts int
@@ -708,9 +827,13 @@ func (e *EmailService) deliver(ctx context.Context) bool {
 	if json.Unmarshal([]byte(raw), &c) != nil || json.Unmarshal([]byte(recipients), &to) != nil || len(to) == 0 {
 		return false
 	}
-	if kind == "invitation" {
+	if kind == "invitation" || c.InviteHash != "" {
+		inviteHash, inviteEmail := c.InviteHash, c.InviteEmail
+		if kind == "invitation" {
+			inviteHash, inviteEmail = strings.TrimPrefix(dedup, "invite:"), to[0]
+		}
 		var valid int
-		err = e.server.Store.db.QueryRowContext(ctx, `SELECT count(*) FROM portal_invites WHERE token=? AND workspace=? AND email=? AND used=0 AND expires>?`, strings.TrimPrefix(dedup, "invite:"), ws, to[0], e.server.Store.now().Unix()).Scan(&valid)
+		err = e.server.Store.db.QueryRowContext(ctx, `SELECT count(*) FROM portal_invites WHERE token=? AND workspace=? AND email=? AND used=0 AND expires>?`, inviteHash, ws, inviteEmail, e.server.Store.now().Unix()).Scan(&valid)
 		if err != nil {
 			return false
 		}
@@ -720,6 +843,15 @@ func (e *EmailService) deliver(ctx context.Context) bool {
 		}
 	}
 	password, err := e.unseal(ws, c.Cipher)
+	if e.managed {
+		if c.From != SentinelSender || !e.SenderReady() {
+			_, _ = e.server.Store.db.ExecContext(ctx, `UPDATE portal_email_deliveries SET state='failed',error='Service sender unavailable or changed; request a new email' WHERE id=?`, id)
+			return true
+		}
+		e.applySender(&c)
+		password = e.senderPassword
+		err = nil
+	}
 	if err != nil {
 		_, _ = e.server.Store.db.ExecContext(ctx, `UPDATE portal_email_deliveries SET state='failed',error='Saved SMTP credential cannot be decrypted; restore email key or configure again' WHERE id=?`, id)
 		return true

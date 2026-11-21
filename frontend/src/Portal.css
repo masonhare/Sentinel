@@ -13,3 +13,21 @@
 .portal-history textarea { width: 100%; min-height: 100px; padding: 10px; }.portal-history button { margin-top: 10px; }
 .portal-workspace { border: 0; margin: 0; padding: 0; min-width: 0; }.portal-workspace:disabled { opacity: .75; }.portal-management { min-width: 0; border-left: 0; border-right: 0; border-top: 0; margin: 0; }
 @media(max-width:700px) { .portal-toolbar { gap: 10px; padding: 12px; }.portal-toolbar label { min-width: 180px; }.portal-card { padding: 22px; } }
+
+.access-shell {width:min(960px,100%);margin:auto;display:grid;gap:16px;}
+.access-heading {display:flex;align-items:start;justify-content:space-between;gap:20px;}
+.access-heading h2 {margin:0 0 6px;font-size:23px;}.access-heading p{margin:0;color:#a6bbc8;}
+.access-card {border:1px solid #314654;border-radius:12px;padding:22px;background:#121d25;min-width:0;}
+.access-card h3 {margin:0 0 10px;}.access-card p{line-height:1.6;color:#bdd0dc;}.access-card summary{font-weight:600;cursor:pointer;}
+.access-method {display:flex;gap:8px;margin:18px 0;}.access-method button[aria-pressed=true],.access-primary{background:#176b70;border-color:#35bfc7;color:#fff;}
+.access-person {display:flex;gap:16px;align-items:center;padding:14px 0;border-bottom:1px solid #293d49;}.access-person>div{flex:1;min-width:0;overflow-wrap:anywhere;}.access-person small{display:block;margin-top:5px;}.access-person>span{font-size:13px;color:#a6bbc8;}
+.access-link-result{margin-top:18px;display:grid;gap:10px;background:#0c1820;border:1px solid #314654;border-radius:8px;padding:16px;}.access-link-result button{justify-self:start;}.access-actions{display:flex;gap:10px;flex-wrap:wrap;}.access-card form{margin-top:16px;}.access-card>details{margin-top:20px;}
+@media(max-width:600px){.portal-management{padding:16px 12px;}.access-card{padding:16px;}.access-person{flex-wrap:wrap;}.access-person>div{flex-basis:65%;}.access-method button{flex:1;}.access-card form label{min-width:0;flex-basis:100%;}.access-heading{gap:10px;}}
+
+.workspace-access-dialog {position:fixed;inset:0 0 0 auto;margin:0;width:min(760px,100vw);height:100dvh;max-width:100vw;max-height:100dvh;padding:0;border:0;border-left:1px solid #365368;background:#10202a;color:#e6f2fa;overflow-y:auto;overscroll-behavior:contain;box-shadow:-16px 0 60px #0006;}
+.workspace-access-dialog::backdrop {background:#02090db3;}
+.access-dialog-heading {position:sticky;top:0;z-index:2;padding:22px 28px;background:#14242f;border-bottom:1px solid #365368;}
+.access-dialog-heading button {flex-shrink:0;padding:10px 16px;}
+.workspace-access-dialog .portal-management {border-bottom:0;}
+.portal-feedback {padding:0 24px;background:#10202a;color:#bdd0dc;}.portal-feedback [role=alert]{color:#ffb99d;}
+@media(max-width:600px){.workspace-access-dialog{width:100vw;border-left:0;}.access-dialog-heading{padding:16px 12px;}.access-dialog-heading h2{font-size:21px;}}

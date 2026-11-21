@@ -743,12 +743,13 @@ Files expected:
 
 ### Shared presentation workflow (W9-08, W9-09, W9-10)
 
-This is acceptance work after implementation, not a claim that current demos support accounts,
-workspace switching or email. Scenario consolidation is a proposal for team agreement; do not
-modify Oleksandr's separate clinic demo as part of this documentation change.
+The progressive clinic scenario is implemented in `--demo-seed`; Oleksandr's separate
+preloaded `--clinic` scenario remains unchanged. Record the following user actions rather
+than preloading their results. Demo accounts and email settings are isolated from real capture
+under `.sentinel/demo/`; see `docs/demo-script.md` for passwords, setup and reset options.
 
-- Proposed shared scenario: replace generic progressive-demo labels with a fixed clinic
-  catalogue, taper device arrivals until all are introduced, then continue synthetic traffic.
+- Implemented scenario: use the nine named clinic devices in the progressive demo;
+  taper device arrivals until all are introduced, then continue synthetic traffic.
   Retain discovery-only identities and later discovery-to-capture transitions.
 - Use the actual progressive discovery/learning/approval and shared detector/risk policy.
   Do not preload the main investigation's resolution, override severity without matching

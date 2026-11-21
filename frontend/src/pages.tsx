@@ -403,6 +403,7 @@ export function Alerts({ findingStorage, devices, changes, search, review, onDev
     const [deviceFilter, setDeviceFilter] = useViewState(`alerts.false.device`, "");
     const [preset, setPreset] = useViewState(`alerts.false.preset`, "");
     const presetRule = presets.find(p => p.id === preset);
+    const pageSize = 25;
     const filterKey = JSON.stringify([risk, status, deviceFilter, search, preset]);
     const [paging, setPaging] = useViewState(`alerts.false.paging`, { key: "", index: 0 });
     const page = paging.key === filterKey ? paging.index : 0;
@@ -417,7 +418,6 @@ export function Alerts({ findingStorage, devices, changes, search, review, onDev
     const [saving, setSaving] = useState(false);
     const [reviewNotice, setReviewNotice] = useState("");
     const [inspecting, setInspecting] = useState(!!selectedId);
-    const pageSize = 25;
     const names = new Map(devices.map(d => [d.deviceId, d.name]));
     const filtered = changes.filter(c => (!presetRule || presetRule.matches(c)) && (risk === "all" || c.risk === risk) && (status === "all" || c.status === status) && (!deviceFilter || c.deviceId === deviceFilter) && `${names.get(c.deviceId) || ""} ${c.deviceId} ${c.summary}`.toLowerCase().includes(search.toLowerCase())).sort((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt) || a.id.localeCompare(b.id));
     const lastPage = Math.max(0, Math.ceil(filtered.length / pageSize) - 1);

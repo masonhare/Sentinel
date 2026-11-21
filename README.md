@@ -56,7 +56,7 @@ To demonstrate Sentinel without capturing real network traffic:
 .\start.cmd --demo-seed
 ```
 
-Both launch modes use one **My network — Owner** workspace, collector database, and machine credential. Restarting the same mode retains its collection; switching between real and demo mode clears active network data before the new mode starts, so synthetic and real traffic never mix. Accounts, invitations, investigator access, and email settings remain. Existing duplicate owner workspaces are consolidated on launch. Configured email and AI features can still use external providers. See the [collector and portal guide](docs/collector-portal.md). The separate `--clinic` presentation scenario remains available.
+Real and demo launches have **separate account databases, network records, collector credentials, and email settings**. Demo storage is under `.sentinel/demo/`; real-mode paths stay unchanged. Each account has one owner workspace within its portal, plus invited workspaces. The demo includes John Manager (`john@clinic.com`) and Bob IT (`tech@clinic.test`); generated demo-only passwords are in `.sentinel/demo/portal/demo-accounts.json`. Nine clinic devices arrive at slowing intervals, then keep sending synthetic observations through the real learning and detection pipeline. No profiles, invitations, findings, reviews, or delivery outcomes are prepared. Restarting preserves that mode's data. Use `.\start.cmd --demo-seed --reset-demo` to archive and restart the whole demo. Configure real test inboxes and SMTP in the demo before demonstrating emails. See the [clinic demo walkthrough](docs/demo-script.md) and [collector and portal guide](docs/collector-portal.md). The separate legacy `--clinic` scenario remains available.
 
 ### 3. Docker Compose
 
@@ -202,9 +202,33 @@ is separate from report stdout; existing reports are not overwritten. See the
 [CLI guide](docs/cli.md) for command-specific database scope, safe pruning previews,
 benchmark progress, configuration precedence and script examples.
 
+### Browser-trusted private access
+
+Sentinel supports a registered DuckDNS hostname with an automatically renewed
+Let's Encrypt certificate while listening only on the detected private LAN IP.
+No router port forwarding or public dashboard hosting is required. After one-time
+hostname/token setup, the same normal launch command handles DNS, HTTPS and
+renewal. See [browser-trusted LAN HTTPS](docs/collector-portal.md#browser-trusted-https-while-keeping-sentinel-lan-only).
+
 ### Final demo support
 
 - [Troubleshooting](docs/troubleshooting.md): capture permissions, LAN/TLS access, database locks, resets and email.
 - [Code quality](docs/code-quality.md): the enforced checks and their limits.
 - Final verification: `powershell -File scripts/check-release-week9.ps1`, or `sh scripts/check-release-week9.sh` on Linux.
 - Linux desktop launch: `sh ./start.sh` for real capture or `sh ./start.sh --demo-seed` for simulation. Native Linux capture requires a correctly authorized dumpcap helper; cross-builds alone do not verify it.
+
+
+### Local files you may need
+
+- Demo sign-in passwords: `.sentinel/demo/portal/demo-accounts.json`.
+- Launcher settings: `.sentinel/desktop-launch.json`.
+- Browser-trusted HTTPS settings: `.sentinel/public-https.json`; private token: `.sentinel/duckdns-token.txt`.
+- Logs: `.sentinel/logs/`; verification output: `.sentinel/checks/`.
+- Captures: `.sentinel/captures/`; older retained data: `.sentinel/archive/`.
+- Final documents: `output/pdf/` and `output/presentations/`.
+
+Generated launcher logs keep the latest five runs per mode; verification jobs keep
+three runs per kind. Running processes and unmarked operator files are preserved.
+Account databases, real/demo data, tokens and certificate keys are never included
+in automatic run pruning. Installed frontend dependencies remain available for
+offline launches. The local `.sentinel/README.md` lists the current file locations.

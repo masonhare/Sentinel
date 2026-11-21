@@ -125,7 +125,7 @@ func (s *Store) Register(ctx context.Context, name, address, raw, invite string,
 	defer cleanup.Rollback(tx)
 	var ws string
 	if !operator {
-		e = tx.QueryRowContext(ctx, `SELECT workspace FROM portal_invites WHERE token=? AND email=? AND used=0 AND expires>?`, hash(invite), address, s.now().Unix()).Scan(&ws)
+		e = tx.QueryRowContext(ctx, `SELECT workspace FROM portal_invites WHERE token=? AND (email=? OR email='') AND used=0 AND expires>?`, hash(invite), address, s.now().Unix()).Scan(&ws)
 		if e != nil {
 			return User{}, ErrDenied
 		}
@@ -258,9 +258,13 @@ func (s *Store) Rename(ctx context.Context, ws, name string) error {
 
 // Invite creates an expiring invitation for an exact account email.
 func (s *Store) Invite(ctx context.Context, ws, address string) (string, error) {
-	a, e := email(address)
-	if e != nil {
-		return "", e
+	a := ""
+	var e error
+	if strings.TrimSpace(address) != "" {
+		a, e = email(address)
+		if e != nil {
+			return "", e
+		}
 	}
 	token := secret()
 	_, e = s.db.ExecContext(ctx, `INSERT INTO portal_invites(token,workspace,email,expires) VALUES(?,?,?,?)`, hash(token), ws, a, s.now().Add(48*time.Hour).Unix())
@@ -299,14 +303,19 @@ func (s *Store) Accept(ctx context.Context, u User, token string) error {
 	}
 	defer cleanup.Rollback(tx)
 	var ws string
-	if e = tx.QueryRowContext(ctx, `SELECT workspace FROM portal_invites WHERE token=? AND email=? AND used=0 AND expires>?`, hash(token), u.Email, s.now().Unix()).Scan(&ws); e != nil {
+	if e = tx.QueryRowContext(ctx, `SELECT workspace FROM portal_invites WHERE token=? AND (email=? OR email='') AND used=0 AND expires>?`, hash(token), u.Email, s.now().Unix()).Scan(&ws); e != nil {
 		return ErrDenied
 	}
 	if _, e = tx.ExecContext(ctx, `INSERT INTO portal_members VALUES(?,?,'investigator') ON CONFLICT DO NOTHING`, ws, u.ID); e != nil {
 		return e
 	}
-	if _, e = tx.ExecContext(ctx, `UPDATE portal_invites SET used=1 WHERE token=?`, hash(token)); e != nil {
+	result, e := tx.ExecContext(ctx, `UPDATE portal_invites SET used=1 WHERE token=? AND used=0`, hash(token))
+	if e != nil {
 		return e
+	}
+	n, e := result.RowsAffected()
+	if e != nil || n != 1 {
+		return ErrDenied
 	}
 	return tx.Commit()
 }

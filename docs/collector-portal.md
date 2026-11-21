@@ -10,7 +10,7 @@ collector computer.
 
 Run `.\start.cmd` for real visible network traffic, or `.\start.cmd --demo-seed`
 for progressive simulation. Both commands build and start the shared portal,
-website and collector. With LAN sharing configured, they open the private-IP HTTPS
+website and collector. They automatically detect and open the current private-IP HTTPS
 address for both owner and invited investigator views. Without LAN configuration,
 they open `http://127.0.0.1:8083/`. No separate portal or
 collector commands are required.
@@ -18,9 +18,9 @@ collector commands are required.
 Each account has one **My network — Owner** collection, plus workspaces it is
 invited to investigate. The desktop launcher connects its local collector to the
 existing owner workspace automatically, with no collector setup form or key entry.
-Live and demo launches reuse the same workspace, source database and credential.
-Switching modes clears active network records and advances the reset boundary
-before collecting in the new mode. Restarting the same mode keeps its current data.
+Live and demo launches use separate account stores, source databases, machine
+credentials and email settings. Switching modes does not clear the other mode.
+Restarting the same mode keeps its current data.
 Selecting an invited workspace or signing out cannot redirect local collection.
 
 Previous live/demo owner workspace duplicates are consolidated at portal startup.
@@ -32,8 +32,14 @@ Accounts, invitations and email settings remain in `.sentinel-portal/`; the defa
 local source database and credential are `.sentinel/collector.db` and
 `.sentinel/desktop-key.txt`. Existing paths can be retained with the launch settings
 below. These internal files do not create additional owner workspaces.
-The separate `--clinic` scenario is retained; consolidation with its named devices
-remains subject to team agreement.
+Demo state is entirely under `.sentinel/demo/`, including `portal/portal.db`,
+`collector.db`, and `collector-key.txt`. Real-mode data/credential overrides in
+`desktop-launch.json` do not apply to demo mode; LAN TLS and address settings can
+be shared. The demo accounts are John Manager (`john@clinic.com`) and Bob IT
+(`tech@clinic.test`), with generated passwords in `portal/demo-accounts.json`.
+Bob is not invited to the clinic until the manager explicitly creates an invitation
+and Bob accepts it. The progressive source uses the nine clinic device identities.
+The separate `--clinic` preloaded scenario remains unchanged.
 
 Keep the launch terminal running. Chrome as manager and Edge as technician can
 show the same invited workspace side by side, each signed into its own account.
@@ -42,12 +48,28 @@ terminal stops the portal and collector; the website is then unavailable until
 restarted. A collector interruption alone stops live updates while the running
 portal can still show synchronized history.
 
-For previously configured LAN access, the launcher reads local settings from
-`.sentinel/desktop-launch.json` (not committed). For example:
+The launcher detects the active private IPv4 address on each run, preferring the
+physical default-route adapter and excluding VM-only interfaces. A saved legacy
+`lanAddress` supplies only the port; its old IP is ignored. No address edit is
+needed after DHCP changes. Use `lanPort` to choose another port or
+`lanSharing: false` for an explicitly local-only portal. If no suitable private
+adapter is available, the launcher uses loopback for that run.
+
+Matching, unexpired configured TLS files remain usable. Otherwise the launcher
+maintains `.sentinel/lan-auto-tls/` and reissues the server certificate for the
+current IP under one persistent local CA. Trust `sentinel-lan-ca.crt` from that
+directory once on client devices; old temporary CAs cannot sign new addresses.
+Keep `ca.key` and `server.key` private on the host. A changed IP still requires a
+new URL/bookmark, but it does not require a new CA installation. Renewal happens
+at launch, so restart the launcher after an address changes while running.
+Private-IP invitation and email links use the running portal's current address;
+deliberately configured public DNS/proxy email URLs are preserved.
+
+Local options remain in `.sentinel/desktop-launch.json` (not committed), for example:
 
 ```json
 {
-  "lanAddress": "192.168.4.30:8443",
+  "lanPort": 8443,
   "tlsCert": ".sentinel/lan-tls-20261119-v2/server.crt",
   "tlsKey": ".sentinel/lan-tls-20261119-v2/server.key",
   "credentialFile": ".sentinel/desktop-live-key.txt",
@@ -164,9 +186,10 @@ Keep clocks synchronized; substantially skewed clocks cannot establish fresh cap
   delete saved evidence. Signing out a person does not revoke the machine credential.
 - A changed reset generation fails closed; old queued data cannot restore cleared
   records. Owners can now use **Settings → Reset network data** after typing RESET NETWORK. The connected collector clears its local network history, then the portal clears that workspace’s synchronized evidence and review notes after receiving the matching reset acknowledgement. Old batches are rejected and new traffic resumes. Accounts, invitations, credentials, email settings and other workspaces remain. Pending network emails are cancelled; previously submitted messages and exported files cannot be recalled. Offline collectors cannot receive reset commands.
-- Close processes cleanly with Ctrl+C. After an abnormal termination, confirm the
-  relevant process is stopped before removing its stale `portal.lock` or
-  `DATABASE_PATH.collector.lock`. Do not remove another running process's lock.
+- Close processes cleanly with Ctrl+C. After an abnormal termination, `start.cmd`
+  recovers `portal.lock` and `DATABASE_PATH.collector.lock` only when the OS confirms
+  the recorded process is gone. Uncertain or running owners remain protected;
+  verify those manually. No database or account data is removed.
 
 ## LAN verification
 
@@ -307,3 +330,86 @@ legacy launcher. Remote network deletion is deliberately unavailable: pair a fre
 workspace and source database instead of clearing synchronized investigation history.
 Owners configure SMTP delivery in the email section below the service settings.
 See `docs/email-delivery.md` for the W9-08 workflow and acceptance status.
+
+
+## Browser-trusted HTTPS while keeping Sentinel LAN-only
+
+Publicly trusted certificates use a registered hostname. DNS-01 validation proves
+ownership with a DNS TXT record; it does not require exposing the portal, port 80,
+a public listener, a cloud tunnel, or router port forwarding. The hostname and
+certificate issuance are publicly discoverable; the portal's data remains behind
+its private LAN listener and account/workspace checks.
+
+One-time setup:
+
+1. Register a free hostname at DuckDNS. Keep its token private.
+2. Save the token alone in `.sentinel/duckdns-token.txt` on the host.
+3. After accepting the Let's Encrypt Subscriber Agreement, create
+   `.sentinel/public-https.json`:
+
+```json
+{
+  "hostname": "your-registered-name.duckdns.org",
+  "tokenFile": "duckdns-token.txt",
+  "acceptACMETerms": true
+}
+```
+
+Continue using `.\start.cmd` or `.\start.cmd --demo-seed`. The launcher updates
+DuckDNS explicitly to the detected private IPv4 address, obtains/validates a real
+Let's Encrypt certificate, checks that local DNS resolves only to that address,
+and opens `https://your-registered-name.duckdns.org:8443`. It does not publish or
+serve Sentinel on the public internet. Use the hostname URL; an IP URL will not
+match a domain certificate. No local CA installation is needed for this mode.
+
+Certificates, account key and server key remain in ignored `.sentinel/public-tls/`.
+The token stays in its file and is not placed in process arguments, reports or
+logs. Initial setup/issuance requires internet access. The launcher's certificate
+worker checks DNS/certificate maintenance every five minutes, renews with fourteen
+days remaining, and the running portal loads renewed PEMs without restarting.
+A changed LAN address still requires restarting the launcher to rebind its listener.
+Both real and demo modes use this host-level certificate setup, while their
+accounts, network records and email settings remain separate.
+
+If a router blocks public DNS records that point to private IPs (DNS rebinding
+protection), add an exception for this exact hostname in local DNS/router settings.
+Do not disable certificate verification. Remove a stale DuckDNS AAAA record if it
+points outside the LAN. The launcher refuses a DNS result that would send browser
+traffic to a different/private-old/public address. If setup fails, it reports the
+failure and does not silently replace browser-trusted mode with a local CA.
+
+Stop with Ctrl+C as usual; the launcher also stops its certificate worker. Deleting
+the hostname configuration restores local-certificate mode on the next launch.
+Do not delete certificate/account files to force repeated issuance; CA rate limits
+apply. Keep DuckDNS credentials and CA account backups private.
+
+References: [DuckDNS API](https://www.duckdns.org/spec.jsp),
+[Let's Encrypt DNS-01](https://letsencrypt.org/docs/challenge-types/#dns-01-challenge),
+[Go ACME client](https://pkg.go.dev/golang.org/x/crypto/acme).
+
+### Sharing a workspace
+
+Workspace access separates **Share a link** from **Invite by email**. Creating a
+private link requires no recipient email. It expires after 48 hours and grants
+investigator access to the first signed-in person (or new account) who accepts it;
+it can be used once. Share it only with the intended investigator. An emailed
+invitation remains restricted to the named account. Owners can see current members
+and pending invitations, remove investigator access, and revoke pending links.
+Only owners can read these access lists or manage sharing. Workspace naming and
+collector credentials are grouped under **Advanced workspace settings**.
+
+The report form can automatically create and include a single-use private invitation
+when the manager selects **Include a workspace invitation** and sends the report.
+The attachment alone does not grant membership. Accepting an invitation preserves
+the recipient's own network and adds the shared workspace to the selector.
+
+Workspace access opens in a separate side panel over the active page. Its own
+scrolling does not push dashboard content down or change page scroll history.
+Close the panel or press Escape to return to the same page and keyboard focus.
+On phones the panel uses the full screen. Collection continues while it is open.
+
+Settings shows collection status and saved-history information, owner network reset
+controls, and email preferences. Developer telemetry, service/HTTP settings,
+collection schedules and storage implementation details are not website features.
+The Diagnostics shortcut and Advanced diagnostics section have been removed from
+the app. Developer troubleshooting remains in the operator tools and source code.

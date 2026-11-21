@@ -17,9 +17,9 @@ func (e *EmailService) queueInvitation(ctx context.Context, ws string, inviter U
 		return "", "", errors.New("Email settings unavailable; share the private invitation link instead")
 	}
 	if err = validateEmail(&c.EmailConfig); err != nil {
-		return "", "", errors.New("Save the workspace's SMTP sender settings before emailing invitations")
+		return "", "", errors.New("Save your work email and workspace names in Settings before emailing invitations")
 	}
-	if c.Username != "" && c.Cipher == "" {
+	if !e.managed && c.Username != "" && c.Cipher == "" {
 		return "", "", errors.New("Configure the workspace's SMTP credential first")
 	}
 	details, err := e.server.Store.Invitation(ctx, token)

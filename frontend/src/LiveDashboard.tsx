@@ -157,7 +157,7 @@ export default function LiveDashboard({
               Data source: {runtime.collectorLabel || collectorLabel(runtime.collector, runtime.pcapStreaming)}
             </Badge>
           )}
-        <button onClick={onSettings}>Service details</button>
+        <button onClick={onSettings}>Collection settings</button>
       </div>
       {result.error && (
         <div className="notice error" role="alert">

@@ -1,3 +1,4 @@
+import {createRun} from './runtime-paths.mjs';
 // Final-demo verification extends the existing cross-platform packaging suite.
 import { spawnSync } from 'node:child_process';
 import { mkdirSync,writeFileSync,existsSync } from 'node:fs';
@@ -14,7 +15,7 @@ export function finalOptions(args){
 }
 export async function main(args=process.argv.slice(2)){
  const options=finalOptions(args);
- const output=join(root,'.sentinel',`release-week9-${Date.now()}-${process.pid}`);mkdirSync(output,{recursive:true});
+ const output=createRun(root,'checks','release-week9');mkdirSync(output,{recursive:true});
  const report={startedAt:new Date().toISOString(),localChecksPassed:false,desktopVerified:false,liveCaptureTested:false,complete:false,distributionReady:false,limitations:[]};
  try{
   staticAudit([]);report.staticAuditPassed=true;

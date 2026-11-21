@@ -11,13 +11,19 @@ type Config = {
   minimum: string; cooldownMinutes: number; hourlyLimit: number; digestSchedule: string;
   auditSchedule: string; hourUTC: number; weekdayUTC: number; auditHours: number;
 };
-type Settings = { config: Config; passwordSet: boolean; nextDigest: number; nextAudit: number; scheduleError?: string };
+type Settings = { config: Config; senderReady: boolean; nextDigest: number; nextAudit: number; scheduleError?: string };
 type Delivery = { id: string; kind: string; finding: string; state: string; recipients: string[]; subject: string; created: number; attempts: number; error: string };
 type Outcome = { finding: string; risk: string; outcome: string; reason: string };
 async function request<T>(path: string, body?: unknown, signal?: AbortSignal): Promise<T> {
   const res = await fetch(`/api/email/${path}`, applyAuth({ signal, ...(body === undefined ? {} : { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) }) }));
   const value = await res.json();
   if (!res.ok) throw new Error(value.error || "Email request failed");
+  // Go encodes unset recipient slices as null on a fresh or reset workspace.
+  if (path === "settings" && body === undefined && value.config) {
+    for (const field of ["alerts", "digests", "audits"]) {
+      value.config[field] = value.config[field] ?? [];
+    }
+  }
   return value;
 }
 const localTime = (date: Date) => new Date(date.getTime() - date.getTimezoneOffset() * 60000).toISOString().slice(0, 16);
@@ -33,7 +39,7 @@ function emailReason(value: Outcome) {
   if (value.outcome === "excluded_policy") return "This finding was below the minimum severity selected for automatic emails.";
   if (value.outcome === "historical") return "This finding already existed when email monitoring started. It was kept in Sentinel without sending an immediate email.";
   if (value.outcome === "suppressed_cooldown") return "A similar alert at the same severity was recently emailed. The cooldown prevents another immediate email.";
-  if (value.outcome === "queued") return "Added to the sending queue. See Email delivery history above for the sending result.";
+  if (value.outcome === "queued") return "Added to the sending queue. Expand Sent emails for the sending result.";
   if (value.reason.startsWith("Hourly email limit")) return "The hourly email limit was reached. This finding can appear in the next scheduled digest if digests are enabled.";
   if (value.reason.startsWith("Historical evidence")) return "The supporting traffic was too old to send as a new live alert.";
   if (value.reason.startsWith("Collector is not")) return "Live collection was unavailable when this finding was checked. It can appear in an enabled digest.";
@@ -47,11 +53,28 @@ function findingLabel(id: string) {
   return "View finding";
 }
 
-export default function EmailSettings() {
+function usesWorkInbox(c: Config) {
+  return c.alerts.every(v => v === c.replyTo) && c.digests.every(v => v === c.replyTo);
+}
+function draft(c: Config, networkName?: string): Config {
+  const morning = new Date(); morning.setHours(9, 0, 0, 0); morning.setDate(morning.getDate() + (1 - morning.getDay() + 7) % 7);
+  return { ...c, ...(!c.replyTo ? { hourUTC: morning.getUTCHours(), weekdayUTC: morning.getUTCDay() } : {}),
+    managerName: c.managerName || portalSession()?.user.name || "", networkName: c.networkName || networkName || "",
+    ...(usesWorkInbox(c) && c.replyTo ? { alerts: [c.replyTo], digests: [c.replyTo] } : {}) };
+}
+function deliveryTime(c: Config, frequency: string) {
+  if (frequency === "off") return "Off";
+  const now = new Date(), next = new Date(); next.setUTCHours(c.hourUTC, 0, 0, 0);
+  if (frequency === "weekly") next.setUTCDate(next.getUTCDate() + (c.weekdayUTC - next.getUTCDay() + 7) % 7);
+  if (next <= now) next.setUTCDate(next.getUTCDate() + (frequency === "weekly" ? 7 : 1));
+  return next.toLocaleString(undefined, { weekday: "short", hour: "numeric", minute: "2-digit", timeZoneName: "short" });
+}
+
+export default function EmailSettings({ networkName }: { networkName?: string } = {}) {
   const [settings, setSettings] = useState<Settings>();
   const [config, setConfig] = useState<Config>();
-  const [password, setPassword] = useState("");
-  const [clearPassword, setClearPassword] = useState(false);
+  const [workInbox, setWorkInbox] = useState(true);
+  const [setupOpen, setSetupOpen] = useState(true);
   const [history, setHistory] = useState<Delivery[]>([]);
   const [outcomes, setOutcomes] = useState<Outcome[]>([]);
   const [error, setError] = useState("");
@@ -59,113 +82,159 @@ export default function EmailSettings() {
   const [busy, setBusy] = useState(false);
   const [dirty, setDirty] = useState(false);
   const [recipient, setRecipient] = useState("");
+  const [range, setRange] = useState("24h");
   const [start, setStart] = useState(() => localTime(new Date(Date.now() - 86400000)));
   const [end, setEnd] = useState(() => localTime(new Date()));
   const [message, setMessage] = useState("");
+  const [includeInvite, setIncludeInvite] = useState(false);
   const [confirm, setConfirm] = useState(false);
   const [auditKey, setAuditKey] = useState("");
+  const [resetEmail, setResetEmail] = useState(false);
   const controller = useRef<AbortController | null>(null);
   useEffect(() => {
     const current = new AbortController(); controller.current = current;
     const refresh = () => Promise.all([
-      request<Delivery[]>("history", undefined, current.signal),
-      request<Outcome[]>("outcomes", undefined, current.signal),
+      request<Delivery[]>("history", undefined, current.signal), request<Outcome[]>("outcomes", undefined, current.signal),
       request<Settings>("settings", undefined, current.signal),
-    ]).then(([h, o, s]) => { if (!current.signal.aborted) { setHistory(h); setOutcomes(o); setSettings(s); } });
-    request<Settings>("settings", undefined, current.signal).then(s => {
-      if (!current.signal.aborted) { setSettings(s); setConfig(s.config); setRecipient(s.config.audits?.[0] || ""); }
+    ]).then(([h, o, saved]) => { if (!current.signal.aborted) { setHistory(h); setOutcomes(o); setSettings(saved); } });
+    request<Settings>("settings", undefined, current.signal).then(saved => {
+      if (!current.signal.aborted) {
+        const next = draft(saved.config, networkName);
+        setSettings(saved); setConfig(next); setRecipient(saved.config.audits[0] || "");
+        setWorkInbox(usesWorkInbox(saved.config));
+        setSetupOpen(!saved.config.replyTo);
+      }
     }).catch(e => { if (!current.signal.aborted) setError(e.message); });
     void refresh().catch(e => { if (!current.signal.aborted) setError(e.message); });
     const timer = window.setInterval(() => { void refresh().catch(e => { if (!current.signal.aborted) setError(e.message); }); }, 7000);
     return () => { current.abort(); clearInterval(timer); };
-  }, []);
-  if (!config) return <Panel title="Email delivery"><p>{error || "Loading workspace email settings..."}</p></Panel>;
-  function change<K extends keyof Config>(key: K, value: Config[K]) { setConfig(c => c && ({ ...c, [key]: value })); setDirty(true); setConfirm(false); }
+  }, [networkName]);
+  if (!config) return <Panel title="Email alerts & IT reports"><p>{error || "Loading email settings..."}</p></Panel>;
+  const ready = !!settings?.config.replyTo;
+  const senderReady = !!settings?.senderReady;
+  const auditReady = senderReady && ready && !!settings?.config.auditEnabled && !!settings?.config.audits.length;
+  function change<K extends keyof Config>(key: K, value: Config[K]) {
+    if (!config) return;
+    const next = { ...config, [key]: value };
+    if (key === "auditEnabled" && !value) next.auditSchedule = "off";
+    if (key === "replyTo" && workInbox) next.alerts = next.digests = value ? [String(value)] : [];
+    setConfig(next); setDirty(true); setConfirm(false); setNotice("");
+  }
   async function save(e: React.FormEvent) {
-    e.preventDefault(); setBusy(true); setError(""); setNotice("");
+    e.preventDefault(); if (!config) return;
+    if (!config.managerName || !config.networkName) { setError("Enter the manager and clinic names under ‘Names shown in emails’."); return; }
+    if (config.auditEnabled && !config.audits.length) { setError("Add an IT support email, or turn off reports to IT."); return; }
+    if ((config.immediate && !config.alerts.length) || (config.digestSchedule !== "off" && !config.digests.length)) { setError("Choose your work inbox or add recipients in advanced delivery options."); return; }
+    setBusy(true); setError(""); setNotice("");
     try {
-      await request("settings", { config, password, clearPassword }, controller.current?.signal);
+      const preferences = Object.fromEntries(Object.entries(config).filter(([key]) => !["host", "port", "transport", "username", "from", "senderName"].includes(key)));
+      await request("settings", { config: { ...preferences, alerts: config.alerts.filter(Boolean), digests: config.digests.filter(Boolean), audits: config.audits.filter(Boolean) } }, controller.current?.signal);
       const saved = await request<Settings>("settings", undefined, controller.current?.signal);
-      if (!controller.current?.signal.aborted) { setPassword(""); setClearPassword(false); setSettings(saved); setConfig(saved.config); setRecipient(saved.config.audits[0] || ""); setDirty(false); setNotice("Email settings saved. Enabled automatic channels now use these settings."); }
+      if (!controller.current?.signal.aborted) {
+        setSettings(saved); setConfig(draft(saved.config, networkName));
+        setRecipient(saved.config.audits[0] || ""); setDirty(false); setNotice("Email settings saved. Send a test email to check your inbox.");
+      }
     } catch (e) { if (!controller.current?.signal.aborted) setError((e as Error).message); }
     finally { if (!controller.current?.signal.aborted) setBusy(false); }
   }
   async function send(kind: "test" | "audit") {
     setBusy(true); setError(""); setNotice("");
     try {
-      const result = await request<{ id: string }>(kind, kind === "test" ? { key: crypto.randomUUID() } : { key: auditKey, recipient, start: new Date(start).toISOString(), end: new Date(end).toISOString(), message }, controller.current?.signal);
-      if (!controller.current?.signal.aborted) { setNotice(`Email queued (${result.id}). Check the delivery history for the actual SMTP outcome.`); setConfirm(false); setHistory(await request<Delivery[]>("history", undefined, controller.current?.signal)); }
+      await request<{ id: string }>(kind, kind === "test" ? { key: crypto.randomUUID() } : { key: auditKey, recipient, start: new Date(start).toISOString(), end: new Date(end).toISOString(), message, includeInvitation: includeInvite }, controller.current?.signal);
+      if (!controller.current?.signal.aborted) {
+        setNotice(kind === "test" ? "Test email queued. Check your work inbox and the email activity below." : "Report queued for IT. Check email activity below for the sending result.");
+        setConfirm(false); setHistory(await request<Delivery[]>("history", undefined, controller.current?.signal));
+      }
     } catch (e) { if (!controller.current?.signal.aborted) setError((e as Error).message); }
     finally { if (!controller.current?.signal.aborted) setBusy(false); }
   }
-  const text = (key: keyof Config, label: string, type = "text") => <label>{label}<input type={type} value={String(config[key] ?? "")} onChange={e => change(key, (type === "number" ? Number(e.target.value) : e.target.value) as never)} /></label>;
-  const recipients = (key: "alerts" | "digests" | "audits", label: string) => <label>{label}<input placeholder="Individual or team addresses, separated by commas" value={(config[key] || []).join(", ")} onChange={e => change(key, e.target.value.split(",").map(s => s.trim()))} onBlur={() => change(key, config[key].filter(Boolean))} /></label>;
-  const schedule = (key: "digestSchedule" | "auditSchedule", label: string) => <label>{label}<select value={config[key]} onChange={e => change(key, e.target.value)}><option value="off">Off</option><option value="daily">Daily</option><option value="weekly">Weekly</option></select></label>;
+  function reviewReport() {
+    if (range !== "custom") { const until = new Date(); setEnd(until.toISOString()); setStart(new Date(until.getTime() - (range === "7d" ? 7 : 1) * 86400000).toISOString()); }
+    setAuditKey(crypto.randomUUID()); setConfirm(true);
+  }
+  async function resetSettings() {
+    setBusy(true); setError(""); setNotice("");
+    try {
+      await request("settings/reset", { confirmation: "RESET EMAIL SETTINGS" }, controller.current?.signal);
+      const saved = await request<Settings>("settings", undefined, controller.current?.signal);
+      if (!controller.current?.signal.aborted) {
+        setConfig(draft(saved.config, networkName)); setSettings(saved); setWorkInbox(true); setSetupOpen(true);
+        setRecipient(""); setMessage(""); setIncludeInvite(false); setConfirm(false); setAuditKey(""); setDirty(false); setResetEmail(false);
+        setNotice("Email settings cleared for this workspace. Automatic emails are off. Accounts and network data were kept.");
+      }
+    } catch (e) { if (!controller.current?.signal.aborted) setError((e as Error).message); }
+    finally { if (!controller.current?.signal.aborted) setBusy(false); }
+  }
+  const text = (key: keyof Config, label: string, type = "text", required = false) => <label className="email-field">{label}<input type={type} required={required} value={String(config[key] ?? "")} onChange={e => change(key, (type === "number" ? Number(e.target.value) : e.target.value) as never)} /></label>;
+  const recipients = (key: "alerts" | "digests" | "audits", label: string) => <label className="email-field">{label}<input aria-label={label} inputMode="email" placeholder="name@business.com" value={config[key].join(", ")} onChange={e => change(key, e.target.value.split(",").map(s => s.trim()))} onBlur={() => { if (config[key].some(v => !v)) change(key, config[key].filter(Boolean)); }} /><small>For more than one inbox, separate addresses with commas.</small></label>;
+  const choice = (id: string, title: string, description: string, checked: boolean, onChange: (checked: boolean) => void) => <label className="email-choice" htmlFor={id}><input id={id} type="checkbox" aria-labelledby={`${id}-label`} aria-describedby={`${id}-help`} checked={checked} onChange={e => onChange(e.target.checked)} /><span><strong id={`${id}-label`}>{title}</strong><small id={`${id}-help`}>{description}</small></span></label>;
   return <section className="email-settings" aria-label="Workspace email delivery">
-    <Panel title="Email delivery & audit reports">
-      <p>Sentinel sends from the configured sender. Replies go to the manager's Reply-To address through the recipient's email client. Sentinel does not receive email replies or grant workspace access by sending a report.</p>
-      <p>Use real inboxes you control for delivery tests. Demo sign-in addresses such as tech@clinic.test do not provide an email inbox.</p>
-      {error && <p role="alert" className="notice error">{error}</p>}{notice && <p role="status">{notice}</p>}
+    <div id="email-setup"><Panel title="Email alerts & IT reports">
+      <div className="email-intro"><p>Manage notifications and send reports to IT.</p><span className={`email-setup-status ${dirty ? "pending" : ready ? "ready" : "pending"}`}>{dirty ? "Unsaved changes" : ready ? "Settings saved" : "Setup needed"}</span></div>
+      {error && <p role="alert" className="notice error">{error}</p>}{notice && <p role="status" className="email-notice">{notice}</p>}
+      <p className="email-caption">Automated sender: <strong>{settings?.config.from || "sentinelnet.noreply@gmail.com"}</strong>.</p>
+      {!senderReady && <p role="alert" className="notice">Email delivery needs service operator setup. You can save your preferences now.</p>}
       {settings?.scheduleError && <p role="alert">{settings.scheduleError}</p>}
-      <form onSubmit={save}><fieldset disabled={busy}><legend>Sender and recipients for this workspace</legend>
-        <button type="button" onClick={() => { change("host", "smtp.gmail.com"); change("port", 587); change("transport", "starttls"); }}>Use Gmail SMTP settings</button>
-        <p>For Gmail, enable 2-Step Verification and create an app password. Use the Gmail sender address as the SMTP username; the sender must be permitted by your provider.</p>
-        <div className="email-grid">
-          {text("host", "SMTP server")}{text("port", "SMTP port", "number")}
-          <label>Encrypted transport<select value={config.transport} onChange={e => change("transport", e.target.value)}><option value="starttls">Required STARTTLS</option><option value="tls">Implicit TLS</option></select></label>
-          {text("username", "SMTP username (blank only for a server permitting unauthenticated TLS delivery)")}
-          <label>SMTP password / app password<input autoComplete="new-password" type="password" value={password} onChange={e => { setPassword(e.target.value); setDirty(true); }} placeholder={settings?.passwordSet ? "Saved securely; leave blank to keep" : "Not configured"}/></label>
-          <label><input type="checkbox" checked={clearPassword} onChange={e => { setClearPassword(e.target.checked); setDirty(true); }}/>Remove saved SMTP password</label>
-          {text("from", "From: Sentinel sender address", "email")}{text("senderName", "Sender display name")}
-          {text("managerName", "Requesting manager name")}{text("replyTo", "Reply-To: manager work address", "email")}
-          {text("networkName", "Monitored network display name")}{text("baseURL", "Portal URL reachable by recipients", "url")}
-          {recipients("alerts", "Immediate-alert recipients")}{recipients("digests", "Finding-digest recipients")}{recipients("audits", "Audit recipients (IT inboxes)")}
-        </div>
-        <p>Use the LAN HTTPS URL for recipients on this LAN. Localhost works only on this computer. An invitation or email does not make the portal accessible from outside your network.</p>
-        <div className="email-grid">
-          <label><input type="checkbox" checked={config.immediate} onChange={e => change("immediate", e.target.checked)}/>Enable immediate finding emails</label>
-          <label>Minimum email severity<select value={config.minimum} onChange={e => change("minimum", e.target.value)}>{["low", "medium", "high", "critical"].map(v => <option key={v}>{v}</option>)}</select></label>
-          {text("cooldownMinutes", "Equivalent-event cooldown (minutes)", "number")}{text("hourlyLimit", "Maximum immediate emails per hour", "number")}
-          {schedule("digestSchedule", "Finding digest schedule")}
-          <label><input type="checkbox" checked={config.auditEnabled} onChange={e => change("auditEnabled", e.target.checked)}/>Enable audit email delivery</label>
-          {schedule("auditSchedule", "Separate audit schedule")}{text("auditHours", "Scheduled audit lookback (hours)", "number")}
-          {text("hourUTC", "Schedule hour (0-23, UTC)", "number")}
-          <label>Weekly schedule day (UTC)<select value={config.weekdayUTC} onChange={e => change("weekdayUTC", Number(e.target.value))}>{["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"].map((v, i) => <option key={v} value={i}>{v}</option>)}</select></label>
-        </div>
-        <p>Rate-limited findings remain visible below and enter the next enabled digest. Digests also include lower-severity findings. Historical/catch-up evidence is not sent as fresh live activity.</p>
-        <button type="submit">{busy ? "Working..." : "Save email settings"}</button>
-      </fieldset></form>
-      <p>Next finding digest: {scheduled(settings?.nextDigest || 0)}. Next scheduled audit: {scheduled(settings?.nextAudit || 0)}. Manual sends do not change these schedules.</p>
-      <p>Test destination: {settings?.config.replyTo || "Save the manager's address first"}. From: {settings?.config.from || "Not configured"}.</p>
-      <button disabled={busy || dirty || !settings?.config.from} onClick={() => void send("test")}>Send test email to manager</button>
-      {dirty && <p>Save settings before sending a test or audit.</p>}
+      <details className="email-setup-details" open={setupOpen} onToggle={e => setSetupOpen(e.currentTarget.open)}>
+        <summary>{ready ? "Edit email setup" : "Set up email"}<small>{ready ? "Recipients and notification preferences" : "Your work inbox, IT’s email, and notification preferences"}</small></summary>
+        <form onSubmit={save}><fieldset disabled={busy} className="email-form-body">
+          <section className="email-step" aria-labelledby="email-step-2"><div className="email-step-heading"><span>1</span><div><h3 id="email-step-2">Choose who receives email</h3><p>{workInbox ? "Your work inbox receives alerts and replies from IT." : "IT replies arrive in your work inbox. Alerts use the separate addresses in advanced delivery options."}</p></div></div>
+            <div className="email-grid">{text("replyTo", "Your work email", "email", true)}{recipients("audits", "IT support email")}</div>
+            <details className="email-advanced" open={!config.managerName || !config.networkName ? true : undefined}><summary>Names shown in emails</summary><div className="email-grid">{text("managerName", "Manager name")}{text("networkName", "Clinic or business name")}</div></details>
+          </section>
+          <section className="email-step" aria-labelledby="email-step-3"><div className="email-step-heading"><span>2</span><div><h3 id="email-step-3">Choose what to send</h3><p>These choices take effect when you save. You can change them at any time.</p></div></div>
+            {choice("email-immediate", "Email me important alerts", "Send new qualifying findings to your alert inbox. Repeated alerts are limited to reduce duplicate emails.", config.immediate, v => change("immediate", v))}
+            {config.immediate && <div className="email-choice-options"><label className="email-field">Which findings?<select value={config.minimum} onChange={e => change("minimum", e.target.value)}><option value="high">High and critical — recommended</option><option value="critical">Critical only</option><option value="medium">Medium and higher</option><option value="low">All findings</option></select></label></div>}
+            {choice("email-summary", "Send me a regular summary", "Combine findings into one scheduled email instead of checking every alert individually.", config.digestSchedule !== "off", v => change("digestSchedule", v ? "daily" : "off"))}
+            {config.digestSchedule !== "off" && <div className="email-choice-options"><label className="email-field">Summary frequency<select value={config.digestSchedule} onChange={e => change("digestSchedule", e.target.value)}><option value="daily">Every day</option><option value="weekly">Every week</option></select></label><small>Next delivery: {deliveryTime(config, config.digestSchedule)} (your time). IT can change the delivery time below.</small></div>}
+            {choice("email-audit", "Let me email reports to IT", "Use the report form below to ask IT for help. IT receives a report only when you send it, unless you add a schedule below.", config.auditEnabled, v => change("auditEnabled", v))}
+            <details className="email-advanced"><summary>Advanced delivery options — for IT</summary>
+              {choice("email-work-inbox", "Use my work email for alerts and summaries", "Turn this off to send alerts or summaries to different people.", workInbox, v => { setWorkInbox(v); if (v) { setConfig({ ...config, alerts: config.replyTo ? [config.replyTo] : [], digests: config.replyTo ? [config.replyTo] : [] }); setDirty(true); setConfirm(false); } })}
+              {!workInbox && <div className="email-grid">{recipients("alerts", "Alert recipients")}{recipients("digests", "Summary recipients")}</div>}
+              <div className="email-grid">{text("cooldownMinutes", "Wait between similar alerts (minutes)", "number")}{text("hourlyLimit", "Maximum alert emails per hour", "number")}
+                <label className="email-field">Scheduled reports to IT<select disabled={!config.auditEnabled} value={config.auditSchedule} onChange={e => change("auditSchedule", e.target.value)}><option value="off">Off — send reports manually</option><option value="daily">Daily</option><option value="weekly">Weekly</option></select></label>
+                {text("auditHours", "Hours included in scheduled reports", "number")}{text("hourUTC", "Delivery hour (0–23, UTC)", "number")}
+                <label className="email-field">Weekly delivery day (UTC)<select value={config.weekdayUTC} onChange={e => change("weekdayUTC", Number(e.target.value))}>{["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"].map((v, i) => <option key={v} value={i}>{v}</option>)}</select></label>
+                {text("baseURL", "Sentinel link used in emails", "url")}
+              </div><p>Use real mailboxes for recipients. Demo sign-in addresses are not email inboxes. Live Sentinel links still require access to the clinic’s network and a separate workspace invitation.</p>
+            </details>
+          </section>
+          <div className="email-save-bar"><button type="submit" className="email-primary">{busy ? "Saving..." : "Save email settings"}</button><small>{dirty ? "Save your changes before sending email." : ready ? "Settings are saved for this workspace." : "Save once to finish email setup."}</small></div>
+        </fieldset></form>
+      </details>
+      <div className="email-test-bar"><div><strong>Check it works</strong><p>{ready ? `Send a test to ${settings?.config.replyTo}. Then check that inbox.` : "Save the setup above, then send a test to your work inbox."}</p></div><button disabled={busy || dirty || !ready || !senderReady} onClick={() => void send("test")}>Send test email</button></div>
+      <details className="email-reset"><summary>Clear email setup</summary><p>Clear this workspace’s recipients and notification preferences. Sentinel’s sending account stays connected.</p><button type="button" disabled={busy} onClick={() => setResetEmail(true)}>Reset email settings...</button>
+        {resetEmail && <div className="notice" role="group" aria-label="Confirm email settings reset"><p>Clear this workspace’s recipients and preferences, turn off automatic emails, and cancel emails still waiting to send? Sentinel’s sending account stays connected. Accounts, network data, and past delivery history stay. Submitted emails cannot be recalled.</p><button type="button" disabled={busy} onClick={() => void resetSettings()}>Confirm reset email settings</button>{" "}<button type="button" disabled={busy} onClick={() => setResetEmail(false)}>Cancel</button></div>}
+      </details>
+    </Panel></div>
+    <Panel title="Ask IT to review a report">
+      <p>{confirm ? "Check the details below, then send your report." : "Choose a period and tell IT what you need help with."}</p>
+      {!auditReady && <p className="email-report-help">Add IT’s email and enable “Let me email reports to IT” in <a href="#email-setup">email setup above</a>.</p>}
+      {dirty && <p className="email-report-help">Save your email changes above before sending a report.</p>}
+      <div hidden={!auditReady}>
+      <div hidden={confirm} className="email-report-editor"><div className="email-grid"><label className="email-field">Send report to<select disabled={!auditReady || busy} value={recipient} onChange={e => { setRecipient(e.target.value); setConfirm(false); }}>{!(settings?.config.audits.length) && <option value="">Add IT’s email in setup</option>}{(settings?.config.audits || []).map(v => <option key={v}>{v}</option>)}</select></label>
+        <label className="email-field">Include activity from<select value={range} onChange={e => { setRange(e.target.value); if (e.target.value === "custom") { setStart(localTime(new Date(start))); setEnd(localTime(new Date(end))); } setConfirm(false); }}><option value="24h">Last 24 hours</option><option value="7d">Last 7 days</option><option value="custom">Choose dates</option></select></label>
+      </div>
+      {range === "custom" && <div className="email-grid"><label className="email-field">Report start (your local time)<input type="datetime-local" value={start} onChange={e => { setStart(e.target.value); setConfirm(false); }}/></label><label className="email-field">Report end (your local time)<input type="datetime-local" value={end} onChange={e => { setEnd(e.target.value); setConfirm(false); }}/></label></div>}
+      <label className="email-field">What would you like IT to check?<textarea placeholder="For example: Is this laptop’s new backup traffic expected?" maxLength={4000} value={message} onChange={e => { setMessage(e.target.value); setConfirm(false); }}/></label>
+      {choice("report-invitation", "Include a workspace invitation", "Sentinel creates a private, single-use link and adds it to this email. Expires in 48 hours; the first person to accept receives investigator access.", includeInvite, v => { setIncludeInvite(v); setConfirm(false); })}
+      </div>
+      {!confirm ? <button type="button" className="email-primary" disabled={busy || dirty || !auditReady || !recipient || (range === "custom" && (!start || !end || new Date(start) >= new Date(end)))} onClick={reviewReport}>Review report email</button> : <div className="email-confirmation" role="group" aria-label="Report email review">
+        <h3>Ready to send</h3><dl><dt>To IT</dt><dd>{recipient}</dd><dt>Replies go to you</dt><dd>{settings?.config.replyTo}</dd><dt>Sent from</dt><dd>{settings?.config.from}</dd><dt>Workspace invitation</dt><dd>{includeInvite ? "Included · Investigator access · Single use · Expires in 48 hours" : "Not included"}</dd><dt>Activity period</dt><dd>{new Date(start).toLocaleString()} – {new Date(end).toLocaleString()}</dd></dl>
+        <p>Attachment: network report with saved findings and investigation notes.</p>
+        {message && <p className="email-handoff-preview">{message}</p>}
+        <button type="button" className="email-primary" disabled={busy} onClick={() => void send("audit")}>Send report to IT</button>{" "}<button type="button" disabled={busy} onClick={() => setConfirm(false)}>Keep editing</button>
+      </div>}
+      <p className="email-caption">IT replies go to your work email. An included invitation must be accepted to access the workspace.</p>
+      </div>
     </Panel>
-    <Panel title="Send audit report">
-      <fieldset disabled={busy || dirty || !settings?.config.auditEnabled}>
-        <div className="email-grid">
-          <label>IT audit recipient<select value={recipient} onChange={e => { setRecipient(e.target.value); setConfirm(false); }}>{(settings?.config.audits || []).map(v => <option key={v}>{v}</option>)}</select></label>
-          <label>Report start (your local time)<input type="datetime-local" value={start} onChange={e => { setStart(e.target.value); setConfirm(false); }}/></label>
-          <label>Report end (your local time)<input type="datetime-local" value={end} onChange={e => { setEnd(e.target.value); setConfirm(false); }}/></label>
-        </div>
-        <label>Question or handoff message for IT<textarea maxLength={4000} value={message} onChange={e => { setMessage(e.target.value); setConfirm(false); }} /></label>
-        {!confirm ? <button type="button" disabled={!recipient || !start || !end || new Date(start) >= new Date(end)} onClick={() => { setAuditKey(crypto.randomUUID()); setConfirm(true); }}>Review audit email</button> : <div className="notice">
-          <p>From: {settings?.config.from}<br/>To: {recipient}<br/>Reply-To: {settings?.config.replyTo}<br/>Requested by: {settings?.config.managerName}<br/>Period: {start} to {end} (your local time)</p>
-          <p>Sentinel will generate and attach an HTML audit snapshot, including saved investigation history. IT replies manually through Gmail/Outlook; portal comments are saved separately.</p>
-          <button type="button" onClick={() => void send("audit")}>Confirm and queue audit email</button>{" "}<button type="button" onClick={() => setConfirm(false)}>Cancel</button>
-        </div>}
-      </fieldset>
-      {!settings?.config.auditEnabled && <p>Configure audit recipients and enable audit delivery above first.</p>}
-    </Panel>
-    <Panel title="Email delivery history">
-      <p>Email is tracked separately from webhooks. Accepted means the SMTP server accepted the message, not that it reached the inbox or was read. Uncertain means inspect the mailbox before sending again.</p>
-      <div className="table-wrap"><table><thead><tr><th>Queued</th><th>Type</th><th>To</th><th>Outcome</th><th>Attempts</th><th>Details</th></tr></thead><tbody>{history.map(v => <tr key={v.id}><td>{new Date(v.created * 1000).toLocaleString()}</td><td>{v.kind}</td><td>{v.recipients.join(", ")}</td><td>{v.state}</td><td>{v.attempts}</td><td>{v.error || v.subject}</td></tr>)}</tbody></table></div>
-      {!history.length && <p>No email deliveries queued for this workspace.</p>}
-    </Panel>
-    <Panel title="Automatic alert emails">
-      <p>See which findings were queued for email and why others were skipped. All findings remain available in Alerts. Check Email delivery history above to see whether a queued message was accepted or failed.</p>
-      <p>Automatic emails: {settings?.config.immediate ? "On" : "Off"}. Minimum severity: {settings?.config.minimum || "Not configured"}. Showing the latest 100 recorded checks.</p>
-      <div className="table-wrap"><table><thead><tr><th>Finding</th><th>Severity</th><th>Email action</th><th>Why</th></tr></thead><tbody>{outcomes.map(v => <tr key={v.finding}><td><a title={v.finding} href={`/?workspace=${encodeURIComponent(portalSession()?.workspace || "")}&finding=${encodeURIComponent(v.finding)}`}>{findingLabel(v.finding)}</a><small className="faint"> {v.finding.slice(-8)}</small></td><td>{v.risk}</td><td>{emailAction[v.outcome] || v.outcome.replaceAll("_", " ")}</td><td>{emailReason(v)}</td></tr>)}</tbody></table></div>
-      {!outcomes.length && <p>{settings?.config.immediate ? "No findings have been checked for automatic email yet." : "Automatic alert emails are off. Enable immediate finding emails above and save to start checking findings."}</p>}
+    <Panel title="Email activity">
+      <details className="email-activity"><summary>Sent emails <span>{history.length}</span></summary><p>“Accepted” means the email provider accepted the message. Check the recipient’s inbox to confirm arrival. For an uncertain result, check the inbox before trying again.</p>
+        {history.length ? <div className="table-wrap"><table><thead><tr><th>Requested</th><th>Message</th><th>To</th><th>Result</th><th>Details</th></tr></thead><tbody>{history.map(v => <tr key={v.id}><td>{new Date(v.created * 1000).toLocaleString()}</td><td>{v.kind === "audit" ? "IT report" : v.kind === "test" ? "Test email" : v.kind === "alert" ? "Finding alert" : "Summary"}</td><td>{v.recipients.join(", ")}</td><td>{v.state === "accepted" ? "Accepted by provider" : v.state.replaceAll("_", " ")}</td><td>{v.error || v.subject}</td></tr>)}</tbody></table></div> : <p>No emails requested yet. Start with a test email above.</p>}
+      </details>
+      <details className="email-activity"><summary>Why some alerts weren’t emailed <span>{outcomes.length}</span></summary><p>All findings stay in Alerts. Email rules decide which ones need a separate message.</p><p>Automatic alerts: {settings?.config.immediate ? "On" : "Off"}. Next summary: {scheduled(settings?.nextDigest || 0)}. Next scheduled IT report: {scheduled(settings?.nextAudit || 0)}.</p>
+        {outcomes.length ? <div className="table-wrap"><table><thead><tr><th>Finding</th><th>Severity</th><th>Email action</th><th>Why</th></tr></thead><tbody>{outcomes.map(v => <tr key={v.finding}><td><a title={v.finding} href={`/?workspace=${encodeURIComponent(portalSession()?.workspace || "")}&finding=${encodeURIComponent(v.finding)}`}>{findingLabel(v.finding)}</a></td><td>{v.risk}</td><td>{emailAction[v.outcome] || v.outcome.replaceAll("_", " ")}</td><td>{emailReason(v)}</td></tr>)}</tbody></table></div> : <p>{settings?.config.immediate ? "No new findings have been checked for email yet." : "Automatic alerts are off. Enable them in email setup if you want an email for new important findings."}</p>}
+      </details>
     </Panel>
   </section>;
 }

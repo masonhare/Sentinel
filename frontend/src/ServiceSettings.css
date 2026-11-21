@@ -1,0 +1,30 @@
+.settings-page {width:100%;max-width:1120px;margin:0 auto;display:grid;gap:20px;min-width:0;}
+.settings-network {border:1px solid var(--border);border-radius:12px;background:var(--surface);overflow:hidden;}
+.settings-row {display:flex;justify-content:space-between;align-items:center;gap:20px;padding:20px 24px;}
+.settings-row h2 {font-size:16px;margin:0 0 6px;font-weight:600;}
+.settings-row p {font-size:13px;color:var(--text-secondary);margin:0;line-height:1.5;}
+.settings-row small {font-size:12px;color:var(--text-secondary);display:block;margin-top:5px;}
+.settings-status-pill {font-size:12px;padding:6px 10px;border-radius:20px;background:#24313b;color:#b7cad6;white-space:normal;}
+.settings-status-pill.connected {background:#12372f;color:#8de4d2;}
+.settings-reset {border-top:1px solid var(--border);}
+.settings-page button {font-size:13px;padding:7px 12px;min-height:32px;}
+.settings-row>div:last-child:not(:first-child),.settings-row>button {flex-shrink:0;}
+.settings-reset form {margin:0 24px 20px;padding:18px;border:1px solid #83564c;border-radius:8px;background:#291d1c;font-size:13px;}
+.settings-reset form>p {line-height:1.6;}.settings-reset form>p:first-child{margin-top:0;}
+.settings-reset form label {display:grid;gap:8px;margin:16px 0;max-width:360px;}
+.settings-reset form input {width:100%;padding:9px 10px;}
+.settings-reset form .row {display:flex;gap:8px;flex-wrap:wrap;}
+.settings-reset-details {color:var(--text-secondary);margin:12px 0;}.settings-reset-details summary {cursor:pointer;}
+.settings-page .email-settings {max-width:none;margin:0;gap:20px;}
+.settings-page .email-settings .panel {padding:24px;}.settings-page .email-settings .panel>h2{font-size:18px;margin-top:0;}
+@media(max-width:600px){.settings-row{padding:16px;gap:12px;flex-wrap:wrap;}.settings-status-pill{font-size:11px;}.settings-page .email-settings .panel{padding:16px;}.settings-reset form{margin:0 16px 16px;padding:14px;}}
+
+.discovery-settings fieldset{border:0;padding:0;margin:0;min-width:0;}
+.discovery-settings fieldset .settings-row{border-top:1px solid var(--border);}
+.discovery-settings label{font-size:14px;font-weight:600;}
+.discovery-settings input[type="text"],.discovery-settings select{width:220px;max-width:100%;padding:8px 10px;border:1px solid var(--border);border-radius:6px;background:var(--bg);color:var(--text-primary);font-size:13px;}
+.discovery-settings input[type="checkbox"]{width:17px;height:17px;accent-color:var(--accent);flex-shrink:0;}
+.discovery-help{margin:0;padding:0 24px 16px;font-size:12px;color:var(--text-secondary);line-height:1.5;}
+.discovery-actions{display:flex;gap:10px;align-items:center;flex-wrap:wrap;padding:16px 24px;border-top:1px solid var(--border);}
+.discovery-actions small{font-size:12px;color:var(--text-secondary);}.discovery-settings [role="alert"]{color:#ffb4a8;}
+@media(max-width:600px){.discovery-settings input[type="text"],.discovery-settings select{width:100%;}.discovery-actions{padding:16px;}.discovery-help{padding:0 16px 16px;}}

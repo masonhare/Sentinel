@@ -2,32 +2,57 @@
 
 ## Configure and verify the sender
 
-Use the account portal (`start-portal.cmd`), sign in as the workspace owner, select
-the intended workspace, and open **Settings > Email delivery & audit reports**.
-This does not configure the legacy standalone launcher's webhook dispatcher.
+Launch Sentinel with `start.cmd` (or `start.cmd --demo-seed` for isolated demo
+accounts and data), sign in as the workspace owner, and open **Settings > Email
+alerts & IT reports**. Email setup appears below the other Settings sections.
 
-For a controlled Gmail demo, create/use a dedicated Gmail sender you control.
-Enable Google 2-Step Verification and create an app password if available for the
-account. Enter it privately in the website, never in chat, Jira or Git. Some account
-policies do not permit app passwords. Instructions:
+Sentinel always sends as **sentinelnet.noreply@gmail.com**, displayed as Sentinel.
+The service operator owns the SMTP connection and app password. Managers cannot
+view, replace or remove those credentials, including through the settings API.
+Managers enter only their real work email, IT recipients, names and notification
+preferences. Replies go to the manager's work email through Reply-To.
+
+The sender is shared by real and demo launches; accounts, recipients, notification
+preferences and network data remain separate. Starting a demo does not enable any
+automatic email channel or copy real recipient addresses.
+
+### Operator setup and recovery
+
+Normal `start.cmd` and `start.cmd --demo-seed` launches load the encrypted sender
+from `.sentinel/email/sender.json` with `.sentinel/email/sender.key`. Both are
+private local files ignored by Git. Back them up together. Never distribute them
+with the application. A recipient or manager never needs the Gmail app password.
+
+On first setup, Sentinel can migrate the existing encrypted credential for the
+exact Sentinel Gmail mailbox from the local real/demo portal database. Other
+sending accounts are not imported. To prepare the store without running the
+portal or sending mail, use `go run ./cmd/sentinel-email-setup`.
+
+For a new installation or rotation, the operator supplies
+`SENTINEL_SENDER_APP_PASSWORD` privately to the portal/launcher process once.
+Sentinel encrypts and persists it in the operator store. Remove the environment
+variable after provisioning. Do not put it in source files, scripts, chat or Jira.
+A normal Gmail sign-in password is not an app password:
 https://support.google.com/mail/answer/185833
 
-Choose **Use Gmail SMTP settings** (`smtp.gmail.com`, port 587, required STARTTLS).
-Use the complete sender address as SMTP username and From. Ordinary Gmail passwords
-are not the app password. Your provider must permit the configured sender; Sentinel
-cannot grant permission to impersonate a different address. Other SMTP providers
-can use required STARTTLS or implicit TLS with hostname/certificate verification.
-There is no plaintext or certificate-bypass option in the production sender.
+The standalone portal supports `--email-sender-dir` for an operator-controlled
+location. If no service credential is available, managers may still save their
+preferences, but sending is disabled with an operator-setup message. The service
+never falls back to a workspace's sending account.
 
-Enter the requesting manager name/work Reply-To, monitored network name, explicit
-alert/digest/audit recipients, and a recipient-reachable portal origin. Use your LAN
-HTTPS address for LAN recipients. Localhost links work only on the portal computer;
-an invitation does not make a private installation publicly accessible.
+### Manager setup
 
-Keep automatic channels off during initial setup. Save settings and choose **Send
-test email to manager**. The test goes only to the configured manager Reply-To
-address. Check history for mail-server acceptance, then inspect the actual inbox
-and spam folder. Acceptance alone does not prove inbox placement or reading.
+Enter your work email and IT support email, then choose important alerts, a
+regular summary, and reports to IT. Sentinel reuses the signed-in manager name
+and workspace name; expand **Names shown in emails** to change them. The sign-in
+address is not assumed to be a working email inbox.
+
+Save and choose **Check it works > Send test email**. Check the manager's inbox and
+spam folder. Under **Email activity**, expand **Sent emails** to inspect provider
+acceptance; acceptance alone does not prove inbox placement or reading.
+Saved preferences collapse on return so the report form is easier to reach.
+Resetting preferences clears only this workspace's recipients, options and pending
+messages; the shared sender remains configured.
 
 After the test succeeds, independently enable the desired channels. Investigators
 and users outside the workspace cannot read sender settings/history or send mail.
@@ -40,8 +65,8 @@ An audit recipient need not use the same address as a named investigator account
    through the shared detector, rather than changing a badge to force an email.
 3. Open the received manager alert: inspect From, To, Reply-To, device, severity,
    rationale, detection time and the authorized workspace/finding link.
-4. Investigate and add a question in Sentinel. Open **Send audit report**, choose the
-   period and configured IT recipient, and enter the optional handoff message.
+4. Investigate and add a question in Sentinel. Open **Ask IT to review a report**, choose Last 24 hours, Last 7 days or
+   custom dates, select the IT recipient, and enter the optional question.
 5. Review From/To/Reply-To and dates, then confirm. Sentinel generates and queues a
    fixed HTML audit attachment with the existing report generator and attributed
    investigation history. Later comments do not rewrite an already queued attachment.
@@ -137,7 +162,30 @@ The website previews the intended account/workspace/access before acceptance. A 
 invitation revoked, accepted or expired before submission is recorded as **cancelled**
 and is not sent. Already delivered invitations still obey server-side expiry/revocation.
 
-No automatic invitation is sent when sending an audit or creating a private link. If
+Creating a private link alone does not send email. Audit emails include an invitation
+only when the manager explicitly selects that option. If
 SMTP configuration/queueing fails, the owner sees the error and retains the private
 copyable link. A real inbox is needed for emailed invitations; test account addresses
 without inboxes can continue using a privately copied link.
+
+## Optional invitation in a report email
+
+The IT report form includes **Include a workspace invitation** (off by default).
+Select it, review the recipient and report summary, then confirm **Send report to
+IT**. Sentinel creates a private single-use invitation and includes its acceptance
+link in the same report email. No link must be created or pasted manually.
+The first signed-in person (or new account) to accept gets investigator access;
+the link expires 48 hours after sending is queued. The email inbox can differ from
+the account used to accept, including the clinic demo's Bob IT account.
+
+The invitation and outbox entry are committed together. Failed queueing leaves no
+orphan invitation, and retrying the same request does not create another link.
+Reviewing or editing the form creates neither an invitation nor an email.
+Pending invitations remain visible and revocable under Workspace access.
+
+Audit emails contain no workspace navigation link. Without the option selected,
+they include only the report and reply instructions. With it selected, they also
+include **Accept invitation**. Access starts only after acceptance. A queued
+combined email is cancelled if its invitation is accepted, expires or is revoked
+before submission. The separate **Invite by email** flow remains available for
+invitations restricted to a specific account.

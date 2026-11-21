@@ -16,9 +16,6 @@ func TestSimulationRunsProductionDiscoveryEngine(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	path := filepath.Join(t.TempDir(), "discovery.db")
-	if err := demo.Seed(ctx, path, time.Now()); err != nil {
-		t.Fatal(err)
-	}
 	a, err := app.New(demo.SafeConfig(config.Config{Port: 8080}, path))
 	if err != nil {
 		t.Fatal(err)
@@ -42,8 +39,8 @@ func TestSimulationRunsProductionDiscoveryEngine(t *testing.T) {
 		if s.SweepTotal == 254 && s.SweepCompleted > 0 && s.SweepCompleted < 254 {
 			sawProgress = true
 		}
-		if !s.SweepFinishedAt.IsZero() && s.ProbesCompleted == 12 && s.ProbesPending == 0 {
-			if !sawProgress || s.Engine != "native" || s.SweepCompleted != 254 || s.Hosts != 12 || s.ProbesPending != 0 {
+		if !s.SweepFinishedAt.IsZero() && s.ProbesCompleted == 2 && s.ProbesPending == 0 {
+			if !sawProgress || s.Engine != "native" || s.SweepCompleted != 254 || s.Hosts != 2 || s.ProbesPending != 0 {
 				t.Fatalf("production discovery progress missing: %+v", s)
 			}
 			p := a.Learning().DeviceProfile("10.77.0.11")
@@ -89,20 +86,20 @@ func TestNewArrivalsAreIdentifiedWithoutRestartingCompletedSearch(t *testing.T) 
 	}
 	wait(func() bool {
 		s := a.Learning().DiscoveryReport()
-		return !s.SweepFinishedAt.IsZero() && s.ProbesCompleted == 3 && s.ProbesPending == 0
+		return !s.SweepFinishedAt.IsZero() && s.ProbesCompleted == 0 && s.ProbesPending == 0
 	})
-	if a.Learning().DiscoveryReport().Hosts != 3 {
-		t.Fatal("initial sweep did not discover the three discovery-only endpoints")
+	if a.Learning().DiscoveryReport().Hosts != 0 {
+		t.Fatal("initial sweep did not discover the empty initial inventory")
 	}
 	initial := a.Learning().DiscoveryReport()
 	if initial.SweepReason != "initial" || !initial.NextSweepAt.After(initial.SweepFinishedAt) {
 		t.Fatalf("initial search must publish its reason and next schedule: %+v", initial)
 	}
-	elapsed.Store(8)
+	elapsed.Store(45)
 	_, _ = source.Collect(ctx)
 	wait(func() bool {
 		s := a.Learning().DiscoveryReport()
-		return len(s.ActiveTargets) > 0 && s.ProbesPending == 9
+		return len(s.ActiveTargets) > 0 && s.ProbesPending == 5
 	})
 	// Pending addresses have no supplied name/model answers yet. Slow replies
 	// must leave genuine queued and active work visible over a UI update cycle.
@@ -115,12 +112,27 @@ func TestNewArrivalsAreIdentifiedWithoutRestartingCompletedSearch(t *testing.T) 
 	}
 	wait(func() bool {
 		s := a.Learning().DiscoveryReport()
-		return s.BatchCompleted == 9 && s.ProbesPending == 0
+		return s.BatchCompleted == 5 && s.ProbesPending == 0
 	})
-	if state := a.Learning().DiscoveryReport(); state.SweepPass != initial.SweepPass || state.SweepReason != "initial" || !state.SweepFinishedAt.Equal(initial.SweepFinishedAt) || state.Hosts != 3 {
+	if state := a.Learning().DiscoveryReport(); state.SweepPass != initial.SweepPass || state.SweepReason != "initial" || !state.SweepFinishedAt.Equal(initial.SweepFinishedAt) || state.Hosts != 0 {
 		t.Fatalf("direct identification incorrectly restarted or rewrote the completed subnet search: %+v", state)
 	}
 	if p := a.Learning().DeviceProfile("10.77.0.11"); p.Checked.IsZero() || discovery.Classify(p.Name, p.Fingerprint, p.Ports, "").Category != "Printer" {
 		t.Fatalf("new arrival was not identified directly: %+v", p)
+	}
+}
+
+func TestDemoSearchHonorsSubnetScope(t *testing.T) {
+	source := &demo.Source{}
+	search := source.DiscoveryInputs().Search
+	total := 0
+	found := search(context.Background(), []string{"10.77.0.128/30"}, func(done, n int) { total = n })
+	if total != 2 {
+		t.Fatalf("expected only requested fixture addresses checked, got %d", total)
+	}
+	for _, e := range found {
+		if e.IP != "10.77.0.129" && e.IP != "10.77.0.130" {
+			t.Fatal("out-of-scope result", e.IP)
+		}
 	}
 }

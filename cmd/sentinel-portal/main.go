@@ -15,6 +15,7 @@ import (
 	"os/signal"
 	"path/filepath"
 	"project-sentinel/internal/cleanup"
+	"project-sentinel/internal/domaincert"
 	"strconv"
 	"strings"
 	"syscall"
@@ -69,13 +70,16 @@ func main() {
 func run() error {
 	address := flag.String("listen", "127.0.0.1:8080", "portal listen address; HTTPS required beyond loopback")
 	lanAddress := flag.String("lan-listen", "", "optional additional private LAN HTTPS listener sharing the same portal and database")
+	portalHostname := flag.String("portal-hostname", "", "browser-trusted DuckDNS hostname for this private LAN portal")
 	probeAddress := flag.String("lan-probe-listen", "", "optional temporary private-LAN HTTP connectivity check; serves no portal data or accounts")
 	dir := flag.String("data-dir", ".sentinel-portal", "new dedicated portal data directory; never automatically imports sentinel.db")
+	senderDir := flag.String("email-sender-dir", ".sentinel/email", "operator-owned Sentinel sender credential directory")
 	static := flag.String("static-dir", "frontend/dist", "built website directory")
 	cert := flag.String("tls-cert", "", "TLS certificate for LAN access")
 	key := flag.String("tls-key", "", "TLS private key for LAN access")
 	desktopCredential := flag.String("desktop-credential-file", "", "launcher-managed local collector pairing file")
 	desktopMode := flag.String("desktop-mode", "live", "launcher collection mode: live or demo")
+	demoAccounts := flag.Bool("demo-accounts", false, "initialize dedicated demo accounts; only valid with desktop-mode demo")
 	recoverEmail := flag.String("recover-account", "", "offline operator recovery; read new password from SENTINEL_RECOVERY_PASSWORD and revoke sessions")
 	disableEmail := flag.String("disable-account", "", "offline operator action to disable an account")
 	importDatabase := flag.String("import-database", "", "offline explicit snapshot import; source remains unchanged")
@@ -116,6 +120,14 @@ func run() error {
 		return e
 	}
 	defer cleanup.Close(s)
+	if *demoAccounts {
+		if *desktopMode != "demo" {
+			return errors.New("demo-accounts requires desktop-mode demo")
+		}
+		if e := s.SeedDemoAccounts(context.Background(), *dir, *desktopCredential); e != nil {
+			return e
+		}
+	}
 	if *disableEmail != "" {
 		return s.Disable(context.Background(), *disableEmail)
 	}
@@ -143,6 +155,9 @@ func run() error {
 		if !loopback || err != nil || lanIP == nil || !lanIP.IsPrivate() || *cert == "" {
 			return errors.New("--lan-listen requires a private LAN IP, a loopback primary listener, and TLS certificate/key")
 		}
+	}
+	if *portalHostname != "" && (*lanAddress == "" || !domaincert.ValidHostname(*portalHostname)) {
+		return errors.New("portal-hostname requires a private LAN HTTPS listener and registered DuckDNS hostname")
 	}
 	if *probeAddress != "" {
 		host, _, err := net.SplitHostPort(*probeAddress)
@@ -266,8 +281,13 @@ func run() error {
 	defer cleanup.Close(p)
 	p.DesktopCredentialFile = *desktopCredential
 	p.DesktopMode = *desktopMode
+	p.DemoAccounts = *demoAccounts
 	if *lanAddress != "" {
 		p.PublicURL = "https://" + *lanAddress
+		if *portalHostname != "" {
+			_, port, _ := net.SplitHostPort(*lanAddress)
+			p.PublicURL = "https://" + net.JoinHostPort(*portalHostname, port)
+		}
 	} else if !loopback && *cert != "" {
 		p.PublicURL = "https://" + *address
 	}
@@ -278,8 +298,14 @@ func run() error {
 	if e != nil {
 		return fmt.Errorf("email service: %w", e)
 	}
+	if e = emails.ConfigureManagedSender(*senderDir, ".sentinel-portal", ".sentinel/demo/portal", *dir); e != nil {
+		return fmt.Errorf("service sender: %w", e)
+	}
+	if !emails.SenderReady() {
+		fmt.Println("Sentinel email sender needs operator setup; workspace preferences remain available.")
+	}
 	p.Email = emails
-	if *desktopCredential != "" {
+	if *desktopCredential != "" && !*demoAccounts {
 		if e = p.ConsolidateDesktopWorkspaces(context.Background()); e != nil {
 			return fmt.Errorf("desktop workspace: %w", e)
 		}
@@ -288,10 +314,8 @@ func run() error {
 	go func() { defer close(emailDone); emails.Run(ctx) }()
 	defer func() { stop(); <-emailDone }()
 	var lan *http.Server
-	p.DesktopCredentialFile = *desktopCredential
-	p.DesktopMode = *desktopMode
 	if *lanAddress != "" {
-		lan = &http.Server{Addr: *lanAddress, Handler: p, ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 30 * time.Second, WriteTimeout: 35 * time.Second, IdleTimeout: 60 * time.Second, TLSConfig: &tls.Config{MinVersion: tls.VersionTLS12}}
+		lan = &http.Server{Addr: *lanAddress, Handler: p, ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 30 * time.Second, WriteTimeout: 35 * time.Second, IdleTimeout: 60 * time.Second, TLSConfig: portal.ReloadingTLSConfig(*cert, *key)}
 	}
 	scheme := "http"
 	if *cert != "" && lan == nil {
