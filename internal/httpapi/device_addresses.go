@@ -3,16 +3,13 @@ package httpapi
 import (
 	"net"
 	"project-sentinel/internal/discovery"
+	"project-sentinel/internal/netutil"
 	"sort"
 	"strings"
 )
 
 func endpointMAC(raw string) string {
-	mac, err := net.ParseMAC(raw)
-	if err != nil || len(mac) != 6 || mac[0]&1 != 0 || mac.String() == "00:00:00:00:00:00" {
-		return ""
-	}
-	return mac.String()
+	return netutil.UnicastMAC(raw)
 }
 
 // Modified EUI-64 reverses the U/L bit and inserts ff:fe into a 48-bit MAC

@@ -1,3 +1,4 @@
+import {createRun} from './runtime-paths.mjs';
 import { spawn, spawnSync } from 'node:child_process';
 import { mkdirSync, writeFileSync, readFileSync, readdirSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
@@ -82,7 +83,7 @@ async function smoke(native, output) {
 
 export async function main(args=process.argv.slice(2)) {
   const options=releaseOptions(args);
-  const output=join(root,'.sentinel',`release-week8-${new Date().toISOString().replaceAll(/[:.]/g,'-')}-${process.pid}`);
+  const output=createRun(root,'checks','release-week8');
   mkdirSync(output,{recursive:true});
   const report={schemaVersion:2,checkedAt:new Date().toISOString(),platform:{os:process.platform,arch:process.arch,logicalCPUs:os.cpus().length,node:process.version},steps:[],docker:options.skipDocker?'skipped':'pending',complete:false,physicalHardwareTested:false};
   const persist=()=>writeFileSync(join(output,'release.json'),JSON.stringify(report,null,2));
@@ -91,6 +92,8 @@ export async function main(args=process.argv.slice(2)) {
   try {
     if(!options.skipDocker)await step('Docker preflight',()=>execute('docker',['info']));
     await step('Toolchain versions',()=>{report.platform.go=execute('go',['version']).trim();});
+    await step('Go formatting',()=>{if(execute('gofmt',['-l','internal','cmd']).trim())throw new Error('Go source needs gofmt');});
+    await step('Go static analysis',()=>execute('go',['vet','./...']));
     const tests=readdirSync(join(root,'scripts')).filter(name=>name.endsWith('.test.mjs')).map(name=>'scripts/'+name);
     await step('JavaScript regression checks',()=>execute(process.execPath,['--test',...tests]));
     await step('Go regression checks',()=>execute('go',['test','-count=1','-timeout','5m','./...']));

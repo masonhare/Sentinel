@@ -110,12 +110,12 @@ func WithAlertDispatcher(d *alert.Dispatcher) Option {
 	}
 }
 
-// WithAlertSink adds a notification sink to the operational alert dispatcher.
 // WithAnalysisClock supplies an explicit replay clock; production uses wall time.
 func WithAnalysisClock(clock func() time.Time) Option {
 	return func(a *App) { a.analysisClock = clock }
 }
 
+// WithAlertSink adds a notification sink to the operational dispatcher.
 func WithAlertSink(s alert.Sink) Option {
 	return func(a *App) {
 		if a.alertDispatcher != nil && s != nil {
@@ -487,6 +487,7 @@ func (a *App) Collector() collect.Collector {
 	return a.collector
 }
 
+// Learning returns the configured live learning service when available.
 func (a *App) Learning() *learning.Service { return a.liveLearning }
 
 // Supervisor returns the configured edge capture supervisor, if any.

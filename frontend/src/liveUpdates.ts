@@ -18,7 +18,7 @@ export function startLiveUpdates(load: () => Promise<unknown>, signal: AbortSign
     if (running) { if (force) queued = true; return; }
     running = true;
     try { await load(); } catch { /* Each view owns its error presentation. */ }
-    finally { running = false; if (queued) { queued = false; void run(); } }
+    finally { running = false; if (queued) { queued = false; void run(true); } }
   };
   if (!subscribers.size) {
     timer = window.setInterval(() => tick(), 1000);

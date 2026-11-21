@@ -1,6 +1,7 @@
 import { startLiveUpdates } from "./liveUpdates";
 import { useEffect, useState } from "react";
 import { applyAuth } from "./api";
+import { portalSession } from "./portalSession";
 
 export default function AuditExport({ start, end }: { start?: string; end?: string }) {
  const [busy, setBusy] = useState(false);
@@ -36,7 +37,7 @@ export default function AuditExport({ start, end }: { start?: string; end?: stri
   } catch (e) { setError(e instanceof Error ? e.message : "Audit export failed"); }
   finally { setBusy(false); }
  };
- return <div><button disabled={busy || !start || !end} onClick={() => void download()}>{busy ? "Exporting audit…" : "Export audit HTML"}</button><small> Overview traffic period + complete findings history · Print → Save as PDF.</small>{" "}<button onClick={() => void checkDigest()}>Check digest schedule</button>
+ return <div><button disabled={busy || !start || !end} onClick={() => void download()}>{busy ? "Exporting audit…" : "Export audit HTML"}</button><small> Overview traffic period + complete findings history · Print → Save as PDF.</small>{" "}{!portalSession() && <button onClick={() => void checkDigest()}>Check digest schedule</button>}
  {digest && <p role="status">{digest.enabled ? `Digest enabled · next due ${new Date(digest.nextDue).toLocaleString()} · last successful delivery ${digest.lastSent.startsWith("0001") ? "none" : new Date(digest.lastSent).toLocaleString()} · failures ${digest.failures}. ${digest.lastError || ""}` : "Scheduled digest is disabled. Configure SENTINEL_DIGEST_WEBHOOK_URL and restart to enable weekly reports."}</p>}
  {error && <p role="alert">{error}</p>}</div>;
 }

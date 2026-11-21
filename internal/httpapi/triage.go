@@ -12,6 +12,7 @@ import (
 	"project-sentinel/internal/core"
 )
 
+// ChangeReviewer exposes the shared finding-review contract to HTTP handlers.
 type ChangeReviewer = core.ChangeReviewer
 
 // RegisterTriage adds partial review updates alongside RegisterChanges' read routes.

@@ -64,11 +64,11 @@ StreamingBuffer (10k ceiling) ──► Stored Observations (SQLite WAL)
 ```
 
 **Script**:
-> *"Sentinel is designed for turnkey operation. With a single command, `.\start.cmd --demo-seed`, Sentinel provisions a clean, isolated SQLite database, compiles the backend, and opens our web dashboard at `http://127.0.0.1:8080/`.*
+> *"Sentinel is designed for turnkey operation. With a single command, `.\start.cmd --demo-seed`, Sentinel starts its shared portal and a separate simulation collector, builds the website, and opens `http://127.0.0.1:8083/`. Accounts and saved evidence persist across launches.*
 >
-> *Notice that unlike a static mockup, this is the **production application engine running an isolated progressive timeline**. The database starts completely empty. There are no pre-seeded baselines, no manufactured alerts, and no live network hooks. We clearly label the synthetic source in the global provenance banner."*
+> *Notice that unlike a static mockup, this is the **production application engine running an isolated progressive timeline**. A newly connected simulation source starts empty, and profiles require operator approval. Restarting retains existing evidence. The simulation does not capture real network traffic. We clearly label the synthetic source in the global provenance banner."*
 
-**Visual**: Highlight the browser dashboard loading at `http://127.0.0.1:8080/`. Point out that the initial state is empty and clean.
+**Visual**: Show sign-in at `http://127.0.0.1:8083/`, then select the simulation workspace. On first connection, sign in on the host computer and your owned workspace connects automatically. Explain whether this is a new source or saved history.
 
 ---
 
@@ -154,7 +154,7 @@ StreamingBuffer (10k ceiling) ──► Stored Observations (SQLite WAL)
 
 | Scenario | Symptom | Immediate Contingency Procedure |
 | :--- | :--- | :--- |
-| **Port Conflict** | Port 8080 or 5173 reported in use | Stop any previous launcher process: `taskkill /F /IM sentinel.exe` and `taskkill /F /IM node.exe`. Run `.\start.cmd --demo-seed` again. |
+| **Port Conflict** | Port 8083 reported in use | Stop the previous Sentinel launcher with Ctrl+C in its terminal, then run `.\start.cmd --demo-seed` again. Do not stop unrelated Node processes. |
 | **Wi-Fi Promiscuous Block** | No packets captured in live mode | Switch immediately to seeder mode: `.\start.cmd --demo-seed`. Explain that university/corporate Wi-Fi networks frequently enforce client isolation, which seeder mode bypasses. |
 | **AI Provider Timeout / No Internet** | Explanation generation takes >2s or fails | Sentinel automatically falls back to deterministic local reasoning. The UI clearly displays `LOCAL TEMPLATE` and `fallback: true`. Explain this as an intentional resilience feature. |
 | **Docker Engine Not Running** | Cannot demonstrate live container | Point to the verified test report under `.sentinel/release-week8-*/release.json` and explain that Sentinel compiles to a single, zero-dependency static Go binary that runs natively without Docker. |
@@ -167,7 +167,7 @@ Sentinel provides two seeder modes tailored for evaluation and presentations:
 
 ### 1. Progressive Live Simulation (`.\start.cmd --demo-seed`)
 - **Use Case**: Live 10-minute defense walkthrough.
-- **Behavior**: Starts with an empty database at `http://127.0.0.1:8080/`. Devices arrive along a progressive timeline (9 endpoints in the first 6 seconds, up to 72 endpoints over 15 minutes).
+- **Behavior**: Uses a separate persistent simulation database through the shared portal at `http://127.0.0.1:8083/`; a new source starts empty. Devices arrive along a progressive timeline (9 endpoints in the first 6 seconds, up to 72 endpoints over 15 minutes).
 - **Engine**: Executes the real discovery engine, real classifier, real learning pipeline, real multi-rule anomaly detector, and real risk assignment policy. Only the underlying packet stream is synthetic.
 - **Storage**: Automatically provisions a temporary, isolated SQLite database under `.sentinel/demo-defense-*/demo.db`. User live databases are untouched.
 

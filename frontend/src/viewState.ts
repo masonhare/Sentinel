@@ -40,6 +40,8 @@ function decode<T>(raw: string | null, fallback: T): T {
   try { const value: unknown = JSON.parse(raw || "null"); return compatible(value, fallback) ? value as T : fallback; } catch { return fallback; }
 }
 
+export function readViewSetting<T>(key: string, fallback: T): T { return decode(read(key), fallback); }
+
 // Persist choices, not loading/error flags. Storage failure leaves a working UI.
 export function useViewState<T>(key: string, fallback: T): [T, Dispatch<SetStateAction<T>>] {
   const raw = useSyncExternalStore(subscribe, () => read(key), () => null);
@@ -64,13 +66,13 @@ export function useViewRestoration(view: string) {
     const save = () => {
       if (restoring) return;
       const regions: Record<string, { top: number; left: number }> = {};
-      document.querySelectorAll<HTMLElement>("[data-view-scroll], .table-wrap, dialog").forEach((element, index) => { regions[element.dataset.viewScroll || `region-${index}`] = { top: element.scrollTop, left: element.scrollLeft }; });
+      document.querySelectorAll<HTMLElement>("[data-view-scroll], .table-wrap, dialog:not(.workspace-access-dialog)").forEach((element, index) => { regions[element.dataset.viewScroll || `region-${index}`] = { top: element.scrollTop, left: element.scrollLeft }; });
       try { sessionStorage.setItem(key, JSON.stringify({ window: window.scrollY, regions })); } catch { /* Storage disabled */ }
     };
     const restore = () => {
       if (!restoring) return;
       window.scrollTo(0, Number.isFinite(stored.window) ? stored.window! : 0);
-      document.querySelectorAll<HTMLElement>("[data-view-scroll], .table-wrap, dialog").forEach((element, index) => { const position = stored.regions?.[element.dataset.viewScroll || `region-${index}`]; element.scrollTop = position?.top || 0; element.scrollLeft = position?.left || 0; });
+      document.querySelectorAll<HTMLElement>("[data-view-scroll], .table-wrap, dialog:not(.workspace-access-dialog)").forEach((element, index) => { const position = stored.regions?.[element.dataset.viewScroll || `region-${index}`]; element.scrollTop = position?.top || 0; element.scrollLeft = position?.left || 0; });
     };
     const finish = () => { restoring = false; observer.disconnect(); save(); };
     const observer = new MutationObserver(restore);

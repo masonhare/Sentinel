@@ -1,3 +1,4 @@
+import {createRun} from './runtime-paths.mjs';
 // Live feature verifier: no presentation seeding, no user database modifications.
 import {spawn} from 'node:child_process';
 import {createServer} from 'node:http';
@@ -6,7 +7,7 @@ import {resolve,join} from 'node:path';
 import {setTimeout as sleep} from 'node:timers/promises';
 const root=resolve(import.meta.dirname,'..');
 const capture=process.argv.includes('--capture');
-const out=join(root,'.sentinel',`live-check-${Date.now()}`);mkdirSync(out,{recursive:true});
+const out=createRun(root,'checks','live-check');mkdirSync(out,{recursive:true});
 const cleanEnvironment={...process.env};for(const key of Object.keys(cleanEnvironment))if(key.startsWith('SENTINEL_'))delete cleanEnvironment[key];delete cleanEnvironment.GOOS;delete cleanEnvironment.GOARCH;
 const result={checkedAt:new Date().toISOString(),automated:false,physicalLoopbackCapture:'not requested',wholeNetworkCaptureVerified:false,steps:[]};
 async function run(command,args,env=cleanEnvironment,timeout=300000){

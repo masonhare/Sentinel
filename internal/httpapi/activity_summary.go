@@ -7,6 +7,7 @@ import (
 	"project-sentinel/internal/core"
 )
 
+// ActivitySummaryHandler serves a bounded device activity summary.
 func ActivitySummaryHandler(reader core.ObservationReader) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		if !readMethod(w, r) {

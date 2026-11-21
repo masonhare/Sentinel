@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"project-sentinel/internal/cleanup"
 	"strings"
 
 	_ "modernc.org/sqlite"
@@ -56,7 +57,7 @@ func OpenSQLiteBaselineStore(ctx context.Context, path string) (*SQLiteBaselineS
 			ON baseline_snapshots(device_id, format_version)`)
 	}
 	if err != nil {
-		db.Close()
+		cleanup.Close(db)
 		return nil, fmt.Errorf("initialize baseline database: %w", err)
 	}
 	return &SQLiteBaselineStore{
@@ -142,4 +143,5 @@ func getBaselineSQL(ctx context.Context, q sqlReader, deviceID string) (core.Bas
 	return snapshot, nil
 }
 
+// SnapshotSource identifies the database used for consistent audit snapshots.
 func (s *SQLiteBaselineStore) SnapshotSource() string { return s.path }

@@ -9,6 +9,7 @@ import (
 	"project-sentinel/internal/health"
 )
 
+// Readiness provides the service health response.
 type Readiness interface {
 	Health(context.Context) health.Report
 }

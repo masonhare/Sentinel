@@ -5,6 +5,7 @@ import (
 	"project-sentinel/internal/core"
 )
 
+// SetLANScope sets the monitored interface prefixes before collection begins.
 // Configure before registering routes. This scopes the live inventory, not
 // destination evidence or explicit historical queries. Old records are retained.
 func (s *Server) SetLANScope(networks []*net.IPNet) {

@@ -7,6 +7,7 @@ import (
 	"project-sentinel/internal/health"
 )
 
+// StorageDiagnostics returns or contains storage usage and connection statistics.
 func (s *SQLiteObservationStore) StorageDiagnostics(ctx context.Context) (health.StorageDiagnostics, error) {
 	r := health.StorageDiagnostics{Mode: "sqlite", Rows: map[string]int64{}, VacuumStatus: "incremental_page_reuse"}
 	var seq int
@@ -47,18 +48,28 @@ func (s *SQLiteObservationStore) StorageDiagnostics(ctx context.Context) (health
 	r.WaitSeconds = stats.WaitDuration.Seconds()
 	return r, nil
 }
+
+// StorageDiagnostics returns or contains storage usage and connection statistics.
 func (s *ObservationMemoryStore) StorageDiagnostics(ctx context.Context) (health.StorageDiagnostics, error) {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 	return health.StorageDiagnostics{Mode: "memory", VacuumStatus: "in_memory", Rows: map[string]int64{"observations": int64(len(s.observations))}}, ctx.Err()
 }
+
+// DatabaseStats returns connection-pool statistics for the backing database.
 func (s *SQLiteBaselineStore) DatabaseStats() sql.DBStats { return s.db.Stats() }
-func (s *SQLiteChangeStore) DatabaseStats() sql.DBStats   { return s.db.Stats() }
+
+// DatabaseStats returns connection-pool statistics for the backing database.
+func (s *SQLiteChangeStore) DatabaseStats() sql.DBStats { return s.db.Stats() }
+
+// RowCount returns the number of records in the memory store.
 func (s *BaselineMemoryStore) RowCount() int64 {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 	return int64(len(s.snapshots))
 }
+
+// RowCount returns the number of records in the memory store.
 func (s *ChangeMemoryStore) RowCount() int64 {
 	s.mu.RLock()
 	defer s.mu.RUnlock()

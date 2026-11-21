@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"net/http"
+	"project-sentinel/internal/timeutil"
 	"strings"
 	"time"
 
@@ -22,11 +23,8 @@ func observationJSON(o core.Observation) observationResponse {
 }
 
 func parseObservationTimestamp(s string) (time.Time, error) {
-	if t, err := time.Parse(time.RFC3339Nano, s); err == nil {
-		return t.UTC(), nil
-	}
-	if t, err := time.Parse(time.RFC3339, s); err == nil {
-		return t.UTC(), nil
+	if t, err := timeutil.ParseTimestamp(s); err == nil {
+		return t, nil
 	}
 	if t, err := time.Parse("2006-01-02T15:04:05", s); err == nil {
 		return t.UTC(), nil

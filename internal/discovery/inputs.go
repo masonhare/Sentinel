@@ -19,6 +19,7 @@ type Inputs struct {
 	Local     func(context.Context, []*net.IPNet) []Evidence
 }
 
+// RunWithInputs runs discovery using the supplied observation and probe inputs.
 func RunWithInputs(ctx context.Context, devices core.DeviceReader, sink Sink, in Inputs) {
 	runEngine(ctx, devices, sink, engineDeps{networks: in.Networks, neighbors: in.Neighbors,
 		probe: in.Probe, sweepProgress: in.Search, local: in.Local, changes: in.Changes, interval: 30 * time.Second})

@@ -1,3 +1,4 @@
+import {createRun} from './runtime-paths.mjs';
 // Offline synthetic evaluation only; never opens the live database or sends webhooks.
 import { spawnSync } from 'node:child_process';
 import { mkdirSync, writeFileSync, readFileSync } from 'node:fs';
@@ -7,7 +8,7 @@ import { createHash } from 'node:crypto';
 import os from 'node:os';
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
-const output = join(root, '.sentinel', `defense-${new Date().toISOString().replaceAll(':', '-')}-${process.pid}`);
+const output = createRun(root,'checks','defense');
 mkdirSync(output, { recursive: true });
 const commands = [];
 function run(command, args, timeout = 120000) {

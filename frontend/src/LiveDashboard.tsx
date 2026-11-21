@@ -15,6 +15,7 @@ import type {
 import { getOverview } from "./api/client";
 import { AnimatedMetric, Badge, Chart, DeviceStatusWheel, Empty, Panel } from "./ui";
 import { collectorLabel, bytes, date, riskTone } from "./format";
+import { portalSession } from "./portalSession";
 
 export default function LiveDashboard({
   devices,
@@ -125,7 +126,7 @@ export default function LiveDashboard({
     emptyReason = "No flow data is arriving. Restart with start.cmd for desktop capture.";
   } else if (runtime?.collector === "none") {
     emptyReason =
-      "No data source is configured. Start Sentinel with a fixture, PCAP file, or flow log.";
+      (portalSession() ? "No collector configured for this workspace. Viewing or signing into a workspace does not start collection." : "No data source is configured. Start Sentinel with a fixture, PCAP file, or flow log.");
   } else if (devices.length > 0 && anchor === "now") {
     emptyReason =
       "No activity in the last 24 hours. Stored data is older than this window.";
@@ -156,7 +157,7 @@ export default function LiveDashboard({
               Data source: {runtime.collectorLabel || collectorLabel(runtime.collector, runtime.pcapStreaming)}
             </Badge>
           )}
-        <button onClick={onSettings}>Service details</button>
+        <button onClick={onSettings}>Collection settings</button>
       </div>
       {result.error && (
         <div className="notice error" role="alert">
@@ -196,6 +197,7 @@ export default function LiveDashboard({
       </Panel>
       {runtime?.networkCollectionAvailable && <DiscoveryPanel devices={devices} />}
       <AuditExport start={report?.start} end={report?.end} />
+      {portalSession()?.role === "owner" && <button onClick={onSettings}>Email an audit report (Settings)</button>}
       <LearningPanel devices={devices} onDevice={onDevice} />
       <div className="dashboard-grid">
         <section>

@@ -7,6 +7,7 @@ import (
 	"unicode/utf8"
 )
 
+// RiskLevel identifies a finding's severity classification.
 type RiskLevel string
 
 const (
@@ -39,7 +40,8 @@ type NotificationStatus string
 
 const (
 	// NotificationNone indicates no notification was attempted for this finding.
-	NotificationNone           NotificationStatus = "none"
+	NotificationNone NotificationStatus = "none"
+	// NotificationExcludedPolicy marks a finding excluded by notification policy.
 	NotificationExcludedPolicy NotificationStatus = "excluded_policy"
 	// NotificationQueued indicates the notification is queued for dispatch.
 	NotificationQueued NotificationStatus = "queued"
@@ -61,14 +63,14 @@ type Observation struct {
 	ObservedAt  time.Time
 }
 
-// BehavioralChange describes a detected deviation in a device's behavior.
-// RiskAssessment preserves the policy explanation at detection time.
+// RiskAssessment preserves behavioral risk rationale and its scoring policy at detection time.
 type RiskAssessment struct {
 	Policy  string
 	Reason  string
 	Factors []string
 }
 
+// BehavioralChange records a detected deviation and its review evidence.
 type BehavioralChange struct {
 	RiskAssessment *RiskAssessment
 
@@ -201,10 +203,14 @@ func (s NotificationStatus) Valid() bool {
 	}
 }
 
+// MaxNotesLength limits investigation-note length in Unicode characters.
 // Annotation limits count Unicode characters, not bytes.
 const MaxNotesLength = 4000
+
+// MaxReviewedByLength limits reviewer-name length in Unicode characters.
 const MaxReviewedByLength = 200
 
+// ValidateAnnotations checks note and reviewer limits in Unicode characters.
 func ValidateAnnotations(notes, reviewedBy string) error {
 	if !utf8.ValidString(notes) || !utf8.ValidString(reviewedBy) {
 		return errors.New("annotations must be valid UTF-8")

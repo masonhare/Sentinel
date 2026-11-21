@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"project-sentinel/internal/cleanup"
 	"strings"
 	"sync"
 	"time"
@@ -254,7 +255,7 @@ func listChangesSQL(ctx context.Context, q sqlReader) ([]core.BehavioralChange, 
 	if err != nil {
 		return nil, fmt.Errorf("query behavioral changes: %w", err)
 	}
-	defer rows.Close()
+	defer cleanup.Close(rows)
 
 	result := make([]core.BehavioralChange, 0)
 	for rows.Next() {
@@ -325,6 +326,7 @@ const updateReviewSQL = `
  RETURNING id, device_id, summary, risk, status, created_at_unix_nano, updated_at_unix_nano, evidence_json, notes, reviewed_by, notes_updated_at_unix_nano, notification_status, notified_at_unix_nano, notification_error
 `
 
+// UpdateReview merges the supplied review fields into a stored finding.
 // One UPDATE RETURNING statement merges fields and returns its own atomic result,
 // including when another SQLite connection edits the same finding.
 func (s *SQLiteChangeStore) UpdateReview(ctx context.Context, id string, update core.ReviewUpdate, now time.Time) (core.BehavioralChange, error) {
@@ -474,7 +476,7 @@ func migrateChangeAnnotations(ctx context.Context, db *sql.DB) error {
 	if err != nil {
 		return err
 	}
-	defer tx.Rollback()
+	defer cleanup.Rollback(tx)
 	rows, err := tx.QueryContext(ctx, "PRAGMA table_info(behavioral_changes)")
 	if err != nil {
 		return err
@@ -485,13 +487,13 @@ func migrateChangeAnnotations(ctx context.Context, db *sql.DB) error {
 		var name, kind string
 		var fallback any
 		if err := rows.Scan(&cid, &name, &kind, &notnull, &fallback, &pk); err != nil {
-			rows.Close()
+			cleanup.Close(rows)
 			return err
 		}
 		columns[name] = true
 	}
 	err = rows.Err()
-	rows.Close()
+	cleanup.Close(rows)
 	if err != nil {
 		return err
 	}
@@ -515,7 +517,7 @@ func migrateChangeNotifications(ctx context.Context, db *sql.DB) error {
 	if err != nil {
 		return err
 	}
-	defer tx.Rollback()
+	defer cleanup.Rollback(tx)
 	rows, err := tx.QueryContext(ctx, "PRAGMA table_info(behavioral_changes)")
 	if err != nil {
 		return err
@@ -526,13 +528,13 @@ func migrateChangeNotifications(ctx context.Context, db *sql.DB) error {
 		var name, kind string
 		var fallback any
 		if err := rows.Scan(&cid, &name, &kind, &notnull, &fallback, &pk); err != nil {
-			rows.Close()
+			cleanup.Close(rows)
 			return err
 		}
 		columns[name] = true
 	}
 	err = rows.Err()
-	rows.Close()
+	cleanup.Close(rows)
 	if err != nil {
 		return err
 	}
@@ -550,4 +552,5 @@ func migrateChangeNotifications(ctx context.Context, db *sql.DB) error {
 	return tx.Commit()
 }
 
+// SnapshotSource identifies the database used for consistent audit snapshots.
 func (s *SQLiteChangeStore) SnapshotSource() string { return s.path }

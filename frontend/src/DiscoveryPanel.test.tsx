@@ -38,7 +38,7 @@ it("refreshes inventory when another check finishes and explains completed unkno
  await act(async()=>{await vi.advanceTimersByTimeAsync(5000)});
  expect(changed).toHaveBeenCalledTimes(1);
  expect(screen.queryByRole("progressbar",{name:"Device identification checks"})).not.toBeInTheDocument();
- expect(screen.getByText(/12 address checks completed since reset/)).toBeInTheDocument();
+ expect(screen.getByText(/12 address checks completed since discovery restarted/)).toBeInTheDocument();
  expect(screen.getByText(/Unknown means the check finished without enough identifying information/)).toBeInTheDocument();
  expect(screen.queryByRole("progressbar",{name:"Finding additional local devices"})).not.toBeInTheDocument();
  expect(screen.queryByRole("progressbar",{name:"Local network address search"})).not.toBeInTheDocument();
@@ -74,7 +74,7 @@ it("replaces completed history with queued and active progress for newly observe
  const idle={...base,stage:"ready",batchTotal:1,batchCompleted:1,probesCompleted:10,probesPending:0,activeTargets:[],sweepRunning:false};
  const fetch=vi.fn().mockResolvedValue(response(idle));vi.stubGlobal("fetch",fetch);
  const view=render(<DiscoveryPanel/>);await settle();
- expect(screen.getByText(/10 address checks completed since reset/)).toBeInTheDocument();
+ expect(screen.getByText(/10 address checks completed since discovery restarted/)).toBeInTheDocument();
  expect(screen.queryByRole("progressbar")).not.toBeInTheDocument();
  view.rerender(<DiscoveryPanel devices={[device("Identification pending: new address")]}/>);
  expect(screen.getByText("Waiting for identification").nextElementSibling).toHaveTextContent("1");
@@ -123,4 +123,14 @@ it("reopens real identification progress after a completed subnet sweep when an 
  expect(screen.getByText("2 of 2 known addresses checked")).toBeInTheDocument();
  expect(screen.queryByRole("progressbar")).not.toBeInTheDocument();
  expect(screen.getByText("Type still unknown").nextElementSibling).toHaveTextContent("1");
+});
+
+it("explains passive discovery without promising active identification",async()=>{
+ vi.stubGlobal("fetch",vi.fn().mockResolvedValue(response({...base,stage:"passive",sweepRunning:false,probesPending:0})));
+ render(<DiscoveryPanel/>);await settle();expect(screen.getByText("Passive discovery")).toBeInTheDocument();expect(screen.getByText(/Active network searches and service checks are off/)).toBeInTheDocument();expect(screen.queryByText("Waiting for identification")).not.toBeInTheDocument();
+});
+
+it("does not queue addresses outside a restricted discovery subnet",async()=>{
+ vi.stubGlobal("fetch",vi.fn().mockResolvedValue(response({...base,restrictedScope:"10.4.0.0/25",probesPending:0,activeTargets:[]})));
+ render(<DiscoveryPanel devices={[{...device("Identification pending: awaiting check"),deviceId:"10.4.0.200"}]}/>);await settle();expect(screen.getByText("Waiting for identification").nextElementSibling).toHaveTextContent("0");expect(screen.getByText(/Active checks are limited to/)).toHaveTextContent("10.4.0.0/25");
 });

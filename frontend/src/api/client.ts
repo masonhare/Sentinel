@@ -1,4 +1,5 @@
 import { notifyLiveUpdate } from "../liveUpdates";
+import { portalSession } from "../portalSession";
 import type {
   ApiBaseline,
   ApiActivitySummary,
@@ -37,6 +38,13 @@ export function setAuthToken(token: string): void {
 }
 
 export function applyAuth(init?: RequestInit): RequestInit {
+  const portal = portalSession();
+  if (portal) {
+    const headers = new Headers(init?.headers);
+    headers.set("X-Sentinel-Workspace", portal.workspace);
+    headers.set("X-Sentinel-CSRF", portal.csrf);
+    return { ...init, headers, credentials: "same-origin" };
+  }
   const token = getAuthToken();
   if (!token) return init || {};
   const headers = new Headers(init?.headers);

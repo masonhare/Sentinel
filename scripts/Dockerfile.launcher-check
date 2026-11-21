@@ -1,0 +1,20 @@
+# Tooling-only image for the POSIX desktop launcher; not a production image.
+FROM node:22-alpine AS frontend
+WORKDIR /app/frontend
+COPY frontend/package*.json ./
+RUN npm ci
+
+FROM golang:1.26-alpine AS tools
+WORKDIR /build
+COPY go.mod go.sum ./
+RUN go mod download
+
+FROM frontend AS verification
+COPY --from=tools /usr/local/go /usr/local/go
+COPY --from=tools /go/pkg/mod /go/pkg/mod
+ENV PATH="/usr/local/go/bin:${PATH}" GOPATH=/go GOTOOLCHAIN=local GOMAXPROCS=2
+WORKDIR /app
+COPY . .
+RUN chown -R node:node /app
+USER node
+CMD ["sh", "scripts/verify-linux-entry.sh"]

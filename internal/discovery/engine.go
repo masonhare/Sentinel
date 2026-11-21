@@ -36,6 +36,15 @@ func localEvidence(interfaces map[string]LocalInterface, nets []*net.IPNet, prof
 // Each reset gets an independent discovery generation. Cancel and join old
 // workers before starting fresh, rather than reusing their counters or queues.
 func runEngine(ctx context.Context, devices core.DeviceReader, sink Sink, deps engineDeps) {
+	if provider, ok := sink.(interface{ SetDiscoveryNetworks(func() []*net.IPNet) }); ok {
+		provider.SetDiscoveryNetworks(deps.networks)
+	}
+	settings := func() Settings {
+		if provider, ok := sink.(interface{ DiscoverySettings() Settings }); ok {
+			return provider.DiscoverySettings()
+		}
+		return DefaultSettings()
+	}
 	reader, ok := sink.(interface{ ResetAfter() time.Time })
 	if !ok {
 		runEpoch(ctx, devices, sink, deps, time.Time{})
@@ -43,6 +52,7 @@ func runEngine(ctx context.Context, devices core.DeviceReader, sink Sink, deps e
 	}
 	for ctx.Err() == nil {
 		epoch := reader.ResetAfter()
+		options := settings()
 		epochCtx, cancel := context.WithCancel(ctx)
 		finished := make(chan struct{})
 		go func() { defer close(finished); runEpoch(epochCtx, devices, sink, deps, epoch) }()
@@ -60,7 +70,7 @@ func runEngine(ctx context.Context, devices core.DeviceReader, sink Sink, deps e
 				ticker.Stop()
 				return
 			case <-ticker.C:
-				changed = !reader.ResetAfter().Equal(epoch)
+				changed = !reader.ResetAfter().Equal(epoch) || settings() != options
 			}
 		}
 		cancel()
@@ -73,8 +83,14 @@ func runEpoch(ctx context.Context, devices core.DeviceReader, sink Sink, deps en
 	if ctx.Err() != nil {
 		return
 	}
+	options := DefaultSettings()
+	if provider, ok := sink.(interface{ DiscoverySettings() Settings }); ok {
+		options = provider.DiscoverySettings()
+	}
+	sweepInterval := time.Duration(options.SweepMinutes) * time.Minute
+	recheckInterval := time.Duration(options.RecheckMinutes) * time.Minute
 	var mu sync.Mutex
-	status := EngineStatus{Available: true, Engine: "native", Stage: "identifying", ResetAt: resetAt}
+	status := EngineStatus{RestrictedScope: options.CIDR, Available: true, Engine: "native", Stage: "identifying", ResetAt: resetAt}
 	publish := func(update func(*EngineStatus)) {
 		mu.Lock()
 		defer mu.Unlock()
@@ -118,7 +134,7 @@ func runEpoch(ctx context.Context, devices core.DeviceReader, sink Sink, deps en
 	worker.Add(1)
 	go func() {
 		defer worker.Done()
-		ticker := time.NewTicker(10 * time.Minute)
+		ticker := time.NewTicker(sweepInterval)
 		defer ticker.Stop()
 		reason := "initial"
 		for {
@@ -126,7 +142,12 @@ func runEpoch(ctx context.Context, devices core.DeviceReader, sink Sink, deps en
 				return
 			}
 			nets := deps.networks()
-			scopes, scopeError := scanScopes(nets)
+			scopes, scopeError := configuredScopes(nets, options.CIDR)
+			if options.PassiveOnly {
+				publish(func(s *EngineStatus) { s.Stage = "passive"; s.Scope = scopes; s.Error = scopeError })
+				<-ctx.Done()
+				return
+			}
 			started := time.Now().UTC()
 			publish(func(s *EngineStatus) {
 				s.SweepRunning = true
@@ -150,8 +171,14 @@ func runEpoch(ctx context.Context, devices core.DeviceReader, sink Sink, deps en
 			}
 			limited := sweepCtx.Err() != nil && ctx.Err() == nil
 			cancel()
+			searchNets := []*net.IPNet{}
+			for _, scope := range scopes {
+				if _, n, err := net.ParseCIDR(scope); err == nil {
+					searchNets = append(searchNets, n)
+				}
+			}
 			for _, e := range found {
-				if onLink(e.IP, nets) {
+				if onLink(e.IP, searchNets) {
 					e.Checked = started
 					save(e)
 				}
@@ -159,7 +186,7 @@ func runEpoch(ctx context.Context, devices core.DeviceReader, sink Sink, deps en
 			publish(func(s *EngineStatus) {
 				s.SweepRunning = false
 				s.SweepFinishedAt = time.Now().UTC()
-				s.NextSweepAt = s.SweepFinishedAt.Add(10 * time.Minute)
+				s.NextSweepAt = s.SweepFinishedAt.Add(sweepInterval)
 				s.SweepLimited = limited
 				s.Hosts = len(found)
 				if limited {
@@ -171,7 +198,7 @@ func runEpoch(ctx context.Context, devices core.DeviceReader, sink Sink, deps en
 			default:
 			}
 			// Each completed search starts a fresh periodic interval.
-			ticker.Reset(10 * time.Minute)
+			ticker.Reset(sweepInterval)
 			select {
 			case <-ctx.Done():
 				return
@@ -183,7 +210,18 @@ func runEpoch(ctx context.Context, devices core.DeviceReader, sink Sink, deps en
 	defer worker.Wait()
 	checked := map[string]time.Time{}
 	scan := func() {
+		if options.PassiveOnly {
+			return
+		}
 		nets := deps.networks()
+		if options.CIDR != "" {
+			scopes, warning := configuredScopes(nets, options.CIDR)
+			if warning != "" || len(scopes) == 0 {
+				return
+			}
+			_, subnet, _ := net.ParseCIDR(scopes[0])
+			nets = []*net.IPNet{subnet}
+		}
 		items, err := devices.ListDevices(ctx)
 		if err != nil {
 			return
@@ -202,7 +240,7 @@ func runEpoch(ctx context.Context, devices core.DeviceReader, sink Sink, deps en
 		}
 		due := []core.DeviceTraffic{}
 		for _, d := range items {
-			if onLink(d.DeviceID, nets) && time.Since(checked[d.DeviceID]) >= 5*time.Minute {
+			if onLink(d.DeviceID, nets) && time.Since(checked[d.DeviceID]) >= recheckInterval {
 				due = append(due, d)
 			}
 		}

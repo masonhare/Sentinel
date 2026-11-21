@@ -8,8 +8,10 @@ import (
 	"time"
 )
 
+// ErrResetUnavailable identifies collection modes without live reset support.
 var ErrResetUnavailable = errors.New("network reset requires live desktop capture")
 
+// ResetNetwork clears active network state and establishes a fresh collection boundary.
 func (a *App) ResetNetwork(ctx context.Context, now time.Time) (time.Time, error) {
 	if a.liveLearning == nil {
 		return time.Time{}, ErrResetUnavailable
@@ -21,6 +23,9 @@ func (a *App) ResetNetwork(ctx context.Context, now time.Time) (time.Time, error
 	// Live buffers use one-second buckets. Skip the current second entirely so
 	// an aggregation can never combine pre-reset and post-reset traffic.
 	cutoff := now.UTC().Truncate(time.Second).Add(time.Second)
+	if previous := a.liveLearning.ResetAfter(); !cutoff.After(previous) {
+		cutoff = previous.Add(time.Second)
+	}
 	if err := a.liveLearning.ResetNetwork(ctx, a.changeStore, cutoff); err != nil {
 		return time.Time{}, err
 	}

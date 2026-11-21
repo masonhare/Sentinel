@@ -119,38 +119,38 @@ func TestDiagnosticsFullReportJSON(t *testing.T) {
 	}
 }
 func TestSanitizeURLHidesSecrets(t *testing.T) {
-        cases := []struct {
-                in   string
-                want string
-        }{
-                {"", ""},
-                {"not a url", "REDACTED"},
-                {"https://hooks.slack.com/services/T000/B000/SECRET", "https://hooks.slack.com/services/REDACTED"},
-                {"https://discord.com/api/webhooks/123/SECRET", "https://discord.com/api/webhooks/REDACTED"},
-                {"https://admin:SECRET@example.com/alerts", "https://REDACTED@example.com/alerts"},
-                {"https://example.com/hook?token=SECRET&team=ops", "https://example.com/hook?team=ops&token=REDACTED"},
-                {"https://example.com/hook?apiKey=SECRET", "https://example.com/hook?apiKey=REDACTED"},
-        }
-        for _, c := range cases {
-                got := health.SanitizeURL(c.in)
-                if got != c.want {
-                        t.Errorf("SanitizeURL(%q) = %q, want %q", c.in, got, c.want)
-                }
-        }
+	cases := []struct {
+		in   string
+		want string
+	}{
+		{"", ""},
+		{"not a url", "REDACTED"},
+		{"https://hooks.slack.com/services/T000/B000/SECRET", "https://hooks.slack.com/services/REDACTED"},
+		{"https://discord.com/api/webhooks/123/SECRET", "https://discord.com/api/webhooks/REDACTED"},
+		{"https://admin:SECRET@example.com/alerts", "https://REDACTED@example.com/alerts"},
+		{"https://example.com/hook?token=SECRET&team=ops", "https://example.com/hook?team=ops&token=REDACTED"},
+		{"https://example.com/hook?apiKey=SECRET", "https://example.com/hook?apiKey=REDACTED"},
+	}
+	for _, c := range cases {
+		got := health.SanitizeURL(c.in)
+		if got != c.want {
+			t.Errorf("SanitizeURL(%q) = %q, want %q", c.in, got, c.want)
+		}
+	}
 }
 
 func TestDispatcherJSONHasNoSecret(t *testing.T) {
-        d := health.DispatcherDiagnostics{
-                TargetURL: health.SanitizeURL("https://admin:SECRET@hooks.slack.com/services/T0/B0/SECRET?token=SECRET"),
-        }
-        b, err := json.Marshal(d)
-        if err != nil {
-                t.Fatal(err)
-        }
-        if strings.Contains(string(b), "SECRET") {
-                t.Fatalf("secret leaked into JSON: %s", b)
-        }
-        if !strings.Contains(string(b), "hooks.slack.com/services") {
-                t.Fatalf("lost the site and path: %s", b)
-        }
+	d := health.DispatcherDiagnostics{
+		TargetURL: health.SanitizeURL("https://admin:SECRET@hooks.slack.com/services/T0/B0/SECRET?token=SECRET"),
+	}
+	b, err := json.Marshal(d)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(b), "SECRET") {
+		t.Fatalf("secret leaked into JSON: %s", b)
+	}
+	if !strings.Contains(string(b), "hooks.slack.com/services") {
+		t.Fatalf("lost the site and path: %s", b)
+	}
 }

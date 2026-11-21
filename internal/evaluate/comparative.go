@@ -223,32 +223,45 @@ func EvaluateConventionalMonitoring(sim *MultiDaySimulation, cfg ConventionalCon
 // historical behavioral analysis across the same multi-day simulation, scoring
 // differences in detection accuracy, false alarms, and operator visibility.
 func RunComparativeExperiment(ctx context.Context, cfg MultiDayConfig, convCfg ConventionalConfig) (*ComparativeReport, error) {
+	return RunComparativeExperimentWithProgress(ctx, cfg, convCfg, nil)
+}
+
+// RunComparativeExperimentWithProgress adds optional phase diagnostics to the same experiment.
+func RunComparativeExperimentWithProgress(ctx context.Context, cfg MultiDayConfig, convCfg ConventionalConfig, progress ExperimentProgress) (*ComparativeReport, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
 
 	// 1. Generate multi-day simulation
+	generated := startPhase(progress, "Generating simulated workloads")
 	sim, err := GenerateMultiDaySimulation(cfg)
 	if err != nil {
 		return nil, fmt.Errorf("simulation generation failed: %w", err)
 	}
+	generated()
 
 	// 2. Run multi-day behavioral evaluation
-	multiDayRes, err := RunMultiDayEvaluation(ctx, sim)
+	multiDayRes, err := runMultiDayEvaluation(ctx, sim, progress)
 	if err != nil {
 		return nil, fmt.Errorf("behavioral evaluation failed: %w", err)
 	}
 
 	// 3. Run conventional monitoring evaluation
+	conventional := startPhase(progress, "Evaluating conventional monitoring")
 	convMetrics, _ := EvaluateConventionalMonitoring(sim, convCfg)
+	conventional()
 
 	// 4. Run scaling benchmark
+	scaling := startPhase(progress, "Measuring scaling across 1, 7, 14 and 30 simulated days")
 	scaleRes, err := RunScalingBenchmark(ctx, []int{1, 7, 14, 30}, cfg)
 	if err != nil {
 		return nil, fmt.Errorf("scaling benchmark failed: %w", err)
 	}
+	scaling()
 
 	// 5. Compute comparative metrics
+	scored := startPhase(progress, "Scoring comparison")
+	defer scored()
 	behMetrics := BehavioralMetrics{
 		TotalEvaluatedWindows: convMetrics.TotalEvaluatedWindows,
 		AlertsGenerated:       multiDayRes.DetectedAnomalies,

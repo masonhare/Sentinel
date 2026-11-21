@@ -21,6 +21,7 @@ func importFingerprint(observations []core.Observation) string {
 	return fmt.Sprintf("%x", sha256.Sum256(data))
 }
 
+// SaveImportedObservations stores an import batch without replaying a prior batch.
 func (s *ObservationMemoryStore) SaveImportedObservations(ctx context.Context, observations []core.Observation) error {
 	if err := ctx.Err(); err != nil {
 		return err

@@ -40,23 +40,23 @@ Sentinel supports four verified operational deployment modes tailored for workst
 
 ### 1. Windows Turnkey Desktop Launcher (Live Capture)
 
-Prerequisites: Go 1.22+, Node.js 20+, and [Wireshark](https://www.wireshark.org/) with Npcap.
+Prerequisites: Go 1.26 (as declared in `go.mod`), Node.js 20.19+ or 22.12+ (including Node 24), and [Wireshark](https://www.wireshark.org/) with Npcap.
 
 ```powershell
 .\start.cmd
 ```
 
-The launcher automatically detects your active network adapter, starts unprivileged `dumpcap`, compiles the Go backend, launches the Vite dashboard, and opens `http://localhost:5173/`. Capture files and logs remain isolated under `.sentinel/`.
+The launcher builds and starts the shared account portal, website, and local collector, detects your active adapter, and opens the private-IP HTTPS address when LAN sharing is configured (otherwise `http://127.0.0.1:8083/`). On first use, sign in and the launcher automatically connects your owned workspace. No collector setup form or key entry is needed. Subsequent launches reconnect automatically. Browser sign-out does not stop collection; Ctrl+C in the launch terminal stops both services. Capture files and logs remain under `.sentinel/`.
 
 ### 2. Isolated Presentation Simulation (`--demo-seed`)
 
-To demonstrate Sentinel offline without packet capture, live network dependencies, or external API access:
+To demonstrate Sentinel without capturing real network traffic:
 
 ```powershell
 .\start.cmd --demo-seed
 ```
 
-This starts Sentinel on a fresh, isolated database at `http://127.0.0.1:8080/`. Synthetic devices arrive deterministically over time, allowing operators to demonstrate device discovery, baseline training, manual bulk approval, anomaly detection, investigation notes, and HTML audit export in under 10 minutes. See the [presentation demo guide](docs/presentation-demo.md) and [walkthrough script](docs/demo-script.md).
+Real and demo launches have **separate account databases, network records, collector credentials, and email settings**. Demo storage is under `.sentinel/demo/`; real-mode paths stay unchanged. Each account has one owner workspace within its portal, plus invited workspaces. The demo includes John Manager (`john@clinic.com`) and Bob IT (`tech@clinic.test`); generated demo-only passwords are in `.sentinel/demo/portal/demo-accounts.json`. Nine clinic devices arrive at slowing intervals, then keep sending synthetic observations through the real learning and detection pipeline. No profiles, invitations, findings, reviews, or delivery outcomes are prepared. Restarting preserves that mode's data. Use `.\start.cmd --demo-seed --reset-demo` to archive and restart the whole demo. Configure real test inboxes and SMTP in the demo before demonstrating emails. See the [clinic demo walkthrough](docs/demo-script.md) and [collector and portal guide](docs/collector-portal.md). The separate legacy `--clinic` scenario remains available.
 
 ### 3. Docker Compose
 
@@ -180,3 +180,59 @@ node .\scripts\collect-defense-evidence.mjs
 - **[Live Monitoring Policy & Verification](docs/live-monitoring-verification.md)**: Details on risk severity policy, delivery thresholds, and loss counter reporting.
 - **[Project Synthesis & Evaluation](docs/project-synthesis.md)**: Research synthesis, evaluation benchmarks, confusion matrices, and architectural analysis.
 - **[Release Readiness](docs/release-readiness.md)**: Release gates, audit checklists, and staging procedures.
+
+
+### Shared portal email workflow
+
+Workspace owners can configure SMTP sender/Reply-To and explicit recipients in
+**Settings > Email delivery & audit reports**. The portal supports severity-filtered
+alerts, cooldowns/rate limits, grouped digests, and confirmed send-now or scheduled
+HTML audit attachments with durable email outcomes separate from webhooks.
+See [Email setup and verification](docs/email-delivery.md). Controlled local SMTP
+tests pass; controlled manager/IT mailbox receipt, report rendering and manual
+Reply-To follow-up were verified on November 19, 2026. Other installations must
+configure their own sender and recipient inboxes. Browser sign-in does not start a packet collector.
+
+
+### Operator command-line tools
+
+The five original tools share help/version, JSON configuration defaults, verbose
+diagnostics, machine-readable output and consistent exit codes. Interactive progress
+is separate from report stdout; existing reports are not overwritten. See the
+[CLI guide](docs/cli.md) for command-specific database scope, safe pruning previews,
+benchmark progress, configuration precedence and script examples.
+
+### Browser-trusted private access
+
+Sentinel supports a registered DuckDNS hostname with an automatically renewed
+Let's Encrypt certificate while listening only on the detected private LAN IP.
+No router port forwarding or public dashboard hosting is required. After one-time
+hostname/token setup, the same normal launch command handles DNS, HTTPS and
+renewal. See [browser-trusted LAN HTTPS](docs/collector-portal.md#browser-trusted-https-while-keeping-sentinel-lan-only).
+
+### Final demo support
+
+- [Troubleshooting](docs/troubleshooting.md): capture permissions, LAN/TLS access, database locks, resets and email.
+- [Code quality](docs/code-quality.md): the enforced checks and their limits.
+- Final verification: `powershell -File scripts/check-release-week9.ps1`, or `sh scripts/check-release-week9.sh` on Linux.
+- Linux desktop launch: `sh ./start.sh` for real capture or `sh ./start.sh --demo-seed` for simulation. Native Linux capture requires a correctly authorized dumpcap helper; cross-builds alone do not verify it.
+
+
+### Local files you may need
+
+See [the local file layout](docs/local-files.md) for the database and credential map.
+
+- Demo sign-in passwords: `.sentinel/demo/portal/demo-accounts.json`.
+- Launcher settings: `.sentinel/shared/config/desktop-launch.json`.
+- Browser-trusted HTTPS settings: `.sentinel/shared/config/public-https.json`; private token: `.sentinel/shared/https/duckdns-token.txt`.
+- Real-mode databases and accounts: `.sentinel/live/`; demo data: `.sentinel/demo/`.
+- Logs: `.sentinel/live/logs/` and `.sentinel/demo/logs/`; verification output: `.sentinel/shared/checks/`.
+- Open `.sentinel/README.md` or either mode’s README for a map of the files.
+- Captures: `.sentinel/live/captures/`; older retained data: `.sentinel/shared/archive/`.
+- Final documents: `output/pdf/` and `output/presentations/`.
+
+Generated launcher logs keep the latest five runs per mode; verification jobs keep
+three runs per kind. Running processes and unmarked operator files are preserved.
+Account databases, real/demo data, tokens and certificate keys are never included
+in automatic run pruning. Installed frontend dependencies remain available for
+offline launches. The local `.sentinel/README.md` lists the current file locations.

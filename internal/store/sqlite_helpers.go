@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"fmt"
+	"project-sentinel/internal/cleanup"
 	"strings"
 	"sync"
 )
@@ -155,7 +156,7 @@ func ExplainQueryPlan(ctx context.Context, db *sql.DB, query string, args ...any
 	if err != nil {
 		return nil, fmt.Errorf("explain query plan: %w", err)
 	}
-	defer rows.Close()
+	defer cleanup.Close(rows)
 
 	var lines []string
 	for rows.Next() {

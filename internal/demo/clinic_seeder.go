@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"project-sentinel/internal/cleanup"
 	"time"
 
 	"project-sentinel/internal/core"
@@ -100,10 +101,10 @@ func clinicSpecFor(id string) clinicDeviceSpec {
 
 // NewClinicPath creates a fresh clinic demo directory; no existing database is reused.
 func NewClinicPath() (string, error) {
-	if err := os.MkdirAll(".sentinel", 0700); err != nil {
+	if err := os.MkdirAll(filepath.Join(".sentinel", "demo", "legacy"), 0700); err != nil {
 		return "", err
 	}
-	dir, err := os.MkdirTemp(".sentinel", "demo-clinic-")
+	dir, err := os.MkdirTemp(filepath.Join(".sentinel", "demo", "legacy"), "demo-clinic-")
 	if err != nil {
 		return "", err
 	}
@@ -172,17 +173,17 @@ func SeedClinic(ctx context.Context, path string, now time.Time) (err error) {
 	if err != nil {
 		return err
 	}
-	defer obs.Close()
+	defer cleanup.Close(obs)
 	bases, err := store.OpenSQLiteBaselineStore(ctx, path)
 	if err != nil {
 		return err
 	}
-	defer bases.Close()
+	defer cleanup.Close(bases)
 	changes, err := store.OpenSQLiteChangeStore(ctx, path)
 	if err != nil {
 		return err
 	}
-	defer changes.Close()
+	defer cleanup.Close(changes)
 
 	now = now.UTC().Truncate(time.Second)
 	// Anchor reference timeframe:
@@ -491,7 +492,7 @@ func SeedClinic(ctx context.Context, path string, now time.Time) (err error) {
 	if e != nil {
 		return e
 	}
-	defer db.Close()
+	defer cleanup.Close(db)
 
 	payload, e := json.Marshal(state)
 	if e != nil {

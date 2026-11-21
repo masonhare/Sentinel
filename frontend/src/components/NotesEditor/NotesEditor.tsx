@@ -4,11 +4,16 @@ import { updateNotes } from "../../api/client";
 import { date } from "../../format";
 import "./NotesEditor.css";
 import { useViewState } from "../../viewState";
+import { portalSession } from "../../portalSession";
+import PortalNotes from "../../PortalNotes";
 
 const MAX_NOTES = 4000;
 const WARNING_THRESHOLD = 3600;
 
-export default function NotesEditor({
+export default function NotesEditor(props: { change: ApiChange; onSaved: (updated: ApiChange) => void; disabled?: boolean }) {
+  return portalSession() ? <PortalNotes change={props.change}/> : <LegacyNotesEditor {...props}/>;
+}
+function LegacyNotesEditor({
   change,
   onSaved,
   disabled,

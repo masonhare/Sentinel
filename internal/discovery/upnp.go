@@ -8,10 +8,12 @@ import (
 	"net"
 	"net/http"
 	"net/url"
+	"project-sentinel/internal/cleanup"
 	"strings"
 	"time"
 )
 
+// UPnPDevice contains device description information advertised through UPnP.
 // Only fetch a description from the responding device itself. Never follow
 // redirects or fetch arbitrary URLs supplied by multicast responses.
 type UPnPDevice struct {
@@ -45,7 +47,7 @@ func upnpProfile(ctx context.Context, ip string) UPnPDevice {
 	if err != nil {
 		return UPnPDevice{}
 	}
-	defer result.Body.Close()
+	defer cleanup.Close(result.Body)
 	if result.StatusCode != 200 {
 		return UPnPDevice{}
 	}
@@ -112,19 +114,21 @@ func ssdpLocation(ctx context.Context, ip, destination string, wait time.Duratio
 		return nil
 	}
 	local := route.LocalAddr().(*net.UDPAddr).IP
-	route.Close()
+	cleanup.Close(route)
 	connection, err := net.ListenUDP("udp4", &net.UDPAddr{IP: local})
 	if err != nil {
 		return nil
 	}
-	defer connection.Close()
-	stop := context.AfterFunc(ctx, func() { connection.Close() })
+	defer cleanup.Close(connection)
+	stop := context.AfterFunc(ctx, func() { cleanup.Close(connection) })
 	defer stop()
 	deadline := time.Now().Add(wait)
 	if d, ok := ctx.Deadline(); ok && d.Before(deadline) {
 		deadline = d
 	}
-	connection.SetDeadline(deadline)
+	if err := connection.SetDeadline(deadline); err != nil {
+		return nil
+	}
 	target, err := net.ResolveUDPAddr("udp4", destination)
 	if err != nil {
 		return nil
@@ -154,7 +158,7 @@ func ssdpResponseLocation(body []byte, ip string) *url.URL {
 	if err != nil {
 		return nil
 	}
-	defer response.Body.Close()
+	defer cleanup.Close(response.Body)
 	if response.StatusCode != http.StatusOK {
 		return nil
 	}

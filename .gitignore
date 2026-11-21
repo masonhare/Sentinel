@@ -33,3 +33,15 @@ go.work.sum
 
 # Local launcher captures, logs, database and compiled backend
 /.sentinel/
+/.sentinel-portal/
+
+# Local operator data and generated reports; keep fixtures in their source folders.
+/*.db
+/*.db-shm
+/*.db-wal
+/*.pcap
+/*.pcapng
+/audit.json
+/audit.md
+/output/
+/tmp/

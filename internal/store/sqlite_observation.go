@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"project-sentinel/internal/cleanup"
 	"strings"
 	"time"
 
@@ -149,7 +150,7 @@ func (s *SQLiteObservationStore) saveBatch(ctx context.Context, observations []c
 	var stmt *sql.Stmt
 	if cachedStmt != nil {
 		txStmt := tx.StmtContext(ctx, cachedStmt)
-		defer txStmt.Close()
+		defer cleanup.Close(txStmt)
 		stmt = txStmt
 	}
 	if stmt == nil {
@@ -157,7 +158,7 @@ func (s *SQLiteObservationStore) saveBatch(ctx context.Context, observations []c
 		if pErr != nil {
 			return fmt.Errorf("prepare observation insert: %w", pErr)
 		}
-		defer directStmt.Close()
+		defer cleanup.Close(directStmt)
 		stmt = directStmt
 	}
 
@@ -208,7 +209,7 @@ func listObservationsSQL(ctx context.Context, q sqlReader, deviceID string, star
 	if err != nil {
 		return nil, fmt.Errorf("query observations: %w", err)
 	}
-	defer rows.Close()
+	defer cleanup.Close(rows)
 	var result []core.Observation
 	for rows.Next() {
 		var observation core.Observation
@@ -251,7 +252,7 @@ func listDevicesSQL(ctx context.Context, q sqlReader) ([]core.DeviceTraffic, err
 	if err != nil {
 		return nil, fmt.Errorf("query devices: %w", err)
 	}
-	defer rows.Close()
+	defer cleanup.Close(rows)
 
 	result := make([]core.DeviceTraffic, 0)
 	for rows.Next() {
@@ -275,4 +276,5 @@ func listDevicesSQL(ctx context.Context, q sqlReader) ([]core.DeviceTraffic, err
 	return result, nil
 }
 
+// SnapshotSource identifies the database used for consistent audit snapshots.
 func (s *SQLiteObservationStore) SnapshotSource() string { return s.path }

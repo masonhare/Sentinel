@@ -26,6 +26,7 @@ func WithNetFlowNotifications() NetFlowOption {
 	return func(l *NetFlowListener) { l.notifications = true }
 }
 
+// NetFlowStatus contains exporter, receive and parse counters.
 type NetFlowStatus struct {
 	Listening         bool      `json:"listening"`
 	Exporter          string    `json:"exporter"`
@@ -105,6 +106,7 @@ type NetFlowListener struct {
 	done    chan struct{}
 }
 
+// Status returns the current receiver state and measured progress.
 func (l *NetFlowListener) Status() NetFlowStatus {
 	l.mu.Lock()
 	defer l.mu.Unlock()

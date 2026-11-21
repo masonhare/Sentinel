@@ -450,6 +450,10 @@ type MultiDayResult struct {
 // RunMultiDayEvaluation executes Phase 1 baseline training and Phase 2 anomaly
 // evaluation on the supplied simulation, scoring all findings against ground truth.
 func RunMultiDayEvaluation(ctx context.Context, sim *MultiDaySimulation) (*MultiDayResult, error) {
+	return runMultiDayEvaluation(ctx, sim, nil)
+}
+
+func runMultiDayEvaluation(ctx context.Context, sim *MultiDaySimulation, progress ExperimentProgress) (*MultiDayResult, error) {
 	if sim == nil {
 		return nil, errors.New("simulation is required")
 	}
@@ -466,6 +470,7 @@ func RunMultiDayEvaluation(ctx context.Context, sim *MultiDaySimulation) (*Multi
 	}
 
 	// Phase 1: Train baselines from stored observations
+	trained := startPhase(progress, "Training behavioral baselines")
 	baselineStart := sim.Config.StartDate
 	baselineEnd := baselineStart.Add(time.Duration(sim.Config.BaselineDays) * 24 * time.Hour)
 
@@ -485,6 +490,7 @@ func RunMultiDayEvaluation(ctx context.Context, sim *MultiDaySimulation) (*Multi
 	if err != nil {
 		return nil, fmt.Errorf("baseline training failed: %w", err)
 	}
+	trained()
 
 	// Measure observation query latency across multiple iterations to ensure stable timing
 	q0 := time.Now()
@@ -540,6 +546,7 @@ func RunMultiDayEvaluation(ctx context.Context, sim *MultiDaySimulation) (*Multi
 	sort.Slice(windows, func(i, j int) bool { return windows[i].Before(windows[j]) })
 
 	// Phase 3: Evaluate window-by-window
+	evaluated := startPhase(progress, "Evaluating controlled behavior")
 	var allDetected []Finding
 	var allExpected []Finding
 	totalBenignWindows := 0
@@ -585,6 +592,7 @@ func RunMultiDayEvaluation(ctx context.Context, sim *MultiDaySimulation) (*Multi
 		}
 	}
 	totalDetectionLatency := time.Since(detStart)
+	evaluated()
 	if totalDetectionLatency <= 0 {
 		totalDetectionLatency = 100 * time.Microsecond
 	}

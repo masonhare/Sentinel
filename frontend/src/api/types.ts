@@ -116,6 +116,7 @@ export type ApiOverview = {
   activity: { start: string; bytes: number; connections: number }[];
 };
 export type RuntimeConfig = {
+  collectorStatus?: { runtime?: RuntimeConfig; configured: boolean; connected: boolean; captureHealthy: boolean; captureReason?: string; captureCheckedAt?: string; status: string; lastContact: string; lastObservation: string; backlog: number; initialComplete: boolean; sequence: number };
   networkCollectionAvailable?: boolean;
   collectorLabel?: string;
   demoMode?: boolean;

@@ -4,6 +4,8 @@ import (
 	"bytes"
 	"context"
 	"encoding/binary"
+	"errors"
+	"io"
 	"net"
 	"os"
 	"path/filepath"
@@ -13,6 +15,22 @@ import (
 
 	"project-sentinel/internal/store"
 )
+
+type brokenImportOutput struct{ err error }
+
+func (w brokenImportOutput) Write([]byte) (int, error) { return 0, w.err }
+
+func TestImportPropagatesOutputFailure(t *testing.T) {
+	t.Setenv("SENTINEL_DATABASE_PATH", "")
+	failure := errors.New("output pipe closed")
+	packet := makeSampleTCPPacket(net.ParseIP("192.168.4.30"), net.ParseIP("203.0.113.2"), 50000, 443, 10)
+	for _, packets := range [][][]byte{nil, {packet}} {
+		path := writeSyntheticPCAPFile(t, binary.LittleEndian, false, 1, packets, nil)
+		if err := run(context.Background(), []string{"-file", path}, brokenImportOutput{failure}, io.Discard); !errors.Is(err, failure) {
+			t.Fatalf("output failure was lost: %v", err)
+		}
+	}
+}
 
 func writeSyntheticPCAPFile(t *testing.T, endian binary.ByteOrder, isNano bool, linkType uint32, packets [][]byte, packetTimes []time.Time) string {
 	t.Helper()

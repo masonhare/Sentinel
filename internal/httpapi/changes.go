@@ -11,6 +11,7 @@ import (
 	"project-sentinel/internal/core"
 )
 
+// ChangeReader exposes the shared finding-read contract to HTTP handlers.
 type ChangeReader = core.ChangeReader
 
 type observationResponse struct {

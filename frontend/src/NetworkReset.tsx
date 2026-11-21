@@ -1,9 +1,8 @@
 import { useState } from "react";
-import { Panel } from "./ui";
 import { clearNetworkViewState } from "./viewState";
 import { applyAuth } from "./api";
 
-export default function NetworkReset({ enabled }: { enabled: boolean }) {
+export default function NetworkReset({ enabled, shared = false }: { enabled: boolean; shared?: boolean }) {
   const [armed, setArmed] = useState(false);
   const [confirmation, setConfirmation] = useState("");
   const [busy, setBusy] = useState(false);
@@ -35,28 +34,11 @@ export default function NetworkReset({ enabled }: { enabled: boolean }) {
   }
 
   return (
-    <Panel title="Start a fresh network collection">
-      <p>
-        Clear the active database's observations, imported-batch history, findings,
-        investigation notes, baselines, learning history, device names/labels,
-        MAC associations and DNS context. This cannot be undone through Sentinel.
-      </p>
-      <p>
-        Collection continues from the active data source. Only traffic at or after
-        the next one-second boundary is kept, and device discovery runs again.
-        Learn and approve new baselines afterward. Counts can increase immediately
-        as new activity arrives.
-      </p>
-      <small>
-        This clears active network records, not capture files, logs, exported
-        reports, other databases, API credentials or software settings. It is a
-        logical database reset, not secure erasure of disk files.
-      </small>
-      {!enabled && (
-        <p>Available when a continuous network collection source is active.</p>
-      )}
+    <section className="settings-reset">
+      <div className="settings-row">
+        <div><h2>Reset network data</h2><p>Clear collected history and reviews to start fresh.</p>{!enabled && <small>{shared ? "Collector must be connected." : "An active collection source is required."}</small>}</div>
       {!armed ? (
-        <p>
+        <div>
           <button
             disabled={!enabled}
             onClick={() => {
@@ -66,8 +48,10 @@ export default function NetworkReset({ enabled }: { enabled: boolean }) {
           >
             Reset network data…
           </button>
-        </p>
-      ) : (
+        </div>
+      ) : null}
+      </div>
+      {armed && (
         <form
           aria-label="Confirm network reset"
           onSubmit={(e) => {
@@ -80,6 +64,9 @@ export default function NetworkReset({ enabled }: { enabled: boolean }) {
               All active network history and review work will be deleted.
             </strong>
           </p>
+          <p>Collection restarts with new activity. You will need to learn and approve profiles again.</p>
+          {shared && <p>Accounts, invitations, email settings and other workspaces are preserved. Pending workspace emails are cancelled; sent emails cannot be recalled.</p>}
+          <details className="settings-reset-details"><summary>What gets cleared</summary><p>Collected observations, imported-batch history, findings, investigation notes, baselines, learning history, device names and labels, MAC associations and DNS context{shared ? ", from both this collector and its synchronized workspace copy" : ""}. Capture files, logs, exported reports, credentials and software settings are kept. This is a database reset, not secure file erasure.</p></details>
           <label>
             Type RESET NETWORK to confirm{" "}
             <input
@@ -111,6 +98,6 @@ export default function NetworkReset({ enabled }: { enabled: boolean }) {
         </form>
       )}
       {error && <p role="alert">{error}</p>}
-    </Panel>
+    </section>
   );
 }

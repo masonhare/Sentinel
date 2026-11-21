@@ -5,6 +5,7 @@ import (
 	"project-sentinel/internal/report"
 )
 
+// RegisterDigest adds digest schedule and delivery-status endpoints.
 func (s *Server) RegisterDigest(d *report.Digest) {
 	s.Router.HandleFunc("/api/reports/digest", func(w http.ResponseWriter, r *http.Request) {
 		if !readMethod(w, r) {

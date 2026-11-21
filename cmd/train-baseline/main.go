@@ -9,6 +9,7 @@ import (
 	"io"
 	"os"
 	"os/signal"
+	"project-sentinel/internal/cleanup"
 	"strings"
 	"time"
 
@@ -71,12 +72,12 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 	if err != nil {
 		return err
 	}
-	defer observations.Close()
+	defer cleanup.Close(observations)
 	snapshots, err := store.OpenSQLiteBaselineStore(ctx, *db)
 	if err != nil {
 		return err
 	}
-	defer snapshots.Close()
+	defer cleanup.Close(snapshots)
 	report, trainingErr := baseline.Train(ctx, observations, snapshots, request, time.Now().UTC())
 	encoder := json.NewEncoder(stdout)
 	encoder.SetIndent("", "  ")

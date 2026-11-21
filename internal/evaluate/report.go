@@ -24,6 +24,7 @@ type Finding struct {
 	Destination string `json:"destination,omitempty"`
 }
 
+// Metrics contains measured evaluation or synchronization counters.
 type Metrics struct {
 	ExpectedChanges int `json:"expectedChanges"`
 	DetectedChanges int `json:"detectedChanges"`
@@ -32,6 +33,7 @@ type Metrics struct {
 	FalseNegatives  int `json:"falseNegatives"`
 }
 
+// ScenarioResult contains measured results for one evaluation scenario.
 type ScenarioResult struct {
 	Name               string    `json:"name"`
 	Expected           []Finding `json:"expected"`
@@ -40,6 +42,7 @@ type ScenarioResult struct {
 	DetectionLatencyNS int64     `json:"detectionLatencyNs"`
 }
 
+// Report contains a service health or evaluation result snapshot.
 type Report struct {
 	Scenarios         []ScenarioResult `json:"scenarios"`
 	Totals            Metrics          `json:"totals"`
