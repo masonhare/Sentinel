@@ -1,6 +1,9 @@
 import { useEffect, useRef, type ReactNode } from "react";
 
-export default function WorkspaceAccessDialog({ children, onClose }: { children: ReactNode; onClose: () => void }) {
+import { useDialogExit } from "./useDialogExit";
+
+export default function WorkspaceAccessDialog({ children, onClose }: { children: (requestClose: () => void) => ReactNode; onClose: () => void }) {
+  const { closing, requestClose, onAnimationEnd } = useDialogExit(onClose);
   const ref = useRef<HTMLDialogElement>(null);
   useEffect(() => {
     const dialog = ref.current;
@@ -15,5 +18,5 @@ export default function WorkspaceAccessDialog({ children, onClose }: { children:
       previousFocus?.focus({ preventScroll: true });
     };
   }, []);
-  return <dialog ref={ref} className="workspace-access-dialog" aria-labelledby="workspace-access-title" onCancel={e => { e.preventDefault(); onClose(); }}>{children}</dialog>;
+  return <dialog ref={ref} className="workspace-access-dialog" data-closing={closing || undefined} inert={closing || undefined} onAnimationEnd={onAnimationEnd} aria-labelledby="workspace-access-title" onCancel={e => { e.preventDefault(); requestClose(); }}>{children(requestClose)}</dialog>;
 }

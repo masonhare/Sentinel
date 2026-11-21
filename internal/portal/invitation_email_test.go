@@ -108,7 +108,7 @@ func TestInvitationCopySurvivesEmailSetupFailureAndLookupDoesNotStartBackend(t *
 	s := openTest(t)
 	owner := registerTest(t, s, "manager@example.test")
 	ws := own(t, s, owner)
-	h := New(s, "key", func(string) (Backend, error) {
+	h := New(s, func(string) (Backend, error) {
 		t.Fatal("invitation lookup started network backend")
 		return Backend{}, nil
 	}, http.NotFoundHandler())

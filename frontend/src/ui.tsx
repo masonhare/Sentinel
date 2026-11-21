@@ -1,3 +1,4 @@
+import { useDialogExit } from "./useDialogExit";
 import type { ReactNode } from "react";
 import { lazy, Suspense, useEffect, useId, useRef, useState, useSyncExternalStore } from "react";
 
@@ -185,6 +186,7 @@ export function ReviewDialog({
   saving: boolean;
   onClose: () => void;
 }) {
+  const { closing, requestClose, onAnimationEnd } = useDialogExit(onClose);
   const ref = useRef<HTMLDialogElement>(null);
   useEffect(() => {
     const dialog = ref.current;
@@ -212,7 +214,7 @@ export function ReviewDialog({
     if (e.key === "Escape") {
       e.preventDefault();
       e.stopPropagation();
-      if (!saving) onClose();
+      if (!saving) requestClose();
       return;
     }
     if (e.key === "Tab") {
@@ -247,17 +249,20 @@ export function ReviewDialog({
       role="dialog"
       aria-modal="true"
       className="panel modal"
+      data-closing={closing || undefined}
+      inert={closing || undefined}
+      onAnimationEnd={onAnimationEnd}
       aria-label="Review finding"
       onKeyDown={handleKeyDown}
       onCancel={(e) => {
         e.preventDefault();
-        if (!saving) onClose();
+        if (!saving) requestClose();
       }}
     >
       <button
         className="close"
         aria-label="Close review"
-        onClick={onClose}
+        onClick={requestClose}
         disabled={saving}
       >
         ×
@@ -286,7 +291,7 @@ export function AnimatedMetric({ value }: { value: string | number }) {
     let began: number | undefined;
     const tick = (now: number) => {
       began ??= now;
-      const progress = Math.min((now - began) / 650, 1);
+      const progress = Math.min((now - began) / 300, 1);
       setFrame({ text, progress: 1 - (1 - progress) ** 3 });
       if (progress < 1) request = requestAnimationFrame(tick);
     };

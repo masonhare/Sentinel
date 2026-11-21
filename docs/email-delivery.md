@@ -19,7 +19,7 @@ automatic email channel or copy real recipient addresses.
 ### Operator setup and recovery
 
 Normal `start.cmd` and `start.cmd --demo-seed` launches load the encrypted sender
-from `.sentinel/email/sender.json` with `.sentinel/email/sender.key`. Both are
+from `.sentinel/shared/email/sender.json` with `.sentinel/shared/email/sender.key`. Both are
 private local files ignored by Git. Back them up together. Never distribute them
 with the application. A recipient or manager never needs the Gmail app password.
 

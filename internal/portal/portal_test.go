@@ -25,7 +25,7 @@ func TestInvitationUsesLANAddressEvenWhenOwnerUsesLocalhost(t *testing.T) {
 	s := openTest(t)
 	owner := registerTest(t, s, "manager@example.test")
 	ws := own(t, s, owner)
-	server := New(s, "key", nil, http.NotFoundHandler())
+	server := New(s, nil, http.NotFoundHandler())
 	server.PublicURL = "https://192.168.4.30:8443"
 	rec := request(server, logged(t, s, owner), "POST", "/api/portal/invite", ws, map[string]string{"email": "tech@example.test"}, true)
 	var result struct {
@@ -51,7 +51,7 @@ func openTest(t *testing.T) *Store {
 }
 func registerTest(t *testing.T, s *Store, address string) User {
 	t.Helper()
-	u, e := s.Register(context.Background(), address, address, testPassword, "", true)
+	u, e := s.Register(context.Background(), address, address, testPassword, "")
 	if e != nil {
 		t.Fatal(e)
 	}
@@ -79,10 +79,10 @@ func TestInvitationIdentityExpiryRevocationAndRestart(t *testing.T) {
 	if e != nil {
 		t.Fatal(e)
 	}
-	if _, e = s.Register(ctx, "Wrong", "other@example.test", testPassword, token, false); e == nil {
+	if _, e = s.Register(ctx, "Wrong", "other@example.test", testPassword, token); e == nil {
 		t.Fatal("forwarded invitation created another identity")
 	}
-	tech, e := s.Register(ctx, "Technician", "tech@example.test", testPassword, token, false)
+	tech, e := s.Register(ctx, "Technician", "tech@example.test", testPassword, token)
 	if e != nil {
 		t.Fatal(e)
 	}
@@ -240,7 +240,7 @@ func TestHTTPIsolationCSRFAndAttributedConcurrentHistory(t *testing.T) {
 	mb, tb, ob := logged(t, s, manager), logged(t, s, tech), logged(t, s, outsider)
 	created := 0
 	var mu sync.Mutex
-	h := New(s, "operator-key", func(ws string) (Backend, error) {
+	h := New(s, func(ws string) (Backend, error) {
 		mu.Lock()
 		created++
 		mu.Unlock()
@@ -326,11 +326,11 @@ func TestHTTPIsolationCSRFAndAttributedConcurrentHistory(t *testing.T) {
 }
 func TestRegistrationDoesNotExposeDataAndLoginCookie(t *testing.T) {
 	s := openTest(t)
-	h := New(s, "operator-key", func(string) (Backend, error) {
+	h := New(s, func(string) (Backend, error) {
 		t.Fatal("authentication started collection/data backend")
 		return Backend{}, nil
 	}, http.NotFoundHandler())
-	w := request(h, browser{}, "POST", "/api/portal/register", "", map[string]string{"name": "Manager", "email": "manager@example.test", "password": testPassword, "registrationKey": "operator-key"}, false)
+	w := request(h, browser{}, "POST", "/api/portal/register", "", map[string]string{"name": "Manager", "email": "manager@example.test", "password": testPassword}, false)
 	if w.Code != 200 {
 		t.Fatal(w.Code, w.Body.String())
 	}

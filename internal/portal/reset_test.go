@@ -73,7 +73,7 @@ func TestResetRetriesPartialPortalTransitionAndPreservesOtherWorkspace(t *testin
 	if _, err = identities.db.Exec(`UPDATE portal_collectors SET source='source',reset=? WHERE workspace=?`, before, ws); err != nil {
 		t.Fatal(err)
 	}
-	server := New(identities, "setup", nil, nil)
+	server := New(identities, nil, nil)
 	if err = server.queueNetworkReset(ctx, ws, Control{ID: "reset", Reset: before, Expires: time.Now().Add(time.Minute)}); err != nil {
 		t.Fatal(err)
 	}

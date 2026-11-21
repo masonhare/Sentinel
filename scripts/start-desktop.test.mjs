@@ -10,6 +10,7 @@ test('demo isolates accounts, collection and credentials from all real-mode over
  const root=resolve('example'); const live=desktopPlan(root,{});const demo=desktopPlan(root,{demoSeed:true});
  assert.equal(live.url,'http://127.0.0.1:8083');assert.equal(live.url,demo.url);
  assert.equal(live.browserURL,live.url);
+ assert.equal(live.dataDir,join(root,'.sentinel','live','portal'));assert.equal(live.database,join(root,'.sentinel','live','collector.db'));assert.equal(live.credential,join(root,'.sentinel','live','collector-key.txt'));
  assert.notEqual(live.dataDir,demo.dataDir);assert.notEqual(live.database,demo.database);assert.notEqual(live.credential,demo.credential);
  assert.ok(demo.portalArgs.includes("--demo-accounts"));
  const custom=desktopPlan(root,{demoSeed:true},{dataDir:"real-portal",database:"real.db",credentialFile:"real-key.txt"});

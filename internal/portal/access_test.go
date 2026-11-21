@@ -18,7 +18,7 @@ func TestPrivateLinkSingleUseAndTargetedInvitations(t *testing.T) {
 	if err != nil || details.Email != "" {
 		t.Fatal("unbound link unavailable", err)
 	}
-	bob, err := f.s.Register(ctx, "Bob", "bob@example.test", "password-long-enough", "", true)
+	bob, err := f.s.Register(ctx, "Bob", "bob@example.test", "password-long-enough", "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -32,7 +32,7 @@ func TestPrivateLinkSingleUseAndTargetedInvitations(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	user, err := f.s.Register(ctx, "New IT", "new@example.test", "password-long-enough", link, false)
+	user, err := f.s.Register(ctx, "New IT", "new@example.test", "password-long-enough", link)
 	if err != nil {
 		t.Fatal(err)
 	}

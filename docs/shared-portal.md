@@ -31,16 +31,14 @@ listen address/port explicitly if needed:
 .\start-portal.cmd --listen 127.0.0.1:8083
 ```
 
-The first run creates a dedicated `.sentinel-portal` directory and a random local
-operator key in `.sentinel-portal/registration-key.txt`. This directory is ignored
-by Git. Keep the key private: it authorizes account provisioning without an
-invitation. It is not the old API token and is not a collector credential.
+The first run creates a dedicated `.sentinel/live/portal` directory, ignored by Git.
+Anyone who can reach this LAN portal can create an account; new accounts receive
+only their own empty workspace. Existing workspace data requires an invitation.
 
-1. Choose **Create an account / accept invitation**.
+1. Choose **Create an account**.
 2. Enter your name, email and a password of at least 12 characters.
-3. For the first owner account, use the local operator setup key; leave invitation
-   blank. No email is sent or verified by SMTP in this step. The operator must
-   ensure that an account they provision belongs to the intended person.
+3. No setup key or invitation is required. Email delivery and verification are
+   separate from account creation. If the email is already registered, sign in.
 4. The new account receives one empty **My network - Owner** workspace.
 5. Open **Workspace access**, rename that workspace **Clinic** if desired, and
    save. Renaming does not create another workspace or change collection.
@@ -193,3 +191,27 @@ a public self-service signup service. Targeted invitation possession completes i
 setup for the exact email. Recovery remains an offline operator procedure. Public
 hosting, OAuth/SSO, public self-registration and automatic collector installation are
 outside this implementation. A private-LAN invitation does not provide external access.
+
+## Account security
+
+Settings > Your account is available to owners and investigators. Change password
+requires the current password and a matching new password of at least 12
+characters. It replaces the salted password hash and revokes every session,
+including the current browser. Sign in again with the new password.
+
+Delete account requires the current password and typing `DELETE MY ACCOUNT`. It
+removes the sign-in, sessions and workspace memberships. Owned workspaces close
+for everyone; their invitations, collector credentials, email preferences and
+queued email records are removed. Comments in other owners' workspaces remain
+anonymized as Deleted account. Other users and their workspaces are preserved.
+
+Deletion does not erase network database files, captures, exported reports,
+backups or email already sent. Local collection runs independently of sign-in;
+stop the launcher to stop it. The old machine pairing remains unusable rather
+than automatically exposing saved collection data to a new account. This is
+account deletion, not secure disk erasure.
+
+Demo password changes persist. Deleted seeded accounts are not recreated by an
+ordinary restart; use the explicit whole-demo reset to restore the original
+walkthrough accounts. The demo password file contains initial generated passwords
+and does not track later password changes.

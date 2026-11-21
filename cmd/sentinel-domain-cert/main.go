@@ -21,8 +21,8 @@ func main() {
 	}
 }
 func run() error {
-	config := flag.String("config", ".sentinel/public-https.json", "private hostname/token-path configuration")
-	dir := flag.String("data-dir", ".sentinel/public-tls", "private certificate state")
+	config := flag.String("config", ".sentinel/shared/config/public-https.json", "private hostname/token-path configuration")
+	dir := flag.String("data-dir", ".sentinel/shared/https/certificates", "private certificate state")
 	ip := flag.String("address", "", "private LAN listener IPv4")
 	watch := flag.Bool("watch", false, "maintain DNS and renewal while launcher runs")
 	flag.Parse()

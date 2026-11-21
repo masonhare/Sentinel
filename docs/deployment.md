@@ -203,7 +203,7 @@ On Windows workstations, `start.cmd` provides a single-command operator workflow
 - Starts `dumpcap.exe` into an isolated run folder under `.sentinel/`.
 - Builds and starts the shared account portal, website, and collector at `http://127.0.0.1:8083/`.
 - On first use, sign in on the host computer; the launcher connects your owned workspace automatically. Later launches reconnect independently of browser sign-in.
-- Retains accounts and workspace settings in `.sentinel-portal/`, with one owner collection under `.sentinel/`. A real/demo mode change clears active network data in that same collection.
+- Retains accounts and workspace settings in `.sentinel/live/portal/`, with one owner collection under `.sentinel/`. Real and demo modes keep independent accounts and collection databases.
 - Pressing `Ctrl+C` terminates all child processes cleanly without leaving orphaned background sniffers.
 - For an isolated offline simulation without packet capture:
   ```powershell

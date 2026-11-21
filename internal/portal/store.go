@@ -16,7 +16,7 @@ import (
 	"strings"
 	"time"
 
-	_ "modernc.org/sqlite"
+	"modernc.org/sqlite"
 )
 
 // User identifies a portal account independently of workspace membership.
@@ -99,9 +99,12 @@ func password(raw, salt string) (string, error) {
 	return hex.EncodeToString(key), e
 }
 
-// Register requires authorization by the local operator, or a matching invitation.
+// ErrAccountExists identifies a duplicate sign-up without exposing database errors.
+var ErrAccountExists = errors.New("account already exists")
+
+// Register creates an isolated account. An optional invitation grants only its workspace access.
 // This transaction also creates exactly one empty own-network workspace.
-func (s *Store) Register(ctx context.Context, name, address, raw, invite string, operator bool) (User, error) {
+func (s *Store) Register(ctx context.Context, name, address, raw, invite string) (User, error) {
 	address, e := email(address)
 	if e != nil {
 		return User{}, e
@@ -109,9 +112,6 @@ func (s *Store) Register(ctx context.Context, name, address, raw, invite string,
 	name = strings.TrimSpace(name)
 	if name == "" || len(name) > 120 || len(raw) < 12 || len(raw) > 1024 {
 		return User{}, errors.New("name required; password must contain 12-1024 bytes")
-	}
-	if !operator && invite == "" {
-		return User{}, ErrDenied
 	}
 	salt := secret()
 	digest, e := password(raw, salt)
@@ -124,7 +124,7 @@ func (s *Store) Register(ctx context.Context, name, address, raw, invite string,
 	}
 	defer cleanup.Rollback(tx)
 	var ws string
-	if !operator {
+	if invite != "" {
 		e = tx.QueryRowContext(ctx, `SELECT workspace FROM portal_invites WHERE token=? AND (email=? OR email='') AND used=0 AND expires>?`, hash(invite), address, s.now().Unix()).Scan(&ws)
 		if e != nil {
 			return User{}, ErrDenied
@@ -133,7 +133,11 @@ func (s *Store) Register(ctx context.Context, name, address, raw, invite string,
 	u := User{secret(), address, name}
 	own := secret()
 	if _, e = tx.ExecContext(ctx, `INSERT INTO portal_users VALUES(?,?,?,?,?)`, u.ID, u.Email, u.Name, salt, digest); e != nil {
-		return User{}, errors.New("account could not be created; sign in if already registered")
+		var constraint *sqlite.Error
+		if errors.As(e, &constraint) && constraint.Code() == 2067 {
+			return User{}, ErrAccountExists
+		}
+		return User{}, e
 	}
 	if _, e = tx.ExecContext(ctx, `INSERT INTO portal_workspaces VALUES(?,?)`, own, "My network"); e != nil {
 		return User{}, e

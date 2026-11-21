@@ -108,7 +108,7 @@ func TestDiscoveryScheduleUsesSavedInterval(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	_, network, _ := net.ParseCIDR("192.168.12.0/24")
-	sink := &configurableSink{options: Settings{SweepMinutes: 30, RecheckMinutes: 15}}
+	sink := &configurableSink{options: Settings{SweepMinutes: 1, RecheckMinutes: 15}}
 	done := make(chan struct{})
 	go func() {
 		defer close(done)
@@ -120,7 +120,7 @@ func TestDiscoveryScheduleUsesSavedInterval(t *testing.T) {
 		state := sink.status
 		sink.mu.Unlock()
 		if !state.NextSweepAt.IsZero() {
-			if state.NextSweepAt.Sub(state.SweepFinishedAt) != 30*time.Minute {
+			if state.NextSweepAt.Sub(state.SweepFinishedAt) != time.Minute {
 				t.Fatal("wrong schedule", state)
 			}
 			break

@@ -16,6 +16,17 @@ func (s *Store) SeedDemoAccounts(ctx context.Context, directory, credentialFile 
 	if credentialFile == "" {
 		return errors.New("demo accounts require a dedicated desktop collector credential file")
 	}
+	if _, err := s.db.ExecContext(ctx, `CREATE TABLE IF NOT EXISTS portal_demo_bootstrap(id INTEGER PRIMARY KEY CHECK(id=1))`); err != nil {
+		return err
+	}
+	var initialized int
+	if err := s.db.QueryRowContext(ctx, `SELECT count(*) FROM portal_demo_bootstrap`).Scan(&initialized); err != nil {
+		return err
+	}
+	markSeeded := func() error {
+		_, err := s.db.ExecContext(ctx, `INSERT OR IGNORE INTO portal_demo_bootstrap VALUES(1)`)
+		return err
+	}
 	path := filepath.Join(directory, "demo-accounts.json")
 	type account struct {
 		Name     string `json:"name"`
@@ -54,8 +65,11 @@ func (s *Store) SeedDemoAccounts(ctx context.Context, directory, credentialFile 
 		if err = s.db.QueryRowContext(ctx, `SELECT count(*) FROM portal_users WHERE email=?`, a.Email).Scan(&count); err != nil {
 			return err
 		}
+		if count == 0 && initialized != 0 {
+			continue
+		}
 		if count == 0 {
-			u, err := s.Register(ctx, a.Name, a.Email, a.Password, "", true)
+			u, err := s.Register(ctx, a.Name, a.Email, a.Password, "")
 			if err != nil {
 				return err
 			}
@@ -68,6 +82,9 @@ func (s *Store) SeedDemoAccounts(ctx context.Context, directory, credentialFile 
 			}
 		}
 	}
+	if manager.ID == "" && initialized != 0 {
+		return nil
+	}
 	var ws string
 	if err = s.db.QueryRowContext(ctx, `SELECT workspace FROM portal_members WHERE user_id=? AND role='owner'`, manager.ID).Scan(&ws); err != nil {
 		return err
@@ -77,7 +94,7 @@ func (s *Store) SeedDemoAccounts(ctx context.Context, directory, credentialFile 
 		if err = s.db.QueryRowContext(ctx, `SELECT workspace FROM portal_collectors WHERE token=?`, hash(string(key))).Scan(&paired); err != nil || paired != ws {
 			return errors.New("demo collector credential does not match the manager's workspace")
 		}
-		return nil
+		return markSeeded()
 	} else if !errors.Is(readErr, os.ErrNotExist) {
 		return readErr
 	}
@@ -94,7 +111,7 @@ func (s *Store) SeedDemoAccounts(ctx context.Context, directory, credentialFile 
 	if err = writeDemoFile(credentialFile, []byte(token)); err != nil {
 		return fmt.Errorf("save demo collector pairing: %w", err)
 	}
-	return nil
+	return markSeeded()
 }
 
 func writeDemoFile(path string, data []byte) error {

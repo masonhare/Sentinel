@@ -220,11 +220,15 @@ renewal. See [browser-trusted LAN HTTPS](docs/collector-portal.md#browser-truste
 
 ### Local files you may need
 
+See [the local file layout](docs/local-files.md) for the database and credential map.
+
 - Demo sign-in passwords: `.sentinel/demo/portal/demo-accounts.json`.
-- Launcher settings: `.sentinel/desktop-launch.json`.
-- Browser-trusted HTTPS settings: `.sentinel/public-https.json`; private token: `.sentinel/duckdns-token.txt`.
-- Logs: `.sentinel/logs/`; verification output: `.sentinel/checks/`.
-- Captures: `.sentinel/captures/`; older retained data: `.sentinel/archive/`.
+- Launcher settings: `.sentinel/shared/config/desktop-launch.json`.
+- Browser-trusted HTTPS settings: `.sentinel/shared/config/public-https.json`; private token: `.sentinel/shared/https/duckdns-token.txt`.
+- Real-mode databases and accounts: `.sentinel/live/`; demo data: `.sentinel/demo/`.
+- Logs: `.sentinel/live/logs/` and `.sentinel/demo/logs/`; verification output: `.sentinel/shared/checks/`.
+- Open `.sentinel/README.md` or either mode’s README for a map of the files.
+- Captures: `.sentinel/live/captures/`; older retained data: `.sentinel/shared/archive/`.
 - Final documents: `output/pdf/` and `output/presentations/`.
 
 Generated launcher logs keep the latest five runs per mode; verification jobs keep

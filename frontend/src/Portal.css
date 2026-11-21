@@ -31,3 +31,14 @@
 .workspace-access-dialog .portal-management {border-bottom:0;}
 .portal-feedback {padding:0 24px;background:#10202a;color:#bdd0dc;}.portal-feedback [role=alert]{color:#ffb99d;}
 @media(max-width:600px){.workspace-access-dialog{width:100vw;border-left:0;}.access-dialog-heading{padding:16px 12px;}.access-dialog-heading h2{font-size:21px;}}
+
+@keyframes workspace-enter { from { transform:translateX(100%); opacity:0; } to { transform:translateX(0); opacity:1; } }
+@keyframes workspace-exit { from { transform:translateX(0); opacity:1; } to { transform:translateX(100%); opacity:0; } }
+@keyframes workspace-backdrop-enter { from { opacity:0; } to { opacity:1; } }
+@keyframes workspace-backdrop-exit { from { opacity:1; } to { opacity:0; } }
+.workspace-access-dialog[open] { animation:workspace-enter var(--motion-panel) var(--motion-ease) both; }
+.workspace-access-dialog[open]::backdrop { animation:workspace-backdrop-enter var(--motion-standard) ease-out both; }
+.workspace-access-dialog[open][data-closing] { animation:workspace-exit 180ms ease-in both; pointer-events:none; }
+.workspace-access-dialog[open][data-closing]::backdrop { animation:workspace-backdrop-exit 160ms ease-in both; }
+.portal-card { animation:view-enter var(--motion-standard) var(--motion-ease) both; }
+.access-link-result,.portal-feedback:not(:empty) { animation:view-enter var(--motion-standard) var(--motion-ease) both; }

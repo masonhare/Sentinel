@@ -2,6 +2,7 @@ import type { RuntimeConfig } from "./api/types";
 import { date } from "./format";
 import DiscoverySettings from "./DiscoverySettings";
 import NetworkReset from "./NetworkReset";
+import AccountSettings from "./AccountSettings";
 import EmailSettings from "./EmailSettings";
 import "./ServiceSettings.css";
 export default function ServiceSettings({ runtime, error, account, }: {
@@ -24,6 +25,7 @@ export default function ServiceSettings({ runtime, error, account, }: {
         </div>)}
 
       {(!account || account.role === "owner") && <DiscoverySettings connected={account ? status?.connected === true : runtime?.networkCollectionAvailable === true} />}
+      {account && <AccountSettings />}
       {account?.role === "owner" && <EmailSettings networkName={account.workspaceName} />}
     </div>);
 }

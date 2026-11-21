@@ -39,7 +39,7 @@ func emailSetup(t *testing.T) *emailTest {
 	ws := own(t, s, owner)
 	f := &emailTest{s: s, owner: owner, ws: ws, now: time.Now().UTC(), changes: store.NewChangeMemoryStore(), keyPath: filepath.Join(t.TempDir(), "email.key")}
 	s.now = func() time.Time { return f.now }
-	f.h = New(s, "key", func(workspace string) (Backend, error) {
+	f.h = New(s, func(workspace string) (Backend, error) {
 		api, err := httpapi.New(8080, time.Second, nil)
 		if err != nil {
 			return Backend{}, err

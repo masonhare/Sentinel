@@ -8,7 +8,7 @@ import (
 )
 
 func main() {
-	ready, err := portal.PrepareManagedSender(".sentinel/email", ".sentinel-portal", ".sentinel/demo/portal")
+	ready, err := portal.PrepareManagedSender(".sentinel/shared/email", ".sentinel/live/portal", ".sentinel/demo/portal")
 	if err != nil {
 		fmt.Fprintln(os.Stderr, err)
 		os.Exit(1)

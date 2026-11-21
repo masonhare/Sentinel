@@ -44,7 +44,7 @@ func TestDesktopConsolidatesOwnerCollectionsAndPreservesInvitedAccess(t *testing
 	if err = os.WriteFile(path, []byte(key), 0600); err != nil {
 		t.Fatal(err)
 	}
-	h := New(s, "setup", nil, nil)
+	h := New(s, nil, nil)
 	h.DesktopCredentialFile = path
 	emailService, err := OpenEmailService(h, filepath.Join(t.TempDir(), "email.key"))
 	if err != nil {

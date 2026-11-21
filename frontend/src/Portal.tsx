@@ -27,8 +27,9 @@ export default function Portal({ demo = false }: { demo?: boolean }) {
   const [checking, setChecking] = useState(true);
   const [register, setRegister] = useState(false);
   const [email, setEmail] = useState(""); const [name, setName] = useState("");
-  const [password, setPassword] = useState(""); const [registrationKey, setRegistrationKey] = useState("");
+  const [password, setPassword] = useState("");
   const [invite, setInvite] = useState(() => new URLSearchParams(location.search).get("invite") || "");
+  const [authNotice,setAuthNotice] = useState("");
   const [error, setError] = useState(""); const [busy, setBusy] = useState(false);
   const [recipient, setRecipient] = useState(""); const [rename, setRename] = useState("");
   const [invitationLink, setInvitationLink] = useState(""); const [notice, setNotice] = useState("");
@@ -58,9 +59,11 @@ export default function Portal({ demo = false }: { demo?: boolean }) {
     const url = new URL(location.href); url.searchParams.delete("invite"); history.replaceState(null, "", url);
     const controller = new AbortController();
     const expired = () => { setPortalSession(undefined); setAccount(undefined); setSelected(""); setWorkspaces([]); setError("Your session ended. Sign in again."); };
+    const accountEnded = (event: Event) => { expired();setError("");setAuthNotice((event as CustomEvent<string>).detail);setPassword("");setEmail("");setName("");setInvite("");setRegister(false);setViewNamespace();const url=new URL(location.href);url.searchParams.delete("workspace");url.searchParams.delete("finding");history.replaceState(null,"",url); };
+    window.addEventListener("sentinel-account-ended",accountEnded);
     window.addEventListener("sentinel-session-expired", expired);
     portalRequest<Account>("/api/portal/me", undefined, controller.signal).then(a => { if (!controller.signal.aborted) setAccount(a); }).catch(() => {}).finally(() => { if (!controller.signal.aborted) setChecking(false); });
-    return () => { controller.abort(); pendingAction.current?.abort(); window.removeEventListener("sentinel-session-expired", expired); };
+    return () => { controller.abort(); pendingAction.current?.abort(); window.removeEventListener("sentinel-session-expired", expired);window.removeEventListener("sentinel-account-ended",accountEnded); };
   }, []);
   useEffect(() => {
     if (!account) return;
@@ -110,10 +113,10 @@ export default function Portal({ demo = false }: { demo?: boolean }) {
     return()=>controller.abort();
   },[manage,selected,workspace?.role,accessVersion]);
   async function login(e: React.FormEvent) {
-    e.preventDefault(); setBusy(true); setError("");
+    e.preventDefault(); setBusy(true); setError("");setAuthNotice("");
     try {
-      const a = await portalRequest<Account>(`/api/portal/${register ? "register" : "login"}`, { email, password, ...(register ? { name, registrationKey, invitation: invitationToken(invite) } : {}) });
-      setPortalSession({ ...a, workspace: "", role: "" }); setAccount(a); setPassword(""); setRegistrationKey("");
+      const a = await portalRequest<Account>(`/api/portal/${register ? "register" : "login"}`, { email, password, ...(register ? { name, ...(invite ? { invitation: invitationToken(invite) } : {}) } : {}) });
+      setPortalSession({ ...a, workspace: "", role: "" }); setAccount(a); setPassword("");
       // Registration with an invitation accepts it atomically; existing users accept after login.
       if (register && invite) { setInvite(""); const url = new URL(location.href); url.searchParams.delete("workspace"); history.replaceState(null, "", url); }
     } catch (e) { setError((e as Error).message); } finally { setBusy(false); }
@@ -147,32 +150,28 @@ export default function Portal({ demo = false }: { demo?: boolean }) {
   if (checking) return <main className="portal-login"><p role="status">Connecting to Sentinel…</p></main>;
   if (!account) return <main className="portal-login"><form onSubmit={e => void login(e)} className="portal-card">
     <span className="portal-brand">SENTINEL</span>
-    {demo && <p>Clinic demo: sign in as john@clinic.com (John Manager) or tech@clinic.test (Bob IT). Open .sentinel/demo/portal/demo-accounts.json on the host computer for the demo passwords. These accounts are separate from real capture.</p>}<h1>{register ? "Create your account" : "Sign in"}</h1>
+    {demo && <p>Clinic demo: sign in as john@clinic.com (John Manager) or tech@clinic.test (Bob IT). Open .sentinel/demo/portal/demo-accounts.json on the host computer for the initial demo passwords. If you changed a password, use your new one. These accounts are separate from real capture.</p>}<h1>{register ? "Create your account" : "Sign in"}</h1>
     <p>Access your network and workspaces you have been invited to.</p>
+    {authNotice && <p role="status">{authNotice}</p>}
     <InvitationPreview value={invite}/>
     {register && <label>Your name<input required maxLength={120} autoComplete="name" value={name} onChange={e => setName(e.target.value)}/></label>}
     <label>Email<input required type="email" autoComplete="username" value={email} onChange={e => setEmail(e.target.value)}/></label>
     <label>Password<input required type="password" minLength={register ? 12 : undefined} autoComplete={register ? "new-password" : "current-password"} value={password} onChange={e => setPassword(e.target.value)}/></label>
-    {register && <><label>Invitation link or token<input value={invite} onChange={e => setInvite(e.target.value)} autoComplete="off"/></label><label>Local operator setup key (without an invitation)<input type="password" value={registrationKey} onChange={e => setRegistrationKey(e.target.value)} autoComplete="off"/></label><small>Your own workspace starts empty. Collection is configured separately.</small></>}
+    {register && <><small>Use at least 12 characters for your password.</small>{invite && <button type="button" onClick={()=>{setInvite("");setError("");}}>Create account without invitation</button>}</>}
     {error && <p role="alert">{error}</p>}<button disabled={busy}>{busy ? "Please wait…" : register ? "Create account" : "Sign in"}</button>
-    <button type="button" onClick={() => { setRegister(!register); setError(""); }}>{register ? "I already have an account" : "Create an account / accept invitation"}</button>
+    <button type="button" onClick={() => { setRegister(!register); setError(""); }}>{register ? "I already have an account" : "Create an account"}</button>
     <small>Forgot your password? Contact the local Sentinel operator for account recovery.</small>
   </form></main>;
   return <>
-  {demo && <aside className="portal-management" aria-label="Clinic demo">
-    <p>Clinic demo · Simulated traffic · Separate demo accounts and settings. Email delivery is real when configured.</p>
-    <details><summary>Reset options for the clinic demo</summary>
-      <p>Use Settings to reset network data or email fields separately. To restart the entire demo with fresh accounts and no invitations, stop the launch terminal, then run <code>.\start.cmd --demo-seed --reset-demo</code>. The previous demo is archived; real network data stays unchanged.</p>
-    </details>
-  </aside>}<section className="portal-toolbar" aria-label="Account and workspace">
+  <section className="portal-toolbar" aria-label="Account and workspace">
     <div><strong>{account.user.name}</strong><small>{account.user.email}</small></div>
     <label>Workspace<select value={selected} onChange={e => select(workspaces.find(w => w.id === e.target.value))}><option value="" disabled>Select workspace</option>{workspaces.map(w => <option key={w.id} value={w.id}>{w.name} — {w.role === "owner" ? "Owner" : "Investigator"}</option>)}</select></label>
     <span>{portalReachable ? workspace?.collectionStatus : "Cannot reach Sentinel portal · displayed data is stale"}</span><button aria-haspopup="dialog" aria-expanded={manage || !!invite} onClick={() => setManage(!manage)}>Workspace access</button><button disabled={busy || !portalReachable} onClick={() => void logout()}>Sign out</button>
   </section>
   {!portalReachable && <p role="alert" className="portal-management">Cannot reach Sentinel portal. Displayed history is stale; changes cannot be saved until the connection resumes.</p>}
   {!manage && !invite && (error || notice) && <div className="portal-feedback">{error && <p role="alert">{error}</p>}{notice && <p role="status">{notice}</p>}</div>}
-  {(manage || invite) && <WorkspaceAccessDialog onClose={closeAccess}>
-    <header className="access-heading access-dialog-heading"><div><h2 id="workspace-access-title">Workspace access</h2><p>{workspace?.name} · {workspace?.role === "owner" ? "Share this workspace and manage who can investigate." : "Review shared evidence and add investigation notes."}</p></div><button type="button" onClick={closeAccess}>Close</button></header>
+  {(manage || invite) && <WorkspaceAccessDialog onClose={closeAccess}>{requestClose => <>
+    <header className="access-heading access-dialog-heading"><div><h2 id="workspace-access-title">Workspace access</h2><p>{workspace?.name} · {workspace?.role === "owner" ? "Share this workspace and manage who can investigate." : "Review shared evidence and add investigation notes."}</p></div><button type="button" onClick={requestClose}>Close</button></header>
     <fieldset className="portal-management" disabled={!portalReachable}>
     {error && <p role="alert">{error}</p>}{notice && <p role="status">{notice}</p>}
     <div className="access-shell">
@@ -190,7 +189,7 @@ export default function Portal({ demo = false }: { demo?: boolean }) {
       {(manage || invite) && <details className="access-card" open={invite ? true : undefined}><summary>Join another workspace</summary><p>Paste a private invitation you received. A workspace navigation link cannot grant access.</p><form onSubmit={e => { e.preventDefault(); void action("accept", { token: invitationToken(invite) }); }}><label>Accept a workspace invitation<input required value={invite} onChange={e => setInvite(e.target.value)}/></label><button disabled={busy || !invite}>Accept invitation</button></form><InvitationPreview value={invite}/></details>}
       {manage && workspace?.role === "owner" && <details className="access-card"><summary>Advanced workspace settings</summary><form onSubmit={e=>{e.preventDefault();void action("rename",{name:rename});}}><label>Workspace name<input required maxLength={100} value={rename} onChange={e=>setRename(e.target.value)}/></label><button disabled={busy}>Save name</button></form><details><summary>Collector connection</summary><p>The collector runs independently of browser sign-in. Changing its credential can disconnect collection.</p><div className="access-actions"><button disabled={busy} onClick={()=>void action("pair-collector",{})}>Create / rotate collector credential</button><button disabled={busy} onClick={()=>void action("revoke-collector",{})}>Revoke collector access</button></div>{collectorCredential && <label>Private collector credential — save in a local text file<textarea readOnly value={collectorCredential} rows={2}/></label>}</details></details>}
     </div>
-  </fieldset></WorkspaceAccessDialog>}
+  </fieldset></>}</WorkspaceAccessDialog>}
   {workspace ? <fieldset className="portal-workspace" disabled={!portalReachable}><App key={`${account.user.id}:${selected}`} initialFindingId={new URLSearchParams(location.search).get("finding") || undefined} account={{ name: account.user.name, role: workspace.role, workspaceName: workspace.name, collectionStatus: portalReachable ? workspace.collectionStatus : "Portal unavailable · stale data" }}/></fieldset>: <main className="portal-management">Select a workspace you have access to.</main>}
   </>;
 }

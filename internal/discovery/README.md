@@ -95,10 +95,15 @@ fetching device content or establish a hardware category.
 ## Operational discovery settings
 
 Owners can use Settings > Device discovery to choose an on-link private IPv4
-subnet (/20 through /30), subnet search interval (5/10/30/60 minutes), and known
+subnet (/20 through /30), subnet search interval (1/5/10/30/60 minutes), and known
 device recheck interval (1/5/15/30 minutes). Blank scope uses connected local
 subnets. Turning off active discovery stops subnet searches and service probes;
-passive traffic capture and behavioral detection continue unchanged. Scope only
+passive traffic capture and behavioral detection continue unchanged. Captured
+source addresses, IP/MAC associations, DHCP and multicast names still enter device
+identity state through the packet-metadata callback, independently of active
+discovery. Captured metadata does not guarantee a device type or exact model.
+Active discovery runs automatically at the configured intervals; it is not a
+manual search. Scope only
 limits active discovery, not captured traffic or saved inventory. Rechecks are
 batched, so large inventories or slow devices can take longer than the interval.
 

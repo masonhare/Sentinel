@@ -16,7 +16,7 @@ func TestDiscoverySettingsRequireOwnerAndConnectedCollectorAndAcknowledgement(t 
 	if _, err := store.Pair(context.Background(), ws); err != nil {
 		t.Fatal(err)
 	}
-	server := New(store, "setup", nil, nil)
+	server := New(store, nil, nil)
 	const body = `{"discoverySettings":{"cidr":"","sweepMinutes":30,"recheckMinutes":15,"passiveOnly":true}}`
 	call := func(role string) *httptest.ResponseRecorder {
 		w := httptest.NewRecorder()

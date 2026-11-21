@@ -11,9 +11,9 @@ test('owned hostname changes browser URL without changing the private listener',
 });
 test('configuration keeps provider token in a file and never accepts an arbitrary domain',()=>{
  const root=mkdtempSync(join(tmpdir(),'sentinel-public-https-'));
- try{assert.equal(publicHTTPS(root),undefined);mkdirSync(join(root,'.sentinel'));
- const path=join(root,'.sentinel','public-https.json');writeFileSync(path,JSON.stringify({hostname:'sent1nel.duckdns.org',tokenFile:'duckdns-token.txt',acceptACMETerms:true}));
- const config=publicHTTPS(root);assert.equal(config.hostname,'sent1nel.duckdns.org');assert.equal(config.tokenFile,join(root,'.sentinel','duckdns-token.txt'));
+ try{assert.equal(publicHTTPS(root),undefined);mkdirSync(join(root,'.sentinel','shared','config'),{recursive:true});
+ const path=join(root,'.sentinel','shared','config','public-https.json');writeFileSync(path,JSON.stringify({hostname:'sent1nel.duckdns.org',tokenFile:'../https/duckdns-token.txt',acceptACMETerms:true}));
+ const config=publicHTTPS(root);assert.equal(config.hostname,'sent1nel.duckdns.org');assert.equal(config.tokenFile,join(root,'.sentinel','shared','https','duckdns-token.txt'));
  writeFileSync(path,JSON.stringify({hostname:'attacker.example.com',tokenFile:'token'}));assert.throws(()=>publicHTTPS(root),/registered DuckDNS/);
  }finally{rmSync(root,{recursive:true,force:true})}
 });

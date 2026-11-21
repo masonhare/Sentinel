@@ -1,3 +1,4 @@
+import {migrateRuntime} from './migrate-runtime.mjs';
 import {createRun} from './runtime-paths.mjs';
 // One command owns the website, shared portal, and one mode-specific collector.
 import { existsSync, readFileSync, mkdirSync, openSync, closeSync, unlinkSync, renameSync, realpathSync } from 'node:fs';
@@ -16,12 +17,12 @@ export function desktopPlan(root, options, settings = {}) {
   // Real-mode overrides must never pull accounts, email secrets or captured data
   // into the demonstration. Keep every demo state file under one isolated root.
   const demoRoot = resolve(root, settings.demoRoot || '.sentinel/demo');
-  if (options.demoSeed && [path(settings.dataDir, '.sentinel-portal'), path(settings.database, '.sentinel/collector.db'), path(settings.credentialFile, '.sentinel/desktop-key.txt')].some(real => real === demoRoot || real.startsWith(demoRoot + sep) || demoRoot.startsWith(real + sep))) throw new Error('Demo storage must be separate from real storage');
-  const dataDir = options.demoSeed ? join(demoRoot, 'portal') : path(settings.dataDir, '.sentinel-portal');
-  const credential = options.demoSeed ? join(demoRoot, 'collector-key.txt') : path(settings.credentialFile, '.sentinel/desktop-key.txt');
-  const database = options.demoSeed ? join(demoRoot, 'collector.db') : path(options.database || settings.database, '.sentinel/collector.db');
+  if (options.demoSeed && [path(settings.dataDir, '.sentinel/live/portal'), path(settings.database, '.sentinel/live/collector.db'), path(settings.credentialFile, '.sentinel/live/collector-key.txt')].some(real => real === demoRoot || real.startsWith(demoRoot + sep) || demoRoot.startsWith(real + sep))) throw new Error('Demo storage must be separate from real storage');
+  const dataDir = options.demoSeed ? join(demoRoot, 'portal') : path(settings.dataDir, '.sentinel/live/portal');
+  const credential = options.demoSeed ? join(demoRoot, 'collector-key.txt') : path(settings.credentialFile, '.sentinel/live/collector-key.txt');
+  const database = options.demoSeed ? join(demoRoot, 'collector.db') : path(options.database || settings.database, '.sentinel/live/collector.db');
   const url = `http://127.0.0.1:${port}`;
-  const portalArgs = ['--listen', `127.0.0.1:${port}`, '--data-dir', dataDir, '--static-dir', join(root, 'frontend', 'dist'), '--desktop-credential-file', credential, '--desktop-mode', mode, '--email-sender-dir', join(root, '.sentinel', 'email')];
+  const portalArgs = ['--listen', `127.0.0.1:${port}`, '--data-dir', dataDir, '--static-dir', join(root, 'frontend', 'dist'), '--desktop-credential-file', credential, '--desktop-mode', mode, '--email-sender-dir', join(root, '.sentinel', 'shared', 'email')];
   if (options.demoSeed) portalArgs.push('--demo-accounts');
   if (settings.lanAddress) {
     if (!/^192\.168\.\d{1,3}\.\d{1,3}:\d+$|^10\.\d{1,3}\.\d{1,3}\.\d{1,3}:\d+$|^172\.(1[6-9]|2\d|3[01])\.\d{1,3}\.\d{1,3}:\d+$/.test(settings.lanAddress) || !settings.tlsCert || !settings.tlsKey) throw new Error('LAN sharing requires a private IPv4 address:port and both TLS files in desktop-launch.json');
@@ -40,7 +41,7 @@ export function resetDemoStorage(root, directory = resolve(root, '.sentinel', 'd
   for (const lock of [join(dir, 'portal', 'portal.lock'), join(dir, 'collector.db.collector.lock')]) {
     if (existsSync(lock)) throw new Error('Stop the demo before resetting it. Its data is locked; nothing was changed.');
   }
-  const archive = resolve(root,'.sentinel','archive');
+  const archive = resolve(root,'.sentinel','shared','archive');
   mkdirSync(archive,{recursive:true});
   if(realpathSync(dir).toLowerCase()!==dir.toLowerCase() || realpathSync(archive).toLowerCase()!==archive.toLowerCase())throw new Error('Demo reset refuses linked directories');
   const backup = resolve(archive, `demo-reset-${Date.now()}-${process.pid}`);
@@ -79,7 +80,8 @@ async function command(command, args, root, children, signal) {
 }
 
 export async function launchDesktop(root, options, children, signal) {
-  const settingsPath = process.env.SENTINEL_DESKTOP_CONFIG || join(root, '.sentinel', 'desktop-launch.json');
+  if (!options.check && !process.env.SENTINEL_DESKTOP_CONFIG) migrateRuntime(root);
+  const settingsPath = process.env.SENTINEL_DESKTOP_CONFIG || join(root, '.sentinel', 'shared', 'config', 'desktop-launch.json');
   let settings = existsSync(settingsPath) ? JSON.parse(readFileSync(settingsPath, 'utf8').replace(/^\uFEFF/, '')) : {};
   let preferred=[];
   if (settings.lanSharing !== false) {
@@ -101,7 +103,7 @@ export async function launchDesktop(root, options, children, signal) {
   }
   let renewDirectory;
   if(!publicTLS && settings.lanAddress && !certificateMatches(root,settings)) {
-    const directory=join(root,'.sentinel','lan-auto-tls');
+    const directory=join(root,'.sentinel','shared','https','local');
     settings={...settings,tlsCert:join(directory,'server.crt'),tlsKey:join(directory,'server.key')};
     if(!certificateMatches(root,settings)) renewDirectory=directory;
     console.log(`LAN trust certificate (install once on connecting devices): ${join(directory,'sentinel-lan-ca.crt')}`);
@@ -165,7 +167,7 @@ export async function launchDesktop(root, options, children, signal) {
   const success = async child => { const result = await abortable(child.result,signal); if (result.error || result.code !== 0) throw new Error(`Build failed. See ${child.log}`); };
   console.log(`Building portal, collector and website...\nLogs: ${logDir}`);
   // Stable binary paths retain the operator's application-specific firewall rules.
-  const binDir = resolve(root,settings.binDir || '.sentinel');
+  const binDir = resolve(root,settings.binDir || '.sentinel/shared/bin');
   mkdirSync(binDir,{recursive:true});
   const portalBinary = join(binDir,'sentinel-portal'+(windows?'.exe':''));
   const collectorBinary = join(binDir,'sentinel-collector'+(windows?'.exe':''));
@@ -183,7 +185,7 @@ export async function launchDesktop(root, options, children, signal) {
   await verifyDemoWebsite(plan.url,signal);
   const maintenance=publicTLS?logged('https-maintenance',domainBinary,['--config',publicTLS.path,'--data-dir',publicTLS.directory,'--address',settings.lanAddress.split(':')[0],'--watch']):undefined;
   if (options.demoSeed) console.log(`Demo accounts: John Manager (john@clinic.com), Bob IT (tech@clinic.test).\nTheir generated demo-only passwords are in: ${join(plan.dataDir, 'demo-accounts.json')}\nReal accounts, workspace email preferences and capture databases are not used. The operator-managed Sentinel sender is shared.`);
-  console.log(`\nSentinel ready: ${plan.browserURL}\nLocal operator setup key: ${join(plan.dataDir,'registration-key.txt')}\nPress Ctrl+C in this terminal to stop the portal and collector. Browser sign-out does not stop them.`);
+  console.log(`\nSentinel ready: ${plan.browserURL}\nPress Ctrl+C in this terminal to stop the portal and collector. Browser sign-out does not stop them.`);
   if (options.open && windows) await command('cmd.exe',['/d','/c','start','""',plan.browserURL],root,[],signal);
   else if(options.open && (process.env.DISPLAY || process.env.WAYLAND_DISPLAY)) {
     try { await command('xdg-open',[plan.browserURL],root,[],signal); } catch { console.log('Open the Sentinel ready URL in your browser.'); }

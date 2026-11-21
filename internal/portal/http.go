@@ -32,6 +32,7 @@ type Factory func(string) (Backend, error)
 
 // Server owns the configured HTTP routes and service dependencies.
 type Server struct {
+	accountMu             sync.RWMutex
 	DesktopCredentialFile string
 	DesktopMode           string
 	DemoAccounts          bool
@@ -39,7 +40,6 @@ type Server struct {
 	evidenceMu            sync.RWMutex
 	Email                 *EmailService
 	Store                 *Store
-	RegistrationKey       string
 	PublicURL             string
 	Factory               Factory
 	Static                http.Handler
@@ -51,8 +51,8 @@ type Server struct {
 const cookieName = "sentinel_portal_session"
 
 // New initializes this package's service with the supplied dependencies.
-func New(s *Store, key string, f Factory, static http.Handler) *Server {
-	return &Server{Store: s, RegistrationKey: key, Factory: f, Static: static, backends: map[string]Backend{}, controls: map[string]waitingControl{}}
+func New(s *Store, f Factory, static http.Handler) *Server {
+	return &Server{Store: s, Factory: f, Static: static, backends: map[string]Backend{}, controls: map[string]waitingControl{}}
 }
 
 // Close releases the receiver's owned resources.
@@ -124,6 +124,13 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	w.Header().Set("Cache-Control", "no-store")
+	if r.URL.Path == "/api/portal/account/delete" {
+		s.accountMu.Lock()
+		defer s.accountMu.Unlock()
+	} else {
+		s.accountMu.RLock()
+		defer s.accountMu.RUnlock()
+	}
 	// Strict origin validation also covers unauthenticated login/registration (login CSRF).
 	if r.URL.Path == "/api/collector/sync" {
 		s.evidenceMu.Lock()
@@ -148,11 +155,10 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	if (path == "/api/portal/login" || path == "/api/portal/register") && r.Method == "POST" {
 		var req struct {
-			Name            string `json:"name"`
-			Email           string `json:"email"`
-			Password        string `json:"password"`
-			RegistrationKey string `json:"registrationKey"`
-			Invitation      string `json:"invitation"`
+			Name       string `json:"name"`
+			Email      string `json:"email"`
+			Password   string `json:"password"`
+			Invitation string `json:"invitation"`
 		}
 		if !body(w, r, &req) {
 			return
@@ -169,13 +175,22 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		var u User
 		var err error
 		if strings.HasSuffix(path, "register") {
-			operator := s.RegistrationKey != "" && subtle.ConstantTimeCompare([]byte(req.RegistrationKey), []byte(s.RegistrationKey)) == 1
-			u, err = s.Store.Register(r.Context(), req.Name, req.Email, req.Password, req.Invitation, operator)
+			u, err = s.Store.Register(r.Context(), req.Name, req.Email, req.Password, req.Invitation)
 		} else {
 			u, err = s.Store.Login(r.Context(), req.Email, req.Password)
 		}
 		if err != nil {
-			failure(w, 400, "sign-in or registration failed; check credentials, invitation, or local setup key")
+			if strings.HasSuffix(path, "register") {
+				if errors.Is(err, ErrAccountExists) {
+					failure(w, 409, "An account with this email already exists. Sign in instead.")
+				} else if errors.Is(err, ErrDenied) {
+					failure(w, 400, "This invitation is expired, already used, or for a different email. Open a new invitation or create your account without it.")
+				} else {
+					failure(w, 400, "Could not create your account. Enter your name, a valid email and a password of at least 12 characters. If you already have an account, sign in.")
+				}
+			} else {
+				failure(w, 400, "Email or password is incorrect. Try again.")
+			}
 			return
 		}
 		token, csrf, err := s.Store.Session(r.Context(), u)
@@ -214,6 +229,9 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	if mutating(r) && subtle.ConstantTimeCompare([]byte(r.Header.Get("X-Sentinel-CSRF")), []byte(csrf)) != 1 {
 		failure(w, 403, "session verification failed")
+		return
+	}
+	if s.accountAction(w, r, u) {
 		return
 	}
 	if path == "/api/portal/me" && r.Method == "GET" {

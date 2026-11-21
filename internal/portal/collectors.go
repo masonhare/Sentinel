@@ -150,8 +150,6 @@ func (s *Store) Collector(ctx context.Context, ws string) (CollectorStatus, erro
 		result.Status = "Waiting for collector connection"
 	case !result.Connected:
 		result.Status = "Collector disconnected / live updates unavailable"
-	case !result.InitialComplete || result.Backlog > 0:
-		result.Status = "Synchronizing saved history"
 	case !freshCapture:
 		result.Status = "Capture status stale / awaiting fresh collector state"
 	case !result.CaptureHealthy:

@@ -9,7 +9,7 @@ function Resolve-ProjectPath([string]$relative) {
     if (!$path.StartsWith($projectRoot + [IO.Path]::DirectorySeparatorChar,$comparison)) { throw "Cleanup path escapes project: $relative" }
     return $path
 }
-$protected = @('.git','.sentinel-portal','.sentinel/demo','.sentinel/public-tls','.sentinel/lan-auto-tls','.sentinel/tools','.sentinel/checks','.sentinel/logs','.sentinel/archive','.sentinel/legacy-demo','.sentinel/desktop-launch.json','.sentinel/public-https.json','.sentinel/duckdns-token.txt','.sentinel/desktop-live-key.txt','.sentinel/clinic-collector-key.txt','.sentinel/network-settings.json','.sentinel/collector-live.db','.sentinel/collector-demo.db','.sentinel/sentinel-portal.exe','.sentinel/sentinel-collector.exe','.sentinel/sentinel-domain-cert.exe') | ForEach-Object { Resolve-ProjectPath $_ }
+$protected = @('.git','.sentinel/live','.sentinel/demo','.sentinel/shared') | ForEach-Object { Resolve-ProjectPath $_ }
 $tracked = @(& git -C $projectRoot ls-files)
 if ($LASTEXITCODE -ne 0) { throw 'Cannot verify tracked source files.' }
 $processes = @(Get-CimInstance Win32_Process)

@@ -38,6 +38,12 @@ All application actions, comments, email submissions and manual replies actually
 - **Keep the scenario:** stop and rerun `.\start.cmd --demo-seed`. Its own accounts, invitations, email settings and evidence persist.
 - **Clear traffic only:** owner Settings → Reset network data. Confirm `RESET NETWORK`. This restarts the arrival timeline and clears network evidence/baselines/reviews, preserving accounts, invitations and email settings.
 - **Clear email fields only:** owner Settings → Reset email settings → confirm. This clears this workspace's recipients and preferences; the operator-managed sender stays connected. It disables automatic channels, and cancels pending messages. It preserves network evidence, accounts and past delivery history. Already submitted mail cannot be recalled.
-- **Restart the whole demo:** stop the launcher, then run `.\start.cmd --demo-seed --reset-demo`. The previous `.sentinel/demo` directory is archived under `.sentinel/archive/demo-reset-*`; a new demo starts with fresh account passwords, empty email fields, no invitations, and no learned/reviewed network state. Running/locked demos are refused. This never resets real capture. Archives remain on disk and are not secure deletion.
+To **restart the whole demo**, press Ctrl+C in the launch terminal first, then run:
+
+```powershell
+.\start.cmd --demo-seed --reset-demo
+```
+
+The previous `.sentinel/demo` directory is archived under `.sentinel/shared/archive/demo-reset-*`. The new demo has fresh account passwords, empty email fields, no invitations, and no learned or reviewed network state. Running/locked demos are refused. Real capture stays unchanged. Archives remain on disk and are not secure deletion.
 
 Keep the launch terminal open throughout both characters' scenes. Ctrl+C stops its portal and collector. An interrupted collector stops live updates; a running portal can still show synchronized history. Stopping the portal makes its website unavailable.

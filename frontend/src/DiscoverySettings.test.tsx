@@ -11,18 +11,18 @@ it("saves operational settings with workspace authentication only on request",as
  const subnet=await screen.findByLabelText("Search subnet");
  expect(screen.getByRole("button",{name:"Save discovery settings"})).toBeDisabled();
  fireEvent.change(subnet,{target:{value:"10.77.0.0/25"}});
- fireEvent.change(screen.getByLabelText("Find new devices"),{target:{value:"30"}});
+ fireEvent.change(screen.getByLabelText("Search for quiet devices"),{target:{value:"1"}});
  expect(fetcher).toHaveBeenCalledTimes(1);
  fireEvent.click(screen.getByRole("button",{name:"Save discovery settings"}));
  await screen.findByRole("status");
  const [url,init]=fetcher.mock.calls[1];expect(url).toBe("/api/live/learning/discovery-settings");
- expect(JSON.parse(init.body).discoverySettings).toEqual({...options,cidr:"10.77.0.0/25",sweepMinutes:30});
+ expect(JSON.parse(init.body).discoverySettings).toEqual({...options,cidr:"10.77.0.0/25",sweepMinutes:1});
  expect(init.headers.get("X-Sentinel-Workspace")).toBe("clinic");expect(init.headers.get("X-Sentinel-CSRF")).toBe("csrf");
 });
 it("disables active scan options in passive mode and preserves them when cancelled",async()=>{
  vi.stubGlobal("fetch",vi.fn().mockResolvedValue(new Response(JSON.stringify({discoverySettings:options}))));
- render(<DiscoverySettings connected />);await screen.findByLabelText("Active discovery");
- fireEvent.click(screen.getByLabelText("Active discovery"));expect(screen.getByLabelText("Search subnet")).toBeDisabled();expect(screen.getByLabelText("Find new devices")).toBeDisabled();
+ render(<DiscoverySettings connected />);await screen.findByLabelText("Send discovery queries");
+ fireEvent.click(screen.getByLabelText("Send discovery queries"));expect(screen.getByLabelText("Search subnet")).toBeDisabled();expect(screen.getByLabelText("Search for quiet devices")).toBeDisabled();
  fireEvent.click(screen.getByRole("button",{name:"Cancel"}));expect(screen.getByLabelText("Search subnet")).toBeEnabled();expect(screen.getByRole("button",{name:"Save discovery settings"})).toBeDisabled();
 });
 it("keeps offline settings read-only and displays collector validation failures",async()=>{

@@ -39,7 +39,7 @@ export default function DiscoveryPanel({ devices = [] }: { devices?: ApiDevice[]
     return () => {stop();controller.abort();};
   }, []);
   if (status?.stage === "disabled") return null;
-  if (status?.stage === "passive") return <Panel title="Device identification" className="discovery-panel"><Badge tone="blue">Passive discovery</Badge><p>Active network searches and service checks are off. Devices and names can still appear from observed traffic.</p><p>Previously saved device identities are kept. The owner can enable active discovery in Settings.</p>{error && <p role="status">{error}</p>}{status.error && <p role="status">{status.error}</p>}</Panel>;
+  if (status?.stage === "passive") return <Panel title="Device identification" className="discovery-panel"><Badge tone="blue">Passive discovery</Badge><p>Active network searches and service checks are off. Packet capture still detects device addresses and records available names and identity clues. Device type or model may remain unknown.</p><p>Previously saved device identities are kept. The owner can enable active discovery in Settings.</p>{error && <p role="status">{error}</p>}{status.error && <p role="status">{status.error}</p>}</Panel>;
   const total = Math.max(0, status?.batchTotal || 0);
   const completed = Math.min(total, Math.max(0, status?.batchCompleted || 0));
   const active = (status?.probesPending || 0) > 0;

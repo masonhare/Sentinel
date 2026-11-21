@@ -50,7 +50,7 @@ async function network(path){
 await session(true,async()=>{
  if(settings.lanSharing){
   const trusted=publicHTTPS(root);
-  const tlsDir=join(root,'.sentinel','lan-auto-tls');
+  const tlsDir=join(root,'.sentinel','shared','https','local');
   const cert=trusted?undefined:new X509Certificate(readFileSync(join(tlsDir,'server.crt')));
   const address=trusted?.hostname || cert.subjectAltName.match(/IP Address:((?:10|172|192)\.[0-9.]+)/)?.[1];assert.ok(address);
   const options=trusted?{}:{ca:readFileSync(join(tlsDir,'sentinel-lan-ca.crt'))};
@@ -61,7 +61,7 @@ await session(true,async()=>{
  demoAccounts=JSON.parse(readFileSync(join(demoPlan.dataDir,'demo-accounts.json'),'utf8'));
  const a=await demoLogin();assert.equal(a.user.name,'John Manager');
  const clinic=(await api('workspaces')).find(w=>w.role==='owner');assert.equal(clinic.name,'Clinic');workspace=clinic.id;demoWorkspace=workspace;
- const email=await network('/api/email/settings');assert.equal(email.config.from,'');assert.equal(email.passwordSet,false);assert.equal(email.config.immediate,false);
+ const email=await network('/api/email/settings');assert.equal(email.config.from,'sentinelnet.noreply@gmail.com');assert.equal(email.senderManaged,true);assert.equal(email.config.replyTo,'');assert.deepEqual(email.config.audits||[],[]);assert.equal(email.passwordSet,false);assert.equal(email.config.immediate,false);
  const manager={cookie,csrf};
  cookie='';csrf='';await demoLogin(1);assert.equal((await api('workspaces')).length,1,'technician was pre-invited');
  ({cookie,csrf}=manager);workspace=demoWorkspace;
@@ -75,7 +75,7 @@ await session(true,async()=>{
  const techDevices=await network('/api/devices');assert.ok(ownerDevices.every(d=>techDevices.some(t=>t.deviceId===d.deviceId)));
  assert.ok(JSON.stringify(techDevices).includes('Reception-IPP-Printer'));
  ({cookie,csrf}=managerAgain);
- console.log('PASS: seeded accounts, blank email setup, invitation acceptance and shared clinic inventory');
+ console.log('PASS: seeded accounts, isolated email preferences, managed sender, invitation acceptance and shared clinic inventory');
  await until(async()=>{const list=await api('workspaces');return list.some(w=>w.id===workspace&&w.collectionStatus==='Live collection connected');});
  const r=await fetch(origin+'/api/devices',{headers:{Origin:origin,Cookie:cookie,'X-Sentinel-Workspace':workspace}});assert.equal(r.status,200);
  const reset=await fetch(origin+'/api/network/reset',{method:'POST',headers:{Origin:origin,Cookie:cookie,'X-Sentinel-CSRF':csrf,'X-Sentinel-Workspace':workspace,'Content-Type':'application/json','X-Sentinel-Reset':'network'},body:JSON.stringify({confirmation:'RESET NETWORK'}),signal:AbortSignal.timeout(15000)});
@@ -99,8 +99,7 @@ await session(true,async()=>{
 if(process.argv.includes('--live')){
  cookie='';csrf='';
  await session(false,async()=>{
-  const key=readFileSync(join(settings.dataDir,'registration-key.txt'),'utf8').trim();
-  await api('register',{name:'Live verification',email:'owner@example.test',password:'verification-password-only-123',registrationKey:key});
+  await api('register',{name:'Live verification',email:'owner@example.test',password:'verification-password-only-123'});
   const accountWorkspaces=await api('workspaces');assert.equal(accountWorkspaces.filter(w=>w.role==='owner').length,1);
   workspace=accountWorkspaces.find(w=>w.role==='owner').id;assert.notEqual(workspace,demoWorkspace);
   await api('desktop-collector',{});

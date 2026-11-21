@@ -133,7 +133,31 @@ it("opens access over the current page and closes with Escape without changing w
  expect(dialog).toContainElement(screen.getByRole("button",{name:"Create invitation link"}));
  expect(document.querySelector(".portal-workspace")).not.toContainElement(dialog);
  fireEvent(dialog,new Event("cancel",{bubbles:true,cancelable:true}));
- expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+ await waitFor(()=>expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
  expect(document.body.style.overflow).toBe("");expect(trigger).toHaveFocus();
  expect(portalSession()?.workspace).toBe("clinic");expect(screen.getByText("Network view for Owner")).toBeInTheDocument();
+});
+
+it("creates an account using only name, email and password, without setup fields",async()=>{
+ const fetcher=vi.fn(async(path:string,init?:RequestInit)=>{
+  if(path.endsWith("/me"))return new Response('{}',{status:401});
+  if(path.endsWith("/register")){expect(JSON.parse(init!.body as string)).toEqual({name:"New owner",email:"new@example.test",password:"password-long-enough"});return new Response(JSON.stringify({user:{id:"new",name:"New owner",email:"new@example.test"},csrf:"csrf"}));}
+  return new Response(JSON.stringify([{id:"own",name:"My network",role:"owner",collectionStatus:"No collector configured"}]));
+ });
+ vi.stubGlobal("fetch",fetcher);render(<Portal/>);await screen.findByRole("heading",{name:"Sign in"});fireEvent.click(screen.getByRole("button",{name:"Create an account"}));
+ expect(screen.queryByLabelText(/setup key/i)).not.toBeInTheDocument();expect(screen.queryByLabelText("Invitation link or token")).not.toBeInTheDocument();
+ fireEvent.change(screen.getByLabelText("Your name"),{target:{value:"New owner"}});fireEvent.change(screen.getByLabelText("Email"),{target:{value:"new@example.test"}});fireEvent.change(screen.getByLabelText("Password"),{target:{value:"password-long-enough"}});fireEvent.click(screen.getByRole("button",{name:"Create account"}));
+ await screen.findByText("Network view for New owner");expect(portalSession()?.workspace).toBe("own");
+});
+it("shows the server's duplicate-account guidance",async()=>{
+ vi.stubGlobal("fetch",vi.fn(async(path:string)=>new Response(JSON.stringify({error:path.endsWith("/register")?"An account with this email already exists. Sign in instead.":"Sign in"}),{status:path.endsWith("/register")?409:401})));
+ render(<Portal/>);await screen.findByRole("heading",{name:"Sign in"});fireEvent.click(screen.getByRole("button",{name:"Create an account"}));
+ fireEvent.change(screen.getByLabelText("Your name"),{target:{value:"Owner"}});fireEvent.change(screen.getByLabelText("Email"),{target:{value:"existing@example.test"}});fireEvent.change(screen.getByLabelText("Password"),{target:{value:"password-long-enough"}});fireEvent.click(screen.getByRole("button",{name:"Create account"}));expect(await screen.findByRole("alert")).toHaveTextContent("Sign in instead");
+});
+
+it("returns to sign-in and clears workspace access after an account security action",async()=>{
+ vi.stubGlobal("fetch",vi.fn(async(path:string)=>new Response(JSON.stringify(path.endsWith("/me")?{user:{id:"owner",name:"Owner",email:"owner@example.test"},csrf:"csrf"}:[{id:"clinic",name:"Clinic",role:"owner",collectionStatus:"Connected"}]))));
+ render(<Portal/>);await screen.findByText("Network view for Owner");
+ window.dispatchEvent(new CustomEvent("sentinel-account-ended",{detail:"Password changed. Sign in with your new password."}));
+ await screen.findByRole("heading",{name:"Sign in"});expect(screen.getByRole("status")).toHaveTextContent("Password changed");expect(portalSession()).toBeUndefined();expect(screen.queryByText("Network view for Owner")).not.toBeInTheDocument();expect(new URLSearchParams(location.search).has("workspace")).toBe(false);
 });

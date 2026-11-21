@@ -45,7 +45,7 @@ func setup(t testing.TB, n int) *fixture {
 		t.Fatal(e)
 	}
 	t.Cleanup(func() { identity.Close() })
-	u, e := identity.Register(ctx, "Manager", "manager@example.test", "test-password-123456", "", true)
+	u, e := identity.Register(ctx, "Manager", "manager@example.test", "test-password-123456", "")
 	if e != nil {
 		t.Fatal(e)
 	}
@@ -120,7 +120,7 @@ func setup(t testing.TB, n int) *fixture {
 		t.Fatal(e)
 	}
 	api.RegisterChanges(portal.Reader{Source: remoteChanges, Store: identity, Workspace: ws})
-	p := portal.New(identity, "setup", func(id string) (portal.Backend, error) {
+	p := portal.New(identity, func(id string) (portal.Backend, error) {
 		if id != ws {
 			return portal.Backend{}, errors.New("wrong workspace")
 		}
@@ -341,7 +341,7 @@ func TestInvestigatorCannotPairCollectorOrControlLearning(t *testing.T) {
 	if err := f.sender.Once(ctx); err != nil {
 		t.Fatal(err)
 	}
-	user, err := f.identities.Register(ctx, "Technician", "tech@example.test", "test-password-123456", "", true)
+	user, err := f.identities.Register(ctx, "Technician", "tech@example.test", "test-password-123456", "")
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -28,7 +28,7 @@ The active machine pairing chooses the retained workspace. Investigator membersh
 and invitations move to it; old workspace links redirect to it. Account credentials
 and SMTP settings are retained. The retired duplicate's network history is cleared.
 
-Accounts, invitations and email settings remain in `.sentinel-portal/`; the default
+Accounts, invitations and email settings remain in `.sentinel/live/portal/`; the default
 local source database and credential are `.sentinel/collector.db` and
 `.sentinel/desktop-key.txt`. Existing paths can be retained with the launch settings
 below. These internal files do not create additional owner workspaces.
@@ -56,7 +56,7 @@ needed after DHCP changes. Use `lanPort` to choose another port or
 adapter is available, the launcher uses loopback for that run.
 
 Matching, unexpired configured TLS files remain usable. Otherwise the launcher
-maintains `.sentinel/lan-auto-tls/` and reissues the server certificate for the
+maintains `.sentinel/shared/https/local/` and reissues the server certificate for the
 current IP under one persistent local CA. Trust `sentinel-lan-ca.crt` from that
 directory once on client devices; old temporary CAs cannot sign new addresses.
 Keep `ca.key` and `server.key` private on the host. A changed IP still requires a
@@ -65,15 +65,15 @@ at launch, so restart the launcher after an address changes while running.
 Private-IP invitation and email links use the running portal's current address;
 deliberately configured public DNS/proxy email URLs are preserved.
 
-Local options remain in `.sentinel/desktop-launch.json` (not committed), for example:
+Local options remain in `.sentinel/shared/config/desktop-launch.json` (not committed), for example:
 
 ```json
 {
   "lanPort": 8443,
   "tlsCert": ".sentinel/lan-tls-20261119-v2/server.crt",
   "tlsKey": ".sentinel/lan-tls-20261119-v2/server.key",
-  "credentialFile": ".sentinel/desktop-live-key.txt",
-  "database": ".sentinel/collector-live.db"
+  "credentialFile": ".sentinel/live/collector-key.txt",
+  "database": ".sentinel/live/collector.db"
 }
 ```
 
@@ -95,7 +95,7 @@ Start the portal with `.\start-portal.cmd --listen 127.0.0.1:8083`. As the owner
 create a collector credential in **Workspace access**, save it privately, then run:
 
 ```powershell
-.\start-collector.cmd --demo-seed --portal http://127.0.0.1:8083 --credential-file .sentinel/clinic-collector-key.txt
+.\start-collector.cmd --demo-seed --portal http://127.0.0.1:8083 --credential-file .sentinel/demo/collector-key.txt
 ```
 
 The collector synchronizes metadata and acknowledges learning commands from the
@@ -113,7 +113,7 @@ Choose a capture interface using the installed Wireshark dumpcap:
 
 Create a credential in an empty **real-network** workspace for that source; do not
 reuse the simulation workspace or credential. The managed capture defaults to
-`.sentinel/collector-live.db`. Use `--dumpcap PATH` if dumpcap is installed elsewhere.
+`.sentinel/live/collector.db`. Use `--dumpcap PATH` if dumpcap is installed elsewhere.
 The collector starts dumpcap, ingests its growing PCAP through the existing pipeline
 and uses the existing supervisor for coverage heartbeats. Selecting an interface
 does not grant visibility of traffic it cannot receive.
@@ -343,9 +343,9 @@ its private LAN listener and account/workspace checks.
 One-time setup:
 
 1. Register a free hostname at DuckDNS. Keep its token private.
-2. Save the token alone in `.sentinel/duckdns-token.txt` on the host.
+2. Save the token alone in `.sentinel/shared/https/duckdns-token.txt` on the host.
 3. After accepting the Let's Encrypt Subscriber Agreement, create
-   `.sentinel/public-https.json`:
+   `.sentinel/shared/config/public-https.json`:
 
 ```json
 {
@@ -362,7 +362,7 @@ and opens `https://your-registered-name.duckdns.org:8443`. It does not publish o
 serve Sentinel on the public internet. Use the hostname URL; an IP URL will not
 match a domain certificate. No local CA installation is needed for this mode.
 
-Certificates, account key and server key remain in ignored `.sentinel/public-tls/`.
+Certificates, account key and server key remain in ignored `.sentinel/shared/https/certificates/`.
 The token stays in its file and is not placed in process arguments, reports or
 logs. Initial setup/issuance requires internet access. The launcher's certificate
 worker checks DNS/certificate maintenance every five minutes, renews with fourteen

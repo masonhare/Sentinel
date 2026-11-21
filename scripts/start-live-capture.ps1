@@ -32,7 +32,7 @@ if ($CheckOnly) { return }
 
 if (!$CapturePath) {
     $name = 'live-capture-' + (Get-Date -Format 'yyyyMMdd-HHmmss') + '-' + [guid]::NewGuid().ToString('N').Substring(0,8) + '.pcap'
-    $captureDirectory = Join-Path (Split-Path -Parent $PSScriptRoot) '.sentinel/captures/manual'
+    $captureDirectory = Join-Path (Split-Path -Parent $PSScriptRoot) '.sentinel/live/captures/manual'
     New-Item -ItemType Directory -Path $captureDirectory -Force | Out-Null
     $CapturePath = Join-Path $captureDirectory $name
 }

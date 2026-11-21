@@ -122,7 +122,7 @@ func TestManagedSenderMigratesOnlyExactSentinelMailbox(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer db.Close()
-	h := New(db, "key", nil, nil)
+	h := New(db, nil, nil)
 	legacy, err := OpenEmailService(h, filepath.Join(source, "email-encryption.key"))
 	if err != nil {
 		t.Fatal(err)

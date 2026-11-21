@@ -19,8 +19,8 @@ func DefaultSettings() Settings {
 	return Settings{CIDR: strings.TrimSpace(os.Getenv("SENTINEL_DISCOVERY_CIDR")), SweepMinutes: 10, RecheckMinutes: 5}
 }
 func (s Settings) Validate(networks []*net.IPNet) error {
-	if s.SweepMinutes != 5 && s.SweepMinutes != 10 && s.SweepMinutes != 30 && s.SweepMinutes != 60 {
-		return fmt.Errorf("choose a discovery interval of 5, 10, 30 or 60 minutes")
+	if s.SweepMinutes != 1 && s.SweepMinutes != 5 && s.SweepMinutes != 10 && s.SweepMinutes != 30 && s.SweepMinutes != 60 {
+		return fmt.Errorf("choose a discovery interval of 1, 5, 10, 30 or 60 minutes")
 	}
 	if s.RecheckMinutes != 1 && s.RecheckMinutes != 5 && s.RecheckMinutes != 15 && s.RecheckMinutes != 30 {
 		return fmt.Errorf("choose a device recheck interval of 1, 5, 15 or 30 minutes")

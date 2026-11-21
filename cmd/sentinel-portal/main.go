@@ -3,7 +3,6 @@ package main
 
 import (
 	"context"
-	"crypto/rand"
 	"crypto/tls"
 	"database/sql"
 	"errors"
@@ -72,8 +71,8 @@ func run() error {
 	lanAddress := flag.String("lan-listen", "", "optional additional private LAN HTTPS listener sharing the same portal and database")
 	portalHostname := flag.String("portal-hostname", "", "browser-trusted DuckDNS hostname for this private LAN portal")
 	probeAddress := flag.String("lan-probe-listen", "", "optional temporary private-LAN HTTP connectivity check; serves no portal data or accounts")
-	dir := flag.String("data-dir", ".sentinel-portal", "new dedicated portal data directory; never automatically imports sentinel.db")
-	senderDir := flag.String("email-sender-dir", ".sentinel/email", "operator-owned Sentinel sender credential directory")
+	dir := flag.String("data-dir", ".sentinel/live/portal", "new dedicated portal data directory; never automatically imports sentinel.db")
+	senderDir := flag.String("email-sender-dir", ".sentinel/shared/email", "operator-owned Sentinel sender credential directory")
 	static := flag.String("static-dir", "frontend/dist", "built website directory")
 	cert := flag.String("tls-cert", "", "TLS certificate for LAN access")
 	key := flag.String("tls-key", "", "TLS private key for LAN access")
@@ -171,25 +170,6 @@ func run() error {
 			return err
 		}
 	}
-	setupPath := filepath.Join(*dir, "registration-key.txt")
-	setup, e := os.ReadFile(setupPath)
-	if errors.Is(e, os.ErrNotExist) {
-		setup = []byte(rand.Text())
-		f, err := os.OpenFile(setupPath, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0600)
-		if err != nil {
-			return err
-		}
-		_, err = f.Write(setup)
-		closeErr := f.Close()
-		if err = errors.Join(err, closeErr); err != nil {
-			return err
-		}
-	} else if e != nil {
-		return e
-	}
-	if len(strings.TrimSpace(string(setup))) < 20 {
-		return errors.New("invalid registration key file")
-	}
 	files := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != "GET" && r.Method != "HEAD" {
 			http.Error(w, "method not allowed", 405)
@@ -203,7 +183,7 @@ func run() error {
 		http.ServeFile(w, r, filepath.Join(*static, "index.html"))
 	})
 	var p *portal.Server
-	p = portal.New(s, strings.TrimSpace(string(setup)), func(ws string) (portal.Backend, error) {
+	p = portal.New(s, func(ws string) (portal.Backend, error) {
 		b, e := workspaceBackend(*dir, ws)
 		if e != nil {
 			return b, e
@@ -298,7 +278,7 @@ func run() error {
 	if e != nil {
 		return fmt.Errorf("email service: %w", e)
 	}
-	if e = emails.ConfigureManagedSender(*senderDir, ".sentinel-portal", ".sentinel/demo/portal", *dir); e != nil {
+	if e = emails.ConfigureManagedSender(*senderDir, ".sentinel/live/portal", ".sentinel/demo/portal", *dir); e != nil {
 		return fmt.Errorf("service sender: %w", e)
 	}
 	if !emails.SenderReady() {
@@ -321,7 +301,7 @@ func run() error {
 	if *cert != "" && lan == nil {
 		scheme = "https"
 	}
-	fmt.Printf("Sentinel account portal: %s://%s\nNo capture started. Local operator registration key: %s\n", scheme, *address, setupPath)
+	fmt.Printf("Sentinel account portal: %s://%s\nNo capture started. Create an account or sign in through the portal.\n", scheme, *address)
 	if lan != nil {
 		fmt.Printf("Same portal over LAN HTTPS: https://%s\n", *lanAddress)
 	}

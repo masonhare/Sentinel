@@ -21,9 +21,9 @@ function Request($account,$path,$data=$null) {
     if ($null -eq $data) { return Invoke-RestMethod -Uri "$origin$path" -Headers $headers -WebSession $account.session }
     return Invoke-RestMethod -Uri "$origin$path" -Method Post -ContentType 'application/json' -Body ($data|ConvertTo-Json -Depth 15 -Compress) -Headers $headers -WebSession $account.session
 }
-function Create-Account($email,$name,$key) {
+function Create-Account($email,$name) {
     $session=New-Object Microsoft.PowerShell.Commands.WebRequestSession
-    $value=Invoke-RestMethod -Uri "$origin/api/portal/register" -Method Post -Headers @{Origin=$origin} -ContentType 'application/json' -Body (@{name=$name;email=$email;password='disposable-local-check-12345';registrationKey=$key}|ConvertTo-Json) -WebSession $session
+    $value=Invoke-RestMethod -Uri "$origin/api/portal/register" -Method Post -Headers @{Origin=$origin} -ContentType 'application/json' -Body (@{name=$name;email=$email;password='disposable-local-check-12345'}|ConvertTo-Json) -WebSession $session
     $account=@{session=$session;csrf=$value.csrf;workspace=''}
     $list=Request $account '/api/portal/workspaces'
     $account.workspace=$list[0].id
@@ -39,8 +39,7 @@ function Stop-OwnCollector {
 try {
  $portalProcess=Start-TestPortal
  Wait-Portal
- $setup=[IO.File]::ReadAllText((Join-Path $qaPath 'registration-key.txt'))
- $owner=Create-Account 'owner@qa.example.test' 'Verification Owner' $setup
+ $owner=Create-Account 'owner@qa.example.test' 'Verification Owner'
  $pair=Request $owner '/api/portal/pair-collector' @{}
  $credential=Join-Path $qaPath 'credential.txt'
  [IO.File]::WriteAllText($credential,$pair.credential)

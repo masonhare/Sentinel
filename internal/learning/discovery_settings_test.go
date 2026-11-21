@@ -21,7 +21,7 @@ func TestDiscoverySettingsPersistAndRejectInvalidUpdates(t *testing.T) {
 	}
 	_, network, _ := net.ParseCIDR("10.77.0.0/24")
 	s.SetDiscoveryNetworks(func() []*net.IPNet { return []*net.IPNet{network} })
-	options := discovery.Settings{CIDR: "10.77.0.7/25", SweepMinutes: 30, RecheckMinutes: 15, PassiveOnly: true}
+	options := discovery.Settings{CIDR: "10.77.0.7/25", SweepMinutes: 1, RecheckMinutes: 15, PassiveOnly: true}
 	if err = s.SaveDiscoverySettings(ctx, options); err != nil {
 		t.Fatal(err)
 	}

@@ -54,9 +54,9 @@ func run() error {
 	}
 	if *database == "" {
 		if *simulated {
-			*database = ".sentinel/collector-demo.db"
+			*database = ".sentinel/demo/collector.db"
 		} else {
-			*database = ".sentinel/collector-live.db"
+			*database = ".sentinel/live/collector.db"
 		}
 	}
 	if (*simulated && (*pcap != "" || *iface != "")) || (*pcap != "" && *iface != "") || (!*simulated && *pcap == "" && *iface == "") {

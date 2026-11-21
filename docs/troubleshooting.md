@@ -24,11 +24,11 @@ website does not run a phone collector.
 
 | Symptom | Check | Resolution |
 | --- | --- | --- |
-| Launcher stops before a URL appears | Printed error and `.sentinel/logs/desktop-*/` build logs | Resolve the named dependency or occupied port, then retry. |
+| Launcher stops before a URL appears | Printed error and `.sentinel/<live-or-demo>/logs/desktop-*/` build logs | Resolve the named dependency or occupied port, then retry. |
 | Portal loads but all counts are zero | Selected workspace and collector status | A new account is empty until its local collector connects. An invited view does not collect the viewer's network. |
 | Collector disconnected | Collector log, last contact, terminal still running | Restart the one-command launcher. Saved portal history is not proof of current collection. |
 | Connected but capture inactive | Capture status detail and `dumpcap` process | Fix capture permissions/interface or restart the collector; do not approve baselines without coverage. |
-| Synchronizing saved history | Backlog and acknowledged batch changing | Allow synchronization to catch up; do not launch a second sender on the same database. |
+| Dashboard data catching up while collection remains live | Backlog and acknowledged batch changing | Normal queued updates do not stop capture. Allow synchronization to catch up; do not launch a second sender on the same database. |
 | Reset button disabled | Owner account and collector connection | Reset requires the connected collector. Investigators cannot reset. |
 | Two former live/demo owner entries | Restart using current launcher | Startup consolidates duplicates, transfers invitations and preserves SMTP settings. Old workspace links redirect. |
 | Finding badge differs from email outcome | Settings email history versus finding notification badge | Email delivery and legacy webhook delivery are distinct channels. |
@@ -115,7 +115,7 @@ A certificate warning is distinct from a connection failure. The served certific
 must cover the current private IP, be within its validity period, and chain to the
 CA trusted by each device/browser. Do not disable TLS verification or treat bypassing
 a warning as a successful trust test. The launcher now detects LAN addresses on each run. Legacy TLS is retained only when
-it matches the current address; otherwise trust `.sentinel/lan-auto-tls/sentinel-lan-ca.crt`
+it matches the current address; otherwise trust `.sentinel/shared/https/local/sentinel-lan-ca.crt`
 once. Restart the launcher when
 the LAN address/certificate changes. See [collector/portal setup](collector-portal.md).
 

@@ -26,6 +26,8 @@ it("does not invent source settings before synchronization or expose owner diagn
   expect(screen.queryByText("Collector diagnostic measurements")).not.toBeInTheDocument();
   expect(screen.queryByRole("button", {name: /Reset network data/})).not.toBeInTheDocument();
   expect(screen.queryByText("Workspace email settings")).not.toBeInTheDocument();
+  expect(screen.getByRole("button",{name:"Change password"})).toBeInTheDocument();
+  expect(screen.getByRole("button",{name:"Delete account…"})).toBeInTheDocument();
 });
 
 it("restores reset for a connected workspace owner", () => {

@@ -18,7 +18,7 @@ func TestDesktopPairingRequiresLocalOwnerAndCannotRedirect(t *testing.T) {
 	owner := registerTest(t, s, "owner@example.test")
 	other := registerTest(t, s, "other@example.test")
 	ws := own(t, s, owner)
-	h := New(s, "private-operator-key", nil, http.NotFoundHandler())
+	h := New(s, nil, http.NotFoundHandler())
 	h.DesktopMode = "demo"
 	h.DesktopCredentialFile = filepath.Join(t.TempDir(), "key.txt")
 	b := logged(t, s, owner)
@@ -116,7 +116,7 @@ func TestDesktopInitialConnectionReusesItsOwnerWorkspace(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	h := New(s, "setup", nil, http.NotFoundHandler())
+	h := New(s, nil, http.NotFoundHandler())
 	h.DesktopMode = "live"
 	h.DesktopCredentialFile = filepath.Join(t.TempDir(), "live-key.txt")
 	b := logged(t, s, u)
