@@ -1,19 +1,17 @@
 # Shared portal email delivery (W9-08)
 
-For a new host, follow the [complete Windows setup guide](windows-setup.md#3-configure-automated-email-once-on-this-host).
-It explains authorizing a new installation to use the existing Sentinel mailbox
-or setting up its own Gmail sender. The original host is already configured.
+For a new host, follow the [server setup guide](server-setup.md). Run
+`.\start-server.cmd` from the repository root on the server computer; missing
+configuration opens the server-only setup wizard. To change a saved sender, stop
+the server and run `.\start-server.cmd --setup`. Choose a Gmail account you control.
 
 ## Configure and verify the sender
 
-Launch Sentinel with `start.cmd` (or `start.cmd --demo-seed` for isolated demo
-accounts and data), sign in as the workspace owner, and open **Settings > Email
-alerts & IT reports**. Email setup appears below the other Settings sections.
+Start the shared server, then open the installed desktop app and sign in as the
+workspace owner. Open **Settings > Email alerts & IT reports** to configure
+recipients and notification preferences and send a test email. The administrator
+configures the sender on the server; managers cannot change that sender.
 
-The original host is already configured to send as **sentinelnet.noreply@gmail.com**,
-displayed as Sentinel. This remains the default sender. An operator can provision
-a different Gmail mailbox locally with `sentinel-email-setup --sender` as described
-in the setup guide; managers cannot choose a different sender.
 The service operator owns the SMTP connection and app password. Managers cannot
 view, replace or remove those credentials, including through the settings API.
 Managers enter only their real work email, IT recipients, names and notification
@@ -37,11 +35,10 @@ portal or sending mail, use `go run ./cmd/sentinel-email-setup`.
 
 ### First-time email setup on another Windows computer
 
-Pulling the repository does not copy the sender credentials. The account owner
-must authorize the installation to send as `sentinelnet.noreply@gmail.com` and
-provide a separate app password for that mailbox privately. A different account's
-app password will not work for that address. To use your own Gmail mailbox, follow
-the setup guide and explicitly provision both its sender address and app password.
+Pulling the repository does not copy sender credentials. Configure your own
+Gmail address and its app password in the server wizard. A different mailbox's
+app password will not work for that address. The command below is an alternative
+operator-only provisioning method; replace the example address with your own.
 
 From the project folder, run this once. It prompts without displaying the password
 or placing it in the command itself:
@@ -50,7 +47,7 @@ or placing it in the command itself:
 $senderSecret = Read-Host "Sentinel Gmail app password" -AsSecureString
 try {
     $env:SENTINEL_SENDER_APP_PASSWORD = [Net.NetworkCredential]::new("", $senderSecret).Password
-    go run ./cmd/sentinel-email-setup --sender sentinelnet.noreply@gmail.com
+    go run ./cmd/sentinel-email-setup --sender your-sentinel-sender@gmail.com
     if ($LASTEXITCODE -ne 0) { throw "Sender setup failed" }
 } finally {
     Remove-Item Env:SENTINEL_SENDER_APP_PASSWORD -ErrorAction SilentlyContinue
@@ -66,7 +63,7 @@ Use the helper for first-time provisioning; the desktop launcher filters inherit
 service environment variables, so setting the variable and running `start.cmd`
 alone is not the provisioning procedure.
 
-Then launch normally with `.\start.cmd` or `.\start.cmd --demo-seed`. In Settings,
+Then launch normally with `.\start-server.cmd` (add `--demo-seed` for a demo). In the desktop app Settings,
 enter the manager's real work inbox and IT recipients, save, and send a test email.
 Real and demo preferences are independent; the saved automated sender works for
 both. No repeated credential entry is needed on later launches.

@@ -26,6 +26,7 @@ export default function AccountSettings() {
   try{
    const response=await fetch(`/api/portal/account/${mode}`,applyAuth({method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({currentPassword:current,...(mode==="password"?{newPassword:next}:{confirmation})})}));
    const result=await response.json();if(!response.ok)throw new Error(result.error||"Account could not be updated.");
+   if(mode==="delete" && window.sentinelDesktop)await window.sentinelDesktop.stop();
    window.dispatchEvent(new CustomEvent("sentinel-account-ended",{detail:mode==="password"?"Password changed. Sign in with your new password.":"Your account has been deleted."}));close();
   }catch(e){setError(e instanceof Error?e.message:"Account could not be updated.");}finally{setBusy(false);}
  }

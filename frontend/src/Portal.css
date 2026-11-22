@@ -41,4 +41,36 @@
 .workspace-access-dialog[open][data-closing] { animation:workspace-exit 180ms ease-in both; pointer-events:none; }
 .workspace-access-dialog[open][data-closing]::backdrop { animation:workspace-backdrop-exit 160ms ease-in both; }
 .portal-card { animation:view-enter var(--motion-standard) var(--motion-ease) both; }
+.portal-loading{min-height:100dvh;display:grid;place-items:center;padding:32px 24px;background:radial-gradient(ellipse at 50% 25%,#13242d 0%,#0a1117 60%);color:#e6f2fa;}
+.portal-loading-content{width:min(400px,100%);text-align:center;animation:portal-loading-enter 180ms ease-out both;}
+.portal-loading-brand{display:flex;justify-content:center;align-items:center;gap:12px;margin-bottom:40px;text-align:left;font-size:18px;font-weight:750;letter-spacing:2px;}
+.portal-loading-brand small{display:block;color:#90a8b8;font-size:9px;font-weight:500;letter-spacing:2px;margin-top:5px;}
+.portal-loading-mark{display:grid;place-items:center;width:64px;height:64px;border-radius:12px;overflow:hidden;background:transparent;}
+.portal-loading-mark svg{width:25px;height:25px;}
+.portal-brand{display:flex;align-items:center;gap:14px;color:#e6f2fa;}
+.portal-brand .portal-auth-logo{width:56px;height:56px;border-radius:10px;}
+.portal-loading-content h1{font-size:24px;line-height:1.3;font-weight:600;letter-spacing:-.4px;margin:0 0 12px;}
+.portal-loading-content p{font-size:14px;color:#92a9b9;line-height:1.6;margin:0 0 28px;}
+.portal-loading-status{display:flex;justify-content:center;align-items:center;gap:10px;font-size:12px;color:#b1c8d5;}
+.portal-loading-spinner{width:16px;height:16px;border:2px solid #29414e;border-top-color:#47c5c6;border-radius:50%;animation:portal-loading-spin 900ms linear infinite;}
+@keyframes portal-loading-spin{to{transform:rotate(360deg)}}
+@keyframes portal-loading-enter{from{opacity:0;transform:translateY(5px)}to{opacity:1;transform:translateY(0)}}
+@media(prefers-reduced-motion:reduce){.portal-loading-content,.portal-loading-spinner{animation:none;}}
+.guest-notice{padding:10px 24px;font-size:13px;line-height:1.5;border-bottom:1px solid #6c5832;background:#30291b;color:#efd5a0;}
 .access-link-result,.portal-feedback:not(:empty) { animation:view-enter var(--motion-standard) var(--motion-ease) both; }
+
+.guest-header{display:flex;align-items:center;justify-content:space-between;gap:24px;padding:13px 24px;background:#111e28;border-bottom:1px solid #293d49;min-height:72px;}
+.guest-workspace{display:flex;align-items:center;gap:12px;min-width:0;}.guest-workspace-icon{display:grid;place-items:center;width:36px;height:36px;border:1px solid #344957;border-radius:10px;background:#192b36;color:#a5c1d0;flex-shrink:0;}
+.guest-workspace-title{display:flex;align-items:center;gap:10px;}.guest-workspace-title strong{font-size:14px;font-weight:650;color:#edf4f8;}.guest-mode-badge{padding:2px 7px;border:1px solid #3c5261;border-radius:5px;color:#acbfcc;background:#1d303c;font-size:10px;font-weight:550;line-height:1.5;}.guest-workspace small{display:block;margin-top:3px;color:#849eaf;font-size:11px;}
+.guest-account-action{display:flex;align-items:center;gap:16px;}.guest-account-action>span{color:#8fa9ba;font-size:12px;}.guest-account-action button{display:flex;align-items:center;gap:14px;padding:8px 14px;border:1px solid #3a7b83;background:#19464e;color:#e6f8fa;border-radius:7px;font-size:12px;font-weight:600;}.guest-account-action button:hover:not(:disabled){background:#20565e;border-color:#4a9ba3;}.guest-account-action button span{font-size:16px;line-height:1;color:#96d2d7;}
+.guest-connection{display:flex;align-items:center;justify-content:space-between;gap:16px;min-height:37px;padding:8px 24px;background:#141c22;border-bottom:1px solid #2c3942;font-size:11px;line-height:1.6;}.guest-connection-copy{display:flex;align-items:center;gap:9px;flex-wrap:wrap;}.guest-connection-copy strong{font-weight:600;color:#d7bc92;}.guest-connection-description{color:#9bafbd;}.guest-connection-note{font-size:10px;color:#778e9e;white-space:nowrap;}.guest-connection-dot{width:6px;height:6px;border-radius:50%;background:#c39b60;box-shadow:0 0 0 3px #c39b6012;flex-shrink:0;}
+.guest-connection[data-state=online]{background:#111f1d;border-bottom-color:#29423b;}.guest-connection[data-state=online] strong{color:#91cfb0;}.guest-connection[data-state=online] .guest-connection-dot{background:#57ba8c;box-shadow:0 0 0 3px #57ba8c12;}.guest-connection[data-state=checking] strong{color:#9eb7c6;}.guest-connection[data-state=checking] .guest-connection-dot{background:#7897aa;}
+@media(max-width:720px){.guest-header{padding:12px 16px;gap:12px;}.guest-account-action>span{display:none}.guest-connection{padding:8px 16px}.guest-connection-note{display:none}.guest-workspace-title{gap:7px;}.guest-connection-description{flex-basis:100%;padding-left:15px;}}
+
+.guest-signin-loading{position:fixed;inset:0;z-index:10000;background:#0a1117}.guest-signin-loading .portal-loading{min-height:100dvh}
+.guest-signin-dialog{position:fixed;inset:0;margin:auto;width:min(440px,calc(100vw - 40px));max-height:calc(100dvh - 48px);overflow:auto;padding:30px;border:1px solid #354b5a;border-radius:14px;background:#121e27;color:#e6f2fa;box-shadow:0 24px 90px #0007;animation:portal-loading-enter 160ms ease-out;}
+.guest-signin-dialog::backdrop{background:#03090dbd;}
+.guest-signin-dialog-icon{display:grid;place-items:center;width:46px;height:46px;border-radius:12px;background:#3b3021;color:#dfbd86;border:1px solid #655237;margin-bottom:21px;}.guest-signin-dialog-icon[data-online=true]{color:#91d4b1;background:#173b2e;border-color:#306449;}
+.guest-signin-dialog h2{font-size:21px;line-height:1.35;letter-spacing:-.3px;margin:0 0 13px;}.guest-signin-dialog p{font-size:13px;line-height:1.8;color:#a6bbc9;margin:0 0 14px;}.guest-signin-dialog small{font-size:11px;color:#829eaf;line-height:1.6;display:block;}
+.guest-signin-dialog-actions{display:grid;gap:10px;margin-top:26px;}.guest-signin-dialog-actions button{padding:10px 14px;font-size:12px;border-radius:7px;}.guest-signin-dialog-actions .guest-signin-retry{background:#1b5f67;border-color:#3c8b91;color:#ecffff;}.guest-signin-dialog-actions .guest-signin-retry:hover{background:#24717a;}
+@media(prefers-reduced-motion:reduce){.guest-signin-dialog{animation:none;}}

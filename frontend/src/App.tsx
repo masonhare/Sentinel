@@ -9,6 +9,8 @@ import LiveDashboard from "./LiveDashboard";
 import ServiceSettings from "./ServiceSettings";
 import DiscoveryPanel from "./DiscoveryPanel";
 import "./App.css";
+import SentinelLogo from "./SentinelLogo";
+import { GuestExplanationContext } from "./explanationAccess";
 const navigation = [
     ["Dashboard", "dashboard"],
     ["Devices", "devices"],
@@ -27,7 +29,7 @@ const pageTitles: Record<Page, string> = {
     Settings: "Settings",
     "Device Detail": "Device Detail",
 };
-export default function App({ account, initialFindingId }: { account?: { name: string; role: string; workspaceName?: string; collectionStatus?: string }; initialFindingId?: string } = {}) {
+export default function App({ account, initialFindingId,guest=false }: { account?: { name: string; role: string; workspaceName?: string; collectionStatus?: string }; initialFindingId?: string;guest?:boolean } = {}) {
     const [storedPage, setPage] = useViewState<Page>("app.page", "Dashboard");
     const page = Object.hasOwn(pageTitles, storedPage) ? storedPage : "Dashboard";
     const [devices, setDevices] = useState<ApiDevice[]>([]);
@@ -95,14 +97,14 @@ export default function App({ account, initialFindingId }: { account?: { name: s
         setChanges((current) => current.map((c) => (c.id === id ? { ...saved, evidence: [] } : c)));
         setRefresh((current) => current + 1);
     }
-    return (<div className="sentinel-app">
+    return (<GuestExplanationContext.Provider value={guest}><div className="sentinel-app">
       <aside className="sidebar">
         <a href="#dashboard" aria-label="Sentinel dashboard" className="brand" onClick={(e) => {
             e.preventDefault();
             navigate("Dashboard");
         }}>
           <span className="brand-icon">
-            <Icon name="shield"/>
+            <SentinelLogo/>
           </span>
           <span>
             <strong>SENTINEL</strong>
@@ -148,16 +150,16 @@ export default function App({ account, initialFindingId }: { account?: { name: s
               <input aria-label="Search network" placeholder="Search network..." value={search} onChange={(e) => setSearch(e.target.value)}/>
             </label>
             <div className="admin">
-              <span className="avatar">{account?.name.slice(0, 1) || "A"}</span>
+              <span className="avatar">{account?.name.slice(0, 1) || (guest?"G":"A")}</span>
               <div>
-                {account?.name || "Admin"}<small>{account?.role || "Local operator"}</small>
+                {account?.name || (guest?"Guest":"Admin")}<small>{account?.role || (guest?"Local only":"Local operator")}</small>
               </div>
             </div>
           </div>
         </header>
         <div className="modebar">
           <span>
-            {account ? `${runtime?.demoMode ? "SIMULATION · " : ""}Shared workspace · ${account.collectionStatus || "Checking collector"}` : runtime?.demoMode ? "SIMULATION · Sample network data · no live capture · local notification receiver" : "Live API · stored observations"}
+            {guest?`${runtime?.demoMode?"SIMULATION · ":""}Guest workspace · this computer only`:account ? `${runtime?.demoMode ? "SIMULATION · " : ""}Shared workspace · ${account.collectionStatus || "Checking collector"}` : runtime?.demoMode ? "SIMULATION · Sample network data · no live capture · local notification receiver" : "Live API · stored observations"}
           </span>
           <div>
             <Badge>{error ? "API unavailable" : "API connected"}</Badge>
@@ -180,5 +182,5 @@ export default function App({ account, initialFindingId }: { account?: { name: s
           {page === "Settings" && <ServiceSettings runtime={runtime} error={runtimeError} account={account}/> }
         </div>
       </main>
-    </div>);
+    </div></GuestExplanationContext.Provider>);
 }

@@ -1,5 +1,7 @@
 import {migrateRuntime} from './migrate-runtime.mjs';
 import {createRun} from './runtime-paths.mjs';
+import {writeClientDeployment} from './client-deployment.mjs';
+import {ensureServerSetup,loadAIEnvironment} from './server-setup.mjs';
 // One command owns the website, shared portal, and one mode-specific collector.
 import { existsSync, readFileSync, mkdirSync, openSync, closeSync, unlinkSync, renameSync, realpathSync } from 'node:fs';
 import { resolve, join, dirname, sep } from 'node:path';
@@ -23,6 +25,7 @@ export function desktopPlan(root, options, settings = {}) {
   const database = options.demoSeed ? join(demoRoot, 'collector.db') : path(options.database || settings.database, '.sentinel/live/collector.db');
   const url = `http://127.0.0.1:${port}`;
   const portalArgs = ['--listen', `127.0.0.1:${port}`, '--data-dir', dataDir, '--static-dir', join(root, 'frontend', 'dist'), '--desktop-credential-file', credential, '--desktop-mode', mode, '--email-sender-dir', join(root, '.sentinel', 'shared', 'email')];
+  if(options.serverOnly) portalArgs.splice(portalArgs.indexOf('--desktop-credential-file'),2);
   if (options.demoSeed) portalArgs.push('--demo-accounts');
   if (settings.lanAddress) {
     if (!/^192\.168\.\d{1,3}\.\d{1,3}:\d+$|^10\.\d{1,3}\.\d{1,3}\.\d{1,3}:\d+$|^172\.(1[6-9]|2\d|3[01])\.\d{1,3}\.\d{1,3}:\d+$/.test(settings.lanAddress) || !settings.tlsCert || !settings.tlsKey) throw new Error('LAN sharing requires a private IPv4 address:port and both TLS files in desktop-launch.json');
@@ -81,6 +84,7 @@ async function command(command, args, root, children, signal) {
 
 export async function launchDesktop(root, options, children, signal) {
   if (!options.check && !process.env.SENTINEL_DESKTOP_CONFIG) migrateRuntime(root);
+  if(options.serverOnly&&!options.check)await ensureServerSetup(root,{signal,force:options.setup});
   const settingsPath = process.env.SENTINEL_DESKTOP_CONFIG || join(root, '.sentinel', 'shared', 'config', 'desktop-launch.json');
   let settings = existsSync(settingsPath) ? JSON.parse(readFileSync(settingsPath, 'utf8').replace(/^\uFEFF/, '')) : {};
   let preferred=[];
@@ -110,6 +114,8 @@ export async function launchDesktop(root, options, children, signal) {
   }
   if(settings.lanSharing!==false && !settings.lanAddress) console.log('No private LAN adapter available. This run is local-only; restart after connecting to your LAN.');
   const plan = desktopPlan(root, options, settings);
+  const desktopVersion=JSON.parse(readFileSync(join(root,'desktop','package.json'),'utf8')).version;
+  plan.portalArgs.push('--windows-installer',join(root,'desktop','dist',`Sentinel Setup ${desktopVersion}.exe`));
   await assertPortFree(plan.port);
   if (settings.lanAddress) { const [host,port]=settings.lanAddress.split(':'); await assertLANPortFree(host,Number(port)); }
   const windows = process.platform === 'win32';
@@ -130,13 +136,13 @@ export async function launchDesktop(root, options, children, signal) {
     else console.log('LAN TLS certificate will be created or renewed automatically on launch.');
   }
   let selected;
-  if (!options.demoSeed && windows) {
+  if (!options.serverOnly && !options.demoSeed && windows) {
     const args = ['-NoProfile','-ExecutionPolicy','Bypass','-File',join(root,'scripts','start-live-capture.ps1'),'-CheckOnly','-AsJson'];
     if (options.interface) args.push('-Interface',options.interface);
     if (options.dumpcap) args.push('-DumpcapPath',options.dumpcap);
     selected = JSON.parse(await command('powershell.exe',args,root,children,signal));
   }
-  if (!options.demoSeed && !windows) {
+  if (!options.serverOnly && !options.demoSeed && !windows) {
     const device=options.interface || Object.entries(networkInterfaces()).find(([,addresses])=>addresses?.some(a=>!a.internal && a.family==='IPv4'))?.[0];
     if (!device) throw new Error('No active network interface found. Supply --interface NAME.');
     await command(dumpcap,['-i',device,'-L'],root,children,signal);
@@ -145,7 +151,7 @@ export async function launchDesktop(root, options, children, signal) {
   const frontend = join(root,'frontend');
   const installed = existsSync(join(frontend,'node_modules','vite','bin','vite.js'));
   if (options.demoSeed && !installed) throw new Error('Install frontend dependencies once with npm ci in frontend before using the offline demo');
-  console.log(`Mode: ${options.demoSeed ? 'DEMO SIMULATION' : 'REAL NETWORK'}${selected ? `\nAdapter: ${selected.Description}` : ''}\nShared portal: ${plan.browserURL}\nSource database: ${plan.database}`);
+  console.log(`Mode: ${options.serverOnly ? 'SHARED SERVER' : options.demoSeed ? 'DEMO SIMULATION' : 'REAL NETWORK'}${selected ? `\nAdapter: ${selected.Description}` : ''}\nShared portal: ${plan.browserURL}${options.serverOnly ? '\nCollection runs in the Sentinel desktop app on each monitored computer.' : `\nSource database: ${plan.database}`}`);
   if (options.check) { console.log('Checks passed. No services, capture, pairing files or databases created.'); return; }
   for (const lock of [join(plan.dataDir, 'portal.lock'), plan.database + '.collector.lock']) {
     if (recoverStoppedLock(lock)) console.log('Recovered a stale service lock from a stopped process.');
@@ -156,12 +162,14 @@ export async function launchDesktop(root, options, children, signal) {
   }
   const logDir = createRun(root,'logs',`desktop-${plan.mode}`);
   mkdirSync(logDir,{recursive:true});
+  const aiEnvironment=loadAIEnvironment(root);
   const env = demoEnvironment(process.env,join(frontend,'dist'));
+  for(const key of Object.keys(env))if(key.startsWith('SENTINEL_LLM_'))delete env[key];
   if (!options.demoSeed) { delete env.GOPROXY; delete env.GOSUMDB; delete env.npm_config_offline; }
   if (selected?.Index) env.SENTINEL_DISCOVERY_INTERFACE_INDEX = String(selected.Index);
   const logged = (name, command, args, cwd = root) => {
     const log = join(logDir, name+'.log'); const fd = openSync(log,'a');
-    try { const child = startProcess(command,args,{cwd,env,stdio:['ignore',fd,fd]},children); child.log=log; return child; }
+    try { const child = startProcess(command,args,{cwd,env:name==='portal'?{...env,...aiEnvironment}:env,stdio:['ignore',fd,fd]},children); child.log=log; return child; }
     finally { closeSync(fd); }
   };
   const success = async child => { const result = await abortable(child.result,signal); if (result.error || result.code !== 0) throw new Error(`Build failed. See ${child.log}`); };
@@ -174,7 +182,7 @@ export async function launchDesktop(root, options, children, signal) {
   const domainBinary=join(binDir,'sentinel-domain-cert'+(windows?'.exe':''));
   if(publicTLS)await success(logged('domain-cert-build','go',['build','-o',domainBinary,'./cmd/sentinel-domain-cert']));
   await success(logged('portal-build','go',['build','-o',portalBinary,'./cmd/sentinel-portal']));
-  await success(logged('collector-build','go',['build','-o',collectorBinary,'./cmd/sentinel-collector']));
+  if(!options.serverOnly) await success(logged('collector-build','go',['build','-o',collectorBinary,'./cmd/sentinel-collector']));
   const npm = windows ? 'cmd.exe' : 'npm';
   if (!installed) await success(logged('website-install',npm,windows?['/d','/c','npm ci']:['ci'],frontend));
   await success(logged('website-build',npm,windows?['/d','/c','npm run build']:['run','build'],frontend));
@@ -185,10 +193,16 @@ export async function launchDesktop(root, options, children, signal) {
   await verifyDemoWebsite(plan.url,signal);
   const maintenance=publicTLS?logged('https-maintenance',domainBinary,['--config',publicTLS.path,'--data-dir',publicTLS.directory,'--address',settings.lanAddress.split(':')[0],'--watch']):undefined;
   if (options.demoSeed) console.log(`Demo accounts: John Manager (john@clinic.com), Bob IT (tech@clinic.test).\nTheir generated demo-only passwords are in: ${join(plan.dataDir, 'demo-accounts.json')}\nReal accounts, workspace email preferences and capture databases are not used. The operator-managed Sentinel sender is shared.`);
-  console.log(`\nSentinel ready: ${plan.browserURL}\nPress Ctrl+C in this terminal to stop the portal and collector. Browser sign-out does not stop them.`);
+  console.log(`\nSentinel ready: ${plan.browserURL}\nPress Ctrl+C in this terminal to stop ${options.serverOnly ? 'the shared server' : 'the portal and collector'}. Browser sign-out does not stop ${options.serverOnly ? 'the server' : 'them'}.`);
   if (options.open && windows) await command('cmd.exe',['/d','/c','start','""',plan.browserURL],root,[],signal);
   else if(options.open && (process.env.DISPLAY || process.env.WAYLAND_DISPLAY)) {
     try { await command('xdg-open',[plan.browserURL],root,[],signal); } catch { console.log('Open the Sentinel ready URL in your browser.'); }
+  }
+  if(options.serverOnly) {
+    if(settings.lanAddress)writeClientDeployment(root,plan.browserURL,plan.mode);
+    console.log('Shared server ready. Build the desktop installer here to include this server address automatically. No local capture was started.');
+    const ended=await abortable(Promise.race([portal,...(maintenance?[maintenance]:[])].map(child=>child.result.then(result=>({child,result})))),signal);
+    throw new Error(`A server service stopped (${ended.result.code}). See ${ended.child.log}`);
   }
   if (!existsSync(plan.credential)) console.log('Sign in to your account. Your own collector connects automatically on first use; future launches reconnect without the browser.');
   while (!existsSync(plan.credential)) {

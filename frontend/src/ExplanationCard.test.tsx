@@ -4,6 +4,7 @@ import userEvent from '@testing-library/user-event';
 import ExplanationCard, { FindingExplanation } from './ExplanationCard';
 import type { ApiChange, ApiExplanation } from './api/types';
 import * as client from './api/client';
+import { GuestExplanationContext } from './explanationAccess';
 
 vi.mock('./api/client', () => ({
   getExplanation: vi.fn(),
@@ -21,6 +22,12 @@ const mockFinding: ApiChange = {
 };
 
 describe('FindingExplanation', () => {
+  it('requires sign-in in guest mode without calling the explanation API', () => {
+    render(<GuestExplanationContext.Provider value={true}><FindingExplanation finding={mockFinding}/></GuestExplanationContext.Provider>);
+    expect(screen.getByText(/sign in to use AI explanations/i)).toBeInTheDocument();
+    expect(screen.queryByRole('button', {name:/generate explanation/i})).not.toBeInTheDocument();
+    expect(client.getExplanation).not.toHaveBeenCalled();
+  });
   beforeEach(() => {
     vi.clearAllMocks();
     localStorage.clear();

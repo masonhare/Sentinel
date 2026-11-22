@@ -14,6 +14,7 @@ type Config = {
 type Settings = { config: Config; senderReady: boolean; nextDigest: number; nextAudit: number; scheduleError?: string };
 type Delivery = { id: string; kind: string; finding: string; state: string; recipients: string[]; subject: string; created: number; attempts: number; error: string };
 type Outcome = { finding: string; risk: string; outcome: string; reason: string };
+type ReportSend = {id?:string;state:string;recipient:string;start:string;end:string;message:string;includeInvitation:boolean;replyTo:string;from:string;error?:string};
 async function request<T>(path: string, body?: unknown, signal?: AbortSignal): Promise<T> {
   const res = await fetch(`/api/email/${path}`, applyAuth({ signal, ...(body === undefined ? {} : { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) }) }));
   const value = await res.json();
@@ -89,6 +90,7 @@ export default function EmailSettings({ networkName }: { networkName?: string } 
   const [includeInvite, setIncludeInvite] = useState(false);
   const [confirm, setConfirm] = useState(false);
   const [auditKey, setAuditKey] = useState("");
+  const [report,setReport]=useState<ReportSend>();
   const [resetEmail, setResetEmail] = useState(false);
   const controller = useRef<AbortController | null>(null);
   useEffect(() => {
@@ -113,6 +115,9 @@ export default function EmailSettings({ networkName }: { networkName?: string } 
   const ready = !!settings?.config.replyTo;
   const senderReady = !!settings?.senderReady;
   const auditReady = senderReady && ready && !!settings?.config.auditEnabled && !!settings?.config.audits.length;
+  const reportState=history.find(item=>item.id===report?.id)?.state||report?.state;
+  const reportTerminal=!!reportState&&['accepted','failed','uncertain','cancelled','canceled'].includes(reportState);
+  const reportButton=reportState==='submitting'?'Sending report…':reportState==='accepted'?'Report sent':reportState==='queued'?'Queued for IT':reportState==='retry'?'Retrying delivery…':reportState==='failed'?'Delivery failed':reportState==='uncertain'?'Delivery unconfirmed':reportState==='cancelled'||reportState==='canceled'?'Delivery cancelled':reportState==='request_failed'?'Try sending again':reportState?'Sending report…':'Send report to IT';
   function change<K extends keyof Config>(key: K, value: Config[K]) {
     if (!config) return;
     const next = { ...config, [key]: value };
@@ -138,17 +143,24 @@ export default function EmailSettings({ networkName }: { networkName?: string } 
     finally { if (!controller.current?.signal.aborted) setBusy(false); }
   }
   async function send(kind: "test" | "audit") {
+    if(busy||(kind==='audit'&&report&&report.state!=='request_failed'))return;
+    const snapshot=kind==='audit'?(report||{state:'submitting',recipient,start:new Date(start).toISOString(),end:new Date(end).toISOString(),message,includeInvitation:includeInvite,replyTo:settings?.config.replyTo||'',from:settings?.config.from||''}):undefined;
+    if(snapshot)setReport({...snapshot,state:'submitting',error:undefined});
     setBusy(true); setError(""); setNotice("");
     try {
-      await request<{ id: string }>(kind, kind === "test" ? { key: crypto.randomUUID() } : { key: auditKey, recipient, start: new Date(start).toISOString(), end: new Date(end).toISOString(), message, includeInvitation: includeInvite }, controller.current?.signal);
+      const result=await request<{ id: string;state?:string }>(kind, !snapshot ? { key: crypto.randomUUID() } : { key: auditKey, recipient:snapshot.recipient, start:snapshot.start, end:snapshot.end, message:snapshot.message, includeInvitation:snapshot.includeInvitation }, controller.current?.signal);
       if (!controller.current?.signal.aborted) {
-        setNotice(kind === "test" ? "Test email queued. Check your work inbox and the email activity below." : "Report queued for IT. Check email activity below for the sending result.");
-        setConfirm(false); setHistory(await request<Delivery[]>("history", undefined, controller.current?.signal));
+        if(snapshot)setReport({...snapshot,id:result.id,state:result.state||'queued'});
+        else setNotice("Test email queued. Check your work inbox and the email activity below.");
+        // Queue acceptance and history refresh are separate: a failed refresh must
+        // never turn an accepted request into an invitation to send a duplicate.
+        void request<Delivery[]>("history",undefined,controller.current?.signal).then(value=>{if(!controller.current?.signal.aborted)setHistory(value);}).catch(()=>{});
       }
-    } catch (e) { if (!controller.current?.signal.aborted) setError((e as Error).message); }
+    } catch (e) { if (!controller.current?.signal.aborted) {if(snapshot)setReport({...snapshot,state:'request_failed',error:(e as Error).message});else setError((e as Error).message);} }
     finally { if (!controller.current?.signal.aborted) setBusy(false); }
   }
   function reviewReport() {
+    setReport(undefined);
     if (range !== "custom") { const until = new Date(); setEnd(until.toISOString()); setStart(new Date(until.getTime() - (range === "7d" ? 7 : 1) * 86400000).toISOString()); }
     setAuditKey(crypto.randomUUID()); setConfirm(true);
   }
@@ -208,22 +220,26 @@ export default function EmailSettings({ networkName }: { networkName?: string } 
       </details>
     </Panel></div>
     <Panel title="Ask IT to review a report">
-      <p>{confirm ? "Check the details below, then send your report." : "Choose a period and tell IT what you need help with."}</p>
+      <p>{report ? "Delivery status updates automatically." : confirm ? "Check the details below, then send your report." : "Choose a period and tell IT what you need help with."}</p>
       {!auditReady && <p className="email-report-help">Add IT’s email and enable “Let me email reports to IT” in <a href="#email-setup">email setup above</a>.</p>}
       {dirty && <p className="email-report-help">Save your email changes above before sending a report.</p>}
-      <div hidden={!auditReady}>
-      <div hidden={confirm} className="email-report-editor"><div className="email-grid"><label className="email-field">Send report to<select disabled={!auditReady || busy} value={recipient} onChange={e => { setRecipient(e.target.value); setConfirm(false); }}>{!(settings?.config.audits.length) && <option value="">Add IT’s email in setup</option>}{(settings?.config.audits || []).map(v => <option key={v}>{v}</option>)}</select></label>
+      <div hidden={!auditReady && !report}>
+      <div hidden={confirm || !!report} className="email-report-editor"><div className="email-grid"><label className="email-field">Send report to<select disabled={!auditReady || busy} value={recipient} onChange={e => { setRecipient(e.target.value); setConfirm(false); }}>{!(settings?.config.audits.length) && <option value="">Add IT’s email in setup</option>}{(settings?.config.audits || []).map(v => <option key={v}>{v}</option>)}</select></label>
         <label className="email-field">Include activity from<select value={range} onChange={e => { setRange(e.target.value); if (e.target.value === "custom") { setStart(localTime(new Date(start))); setEnd(localTime(new Date(end))); } setConfirm(false); }}><option value="24h">Last 24 hours</option><option value="7d">Last 7 days</option><option value="custom">Choose dates</option></select></label>
       </div>
       {range === "custom" && <div className="email-grid"><label className="email-field">Report start (your local time)<input type="datetime-local" value={start} onChange={e => { setStart(e.target.value); setConfirm(false); }}/></label><label className="email-field">Report end (your local time)<input type="datetime-local" value={end} onChange={e => { setEnd(e.target.value); setConfirm(false); }}/></label></div>}
       <label className="email-field">What would you like IT to check?<textarea placeholder="For example: Is this laptop’s new backup traffic expected?" maxLength={4000} value={message} onChange={e => { setMessage(e.target.value); setConfirm(false); }}/></label>
       {choice("report-invitation", "Include a workspace invitation", "Sentinel creates a private, single-use link and adds it to this email. Expires in 48 hours; the first person to accept receives investigator access.", includeInvite, v => { setIncludeInvite(v); setConfirm(false); })}
       </div>
-      {!confirm ? <button type="button" className="email-primary" disabled={busy || dirty || !auditReady || !recipient || (range === "custom" && (!start || !end || new Date(start) >= new Date(end)))} onClick={reviewReport}>Review report email</button> : <div className="email-confirmation" role="group" aria-label="Report email review">
-        <h3>Ready to send</h3><dl><dt>To IT</dt><dd>{recipient}</dd><dt>Replies go to you</dt><dd>{settings?.config.replyTo}</dd><dt>Sent from</dt><dd>{settings?.config.from}</dd><dt>Workspace invitation</dt><dd>{includeInvite ? "Included · Investigator access · Single use · Expires in 48 hours" : "Not included"}</dd><dt>Activity period</dt><dd>{new Date(start).toLocaleString()} – {new Date(end).toLocaleString()}</dd></dl>
+      {!confirm && !report ? <button type="button" className="email-primary" disabled={busy || dirty || !auditReady || !recipient || (range === "custom" && (!start || !end || new Date(start) >= new Date(end)))} onClick={reviewReport}>Review report email</button> : <div className="email-confirmation" role="group" aria-label="Report email review">
+        <h3>{report ? "Report to IT" : "Ready to send"}</h3><dl><dt>To IT</dt><dd>{report?.recipient ?? recipient}</dd><dt>Replies go to you</dt><dd>{report?.replyTo ?? settings?.config.replyTo}</dd><dt>Sent from</dt><dd>{report?.from ?? settings?.config.from}</dd><dt>Workspace invitation</dt><dd>{(report?.includeInvitation ?? includeInvite) ? "Included · Investigator access · Single use · Expires in 48 hours" : "Not included"}</dd><dt>Activity period</dt><dd>{new Date(report?.start ?? start).toLocaleString()} – {new Date(report?.end ?? end).toLocaleString()}</dd></dl>
         <p>Attachment: network report with saved findings and investigation notes.</p>
-        {message && <p className="email-handoff-preview">{message}</p>}
-        <button type="button" className="email-primary" disabled={busy} onClick={() => void send("audit")}>Send report to IT</button>{" "}<button type="button" disabled={busy} onClick={() => setConfirm(false)}>Keep editing</button>
+        {(report?.message ?? message) && <p className="email-handoff-preview">{report?.message ?? message}</p>}
+        <div className="email-report-actions"><button type="button" className="email-primary email-send-report" data-delivery-state={reportState || 'ready'} aria-live="polite" disabled={busy || (!!report && reportState!=='request_failed')} onClick={() => void send("audit")}>{reportButton}</button>{!report && <button type="button" disabled={busy} onClick={() => setConfirm(false)}>Keep editing</button>}{(reportTerminal || reportState==='request_failed') && <button type="button" onClick={()=>{setReport(undefined);setConfirm(false);if(reportTerminal){setAuditKey('');setMessage('');setIncludeInvite(false);}}}>{reportState==='request_failed'?'Edit report':'Write another report'}</button>}</div>
+        {report?.error && <p role="alert">{report.error}</p>}
+        {reportState==='accepted' && <p className="email-caption">Accepted by the email provider. Inbox delivery is not confirmed.</p>}
+        {reportState==='uncertain' && <p className="email-caption">Check IT’s inbox before sending again; the provider’s response could not be confirmed.</p>}
+        {reportState==='failed' && <p className="email-caption">The report could not be sent. Check email settings before creating another report.</p>}
       </div>}
       <p className="email-caption">IT replies go to your work email. An included invitation must be accepted to access the workspace.</p>
       </div>

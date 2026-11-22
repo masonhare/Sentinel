@@ -9,6 +9,7 @@ import (
 	"errors"
 	"flag"
 	"fmt"
+	"io"
 	"log"
 	"net/http/httptest"
 	"os"
@@ -39,6 +40,15 @@ func main() {
 func run() error {
 	endpoint := flag.String("portal", "http://127.0.0.1:8083", "shared portal origin")
 	credential := flag.String("credential-file", "", "file containing the workspace collector credential")
+	credentialStdin := flag.Bool("credential-stdin", false, "read the collector credential from stdin instead of a file")
+	guest := flag.Bool("guest", false, "serve this computer's standalone network workspace without account or synchronization")
+	guestStatic := flag.String("guest-static", "", "bundled frontend for the local guest workspace")
+	guestReady := flag.String("guest-ready-file", "", "write the private local guest API address here")
+	guestViewOnly := flag.Bool("guest-view-only", false, "open saved guest history without packet capture")
+	backupExport := flag.String("export-backup", "", "export stopped local collection to a portable backup")
+	backupImport := flag.String("import-backup", "", "restore a portable backup into a stopped guest collection")
+	backupInspect := flag.String("inspect-backup", "", "validate a portable backup and print its manifest")
+	backupMode := flag.String("backup-mode", "live", "live or demo backup metadata")
 	caFile := flag.String("ca-file", "", "optional trusted private CA PEM file; certificate and hostname verification remain enabled")
 	database := flag.String("database", "", "dedicated local source database; defaults separately for simulation and live capture")
 	simulated := flag.Bool("demo-seed", false, "progressive synthetic input through real learning and detector")
@@ -49,8 +59,11 @@ func run() error {
 	if flag.NArg() != 0 {
 		return errors.New("unexpected arguments")
 	}
-	if *credential == "" {
-		return errors.New("--credential-file is required; create pairing in Workspace access")
+	if *backupExport != "" || *backupImport != "" || *backupInspect != "" {
+		return backupCLI(*database, *backupExport, *backupImport, *backupInspect, *backupMode)
+	}
+	if (*credential == "") == !*credentialStdin {
+		return errors.New("choose exactly one of --credential-file or --credential-stdin")
 	}
 	if *database == "" {
 		if *simulated {
@@ -59,12 +72,24 @@ func run() error {
 			*database = ".sentinel/live/collector.db"
 		}
 	}
-	if (*simulated && (*pcap != "" || *iface != "")) || (*pcap != "" && *iface != "") || (!*simulated && *pcap == "" && *iface == "") {
+	if *guestViewOnly && !*guest {
+		return errors.New("guest-view-only requires guest mode")
+	}
+	if !(*guest && *guestViewOnly) && ((*simulated && (*pcap != "" || *iface != "")) || (*pcap != "" && *iface != "") || (!*simulated && *pcap == "" && *iface == "")) {
 		return errors.New("choose exactly one of --demo-seed, --pcap, or --interface")
 	}
-	key, err := os.ReadFile(*credential)
+	var key []byte
+	var err error
+	if *credentialStdin {
+		key, err = io.ReadAll(io.LimitReader(os.Stdin, 257))
+	} else {
+		key, err = os.ReadFile(*credential)
+	}
 	if err != nil {
 		return err
+	}
+	if len(strings.TrimSpace(string(key))) < 20 || len(key) > 256 {
+		return errors.New("invalid collector credential")
 	}
 	if err = os.MkdirAll(filepath.Dir(*database), 0700); err != nil {
 		return err
@@ -131,12 +156,19 @@ func run() error {
 	cfg := config.Config{ServiceName: "sentinel-collector", Environment: "collector", Port: 8080, Timeout: 30 * time.Second, DatabasePath: *database, CollectorSource: config.SourceNone, AnalysisInterval: time.Second, StreamFlushInterval: time.Second, RetentionDays: 30}
 	var source *demo.Source
 	var options []app.Option
+	if *guestViewOnly {
+		// Initialize saved learning state without a packet source or analysis loop.
+		cfg.PCAPStream = true
+		cfg.CaptureToken = rand.Text()
+	}
 	if *simulated {
 		cfg.DemoMode = true
 		cfg.Environment = "simulation"
-		source = &demo.Source{}
-		options = append(options, app.WithCollector(source))
-	} else {
+		if !*guestViewOnly {
+			source = &demo.Source{}
+			options = append(options, app.WithCollector(source))
+		}
+	} else if !*guestViewOnly {
 		cfg.CollectorSource = config.SourcePCAP
 		cfg.PCAPPath = *pcap
 		cfg.PCAPStream = true
@@ -179,9 +211,16 @@ func run() error {
 	if err = a.Run(ctx, os.Stdout); err != nil {
 		return err
 	}
-	analysis, err := a.StartScheduledAnalysis(ctx, time.Second, os.Stdout)
-	if err != nil {
-		return err
+	var analysis <-chan error
+	if *guestViewOnly {
+		idle := make(chan error, 1)
+		idle <- nil
+		analysis = idle
+	} else {
+		analysis, err = a.StartScheduledAnalysis(ctx, time.Second, os.Stdout)
+		if err != nil {
+			return err
+		}
 	}
 	analysisStopped := false
 	defer func() {
@@ -198,6 +237,9 @@ func run() error {
 	discoveryDone := make(chan struct{})
 	go func() {
 		defer close(discoveryDone)
+		if *guestViewOnly {
+			return
+		}
 		if source != nil {
 			discovery.RunWithInputs(ctx, a.ObservationStore(), a.Learning(), source.DiscoveryInputs())
 		} else {
@@ -212,6 +254,9 @@ func run() error {
 	api.RegisterLearning(a.Learning(), "")
 	api.RegisterNetworkReset(a.ResetNetwork, true)
 	api.RegisterRuntime(cfg)
+	if *guest {
+		return serveGuest(ctx, a, cfg, api, strings.TrimSpace(string(key)), *guestStatic, *guestReady)
+	}
 	sender, err := portalsync.Open(*database, *endpoint, string(key))
 	if err != nil {
 		return err

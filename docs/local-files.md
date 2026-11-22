@@ -1,5 +1,11 @@
 # Local file layout
 
+With the shared-server architecture, `.sentinel/live/portal/` and
+`.sentinel/demo/portal/` belong to the server. Installed desktop clients keep
+their local profiles and collector databases under `%APPDATA%\Sentinel\`;
+see [desktop storage and migration](desktop-architecture.md#local-data-and-security-boundaries).
+The layout below also covers the retained combined launcher.
+
 Run `./start.cmd` for real capture or `./start.cmd --demo-seed` for the clinic demo.
 The launcher migrates the previous layout once, with services stopped. It keeps
 accounts, database sidecars, collector credentials, email keys and TLS state together.
@@ -30,6 +36,7 @@ It refuses active locks, linked paths and destination conflicts.
     README.md
     config/                 Launcher and hostname configuration
     email/                  Encrypted automated sender
+    server/                 Encrypted AI key and server-only setup state
     https/                  Certificates, ACME state and private DNS token
     bin/                    Rebuilt executables
     tools/                  Development tools

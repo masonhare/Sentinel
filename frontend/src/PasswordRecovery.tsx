@@ -1,4 +1,5 @@
 import { useState } from "react";
+import SentinelLogo from "./SentinelLogo";
 
 export default function PasswordRecovery({ token = "", initialEmail = "", onBack }: { token?: string; initialEmail?: string; onBack: (message?: string) => void }) {
  const [email,setEmail]=useState(initialEmail);
@@ -15,7 +16,8 @@ export default function PasswordRecovery({ token = "", initialEmail = "", onBack
   }catch(e){setError(e instanceof Error?e.message:"Could not complete your request. Try again.");}finally{setBusy(false);}
  }
  return <main className="portal-login"><form className="portal-card" onSubmit={e=>{e.preventDefault();void submit();}} aria-label={token?"Reset password":"Request password reset"}>
-  <span className="portal-brand">SENTINEL</span><h1>{token?"Choose a new password":"Forgot password?"}</h1>
+  <span className="portal-brand"><SentinelLogo className="portal-auth-logo"/>SENTINEL</span><h1>{token?"Choose a new password":"Forgot password?"}</h1>
+  {token && !window.sentinelDesktop && <a href={`sentinel://open?url=${encodeURIComponent(location.origin+"/#reset="+token)}`}>Open in Sentinel desktop app</a>}
   <p>{token?"Use at least 12 characters. Updating your password signs out all sessions.":"Enter your sign-in email and we’ll email you a link to reset your password."}</p>
   {token?<><label>New password<input autoFocus required type="password" autoComplete="new-password" minLength={12} maxLength={1024} value={password} disabled={busy} onChange={e=>setPassword(e.target.value)}/></label><label>Confirm new password<input required type="password" autoComplete="new-password" minLength={12} maxLength={1024} value={repeat} disabled={busy} onChange={e=>setRepeat(e.target.value)}/></label></>:<label>Account email<input autoFocus required type="email" autoComplete="username" value={email} disabled={busy} onChange={e=>{setEmail(e.target.value);setNotice("");}}/></label>}
   {notice && <p role="status">{notice}</p>}{error && <p role="alert">{error}</p>}

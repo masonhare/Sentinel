@@ -4,8 +4,11 @@
 
 Week 9 combines project polishing and technical debt retirement with planned shared-portal,
 workspace collaboration, collector connectivity, and email delivery work. The shared-portal
-tasks expand the earlier single-installation scope; they are backlog requirements, not
-capabilities delivered by the existing desktop launcher or clinic seeder.
+tasks expand the earlier single-installation scope. W9-08 through W9-10 record the
+original shared-portal delivery; W9-11 through W9-18 record the subsequent settings,
+account recovery, desktop application, and server setup work completed through
+November 21, 2026. Earlier browser-based acceptance scenarios below are historical;
+the current desktop/browser boundary is documented in W9-13 and W9-16.
 
 While Weeks 1 through 7 established core behavioral detection, persistence, alerting,
 explainability, container packaging, and operational diagnostics, and Week 8 delivered the
@@ -116,6 +119,14 @@ None
 | W9-09 | High | Shared Portal Accounts, Workspaces, Invitations, and Investigation History | Complete. Individual sessions, workspace isolation, exact-account invitations by private link or explicit SMTP email, offered-access preview, revocation, attributed comments/reviews and recovery verified. Prior independent-device collaboration passed; email invitation acceptance/cancellation verified with controlled transport. |
 | W9-10 | High | Local Collector Connections, Evidence Synchronization, and LAN Verification | Separate collector process with workspace-scoped pairing, bounded durable metadata synchronization, acknowledged owner controls and live/offline status. Complete. Automated/process checks passed; user verified warning-free Android HTTPS, invited-workspace viewing, and a technician comment appearing on the laptop. |
 | W9-02 | Highest | Backend Concurrency, Database Index Tuning, & Resource Footprint | SQLite composite indexes and query optimization for high-volume observation aggregation; prepared statement caching; collector idle memory footprint reduction. |
+| W9-11 | High | Operational Settings and Account Self-Service | Compact settings, useful discovery controls, password changes, account deletion, and emailed password recovery without changing detection rules. |
+| W9-12 | Medium | Runtime Storage Organization and Data Boundaries | Separate real/demo/shared runtime paths and documented database/credential locations; private runtime files excluded from source distribution. |
+| W9-13 | High | Windows Desktop App and Shared Server Separation | Installable desktop with bundled local collector, automatic owner pairing, managed server connection, isolated account collections, and independent server launcher. |
+| W9-14 | High | Offline Guest Monitoring and Connection Recovery | Persistent local workspace without an account, protected loopback API, start/stop controls, automatic availability checks, and explicit offline sign-in feedback. |
+| W9-15 | High | Server-Only Guided Configuration | Separate local setup wizard for editable sender credentials, server-side AI key, private-LAN DuckDNS HTTPS, completion checks, and configuration reuse. |
+| W9-16 | High | Browser Download and Focused Account Links | Windows download landing page; authenticated, explicit invitation acceptance and standalone password recovery without exposing the desktop monitoring interface. |
+| W9-17 | Medium | Desktop Interaction, Branding, and Report Delivery Polish | Consistent supplied Sentinel artwork, restrained transitions, aligned window controls, clearer loading/status headers, eligible-only baseline review, and delivery state on the report action. |
+| W9-18 | High | Portable Backups, Desktop Packaging, and Regression Checks | Validated local backup round-trip, secret-free Windows installer, collector-lock recovery, same-window navigation, and isolated native workflow checks through version 0.1.13. |
 
 ---
 
@@ -799,3 +810,199 @@ under `.sentinel/demo/`; see `docs/demo-script.md` for passwords, setup and rese
   capture/collector/portal failures and restart recovery.
 - Email links resolve to the authorized workspace; report snapshots and manual IT replies remain
   distinct from live portal updates. All three collaboration tasks must pass the shared workflow.
+
+
+---
+
+## Additional completed work — November 20–21, 2026
+
+These tasks extend the previously completed W9-08/W9-09/W9-10 collaboration
+foundation. They describe delivered prototype behavior, not public-cloud readiness.
+W9-01, W9-03, and W9-04 remain on the backlog: the targeted improvements below
+do not establish every bundle, failure-recovery, or WCAG criterion in those tasks.
+
+### W9-11 task details — Operational Settings and Account Self-Service
+
+**Priority:** High · **Status:** Complete for the current desktop/LAN prototype.
+
+- Reorganized Settings into compact, consistent sections. Removed developer-oriented
+  diagnostics from the normal settings experience and shortened collection/reset copy.
+- Added operational active-discovery controls: enable network queries, constrain the
+  search subnet, set quiet-device search frequency (including one minute), and set
+  service/reachability recheck frequency. Changes persist per collector and use the
+  existing discovery engine; detection algorithms and risk rules are unchanged.
+- Clarified that active searches send queries to find additional/quiet devices.
+  Captured packets still reveal addresses and identity clues when active discovery
+  is disabled; discovery-only devices do not gain fabricated capture history.
+- Added current-password-verified password changes and explicit account deletion.
+  Password changes revoke account sessions. Account deletion closes owned workspaces
+  and revokes their access, invitations, and collector credentials; saved local files
+  are not represented as securely erased.
+- Added emailed, single-use, expiring password recovery from sign-in and the account
+  password form. Reset targets the account inbox, not a report Reply-To address.
+- Kept the expanded change-password form directly below Password and above Delete
+  account. Corrected reset-to-login field/focus behavior and removed setup-key entry
+  from ordinary registration.
+
+**Evidence:** Account/recovery and portal component/API regression checks; see
+`frontend/src/AccountSettings.tsx`, `frontend/src/PasswordRecovery.tsx`,
+`internal/portal/`, and [the desktop guide](../desktop-architecture.md).
+
+### W9-12 task details — Runtime Storage Organization and Data Boundaries
+
+**Priority:** Medium · **Status:** Complete for the current layout/documentation scope.
+
+- Grouped repository runtime state under `.sentinel/live/`, `.sentinel/demo/`, and
+  `.sentinel/shared/`, with mode-specific database, capture, log, and account paths.
+- Added file maps explaining source databases versus portal replicas, credentials,
+  email, HTTPS, and retained/recovery data. Removed obsolete default-path references
+  from the normal setup workflow; retained backups are distinguished from active data.
+- Kept real/demo accounts and network history separate. Removed demo-reset command
+  instructions from the application screen and retained operational instructions in docs.
+- Documented the installed desktop's separate `%APPDATA%\Sentinel\` storage,
+  account-specific collection identities, and guest real/demo histories.
+- Kept databases, runtime credentials, certificates, captures, installer output, and
+  generated dependencies outside tracked source distribution. Do not infer that all
+  retained databases are obsolete or delete an active SQLite sidecar independently.
+
+**Evidence:** [Local file map](../local-files.md), generated runtime README maps,
+launcher path handling, and installer resource checks.
+
+### W9-13 task details — Windows Desktop App and Shared Server Separation
+
+**Priority:** High · **Status:** Complete for Windows and the private-LAN prototype.
+
+- Created an installable Electron desktop app containing the local Go collector and
+  network UI. Users do not need the repository, Go, Node.js, or their own shared server.
+- Added `start-server.cmd` for a single shared account/workspace server. It does not
+  start packet capture. The older `start.cmd` remains a combined development launcher.
+- Included the administrator-managed HTTPS server address and live/demo mode in the
+  desktop build, removing the user-facing server-address and collection-mode setup.
+- Automatically pairs this computer's collector with the signed-in user's owned
+  workspace. Selecting an invited workspace only changes the viewed evidence.
+- Separated collection identity by server, account, workspace, and mode. Stored
+  collector credentials with OS protection and kept them independent of login sessions.
+- Preserved local collection while viewing shared workspaces or signing out; quitting
+  stops the desktop-owned processes. Explicit pause state is handled separately.
+- Used one persistent application window for startup, guest, and account navigation;
+  sign-in shows loading without closing/reopening or resizing the window.
+
+**Evidence:** `desktop/main.cjs`, `desktop/lib/`, `cmd/sentinel-collector/`,
+`scripts/check-desktop-client.mjs`, and [architecture/build guide](../desktop-architecture.md).
+
+### W9-14 task details — Offline Guest Monitoring and Connection Recovery
+
+**Priority:** High · **Status:** Complete for the current guest workflow.
+
+- Allows local monitoring, discovery, baseline learning/approval, findings/reviews,
+  reset, and report export without an account or reachable shared server.
+- Persists guest history across restarts, separately from account collections. Signing
+  in does not automatically upload or merge guest history into an account workspace.
+- Protects the guest API with an ephemeral loopback listener and per-run capability;
+  guest mode cannot use account, sharing, email, or server-side AI explanation routes.
+- Added Start/Stop local collection actions. Paused guest history remains viewable,
+  and its pause survives restart. Missing capture support shows saved history plus a
+  warning instead of silently substituting simulated traffic.
+- Checks server availability in the background. Recovery updates the status and offers
+  sign-in without automatically interrupting the guest workspace.
+- A failed sign-in now opens **Sign-in is currently unavailable** with **Try again**
+  and **Continue in guest mode**, rather than silently returning to the same screen.
+  The dialog updates if the server returns; Escape dismisses it and restores focus.
+- Guest startup failures restore usable controls and show an actionable inline error,
+  rather than leaving the button stuck on “Opening your network”.
+
+**Evidence:** `frontend/src/Guest.test.tsx`, `scripts/check-guest-client.mjs`,
+`scripts/check-startup-client.mjs`, and `scripts/check-guest-failure.mjs`.
+
+### W9-15 task details — Server-Only Guided Configuration
+
+**Priority:** High · **Status:** Complete for local server provisioning.
+
+- Added a separate loopback-only browser wizard when required server configuration is
+  missing. `start-server.cmd --setup` reopens it for changes; normal starts reuse it.
+- Email setup shows the saved sender and allows changing the address/app password
+  without displaying saved secrets. Documents each host's own Gmail credentials and external account setup steps.
+- AI setup accepts the API key with the project's Gemini connection defaults, instead
+  of requiring endpoint/model fields. Existing custom provider settings survive key
+  rotation. AI requests and credentials remain server-side and require sign-in.
+- HTTPS setup collects the host's own DuckDNS name/token and certificate agreement;
+  startup detects the private LAN IP, performs DNS verification, and reuses/renews TLS.
+  No public listener, router forwarding, or AWS deployment is added.
+- Completed Email/AI/HTTPS steps show green checkmarks. Review summarizes non-secret
+  saved configuration before starting the server. Saved does not mean externally
+  verified: delivery, provider authorization, and certificate issuance can still fail.
+- Protected setup requests and encrypted saved sender/AI credentials; private server
+  files are excluded from desktop builds and Git.
+
+**Evidence:** `scripts/server-setup*`, `scripts/check-server-setup.mjs`, and
+[server setup guide](../server-setup.md).
+
+### W9-16 task details — Browser Download and Focused Account Links
+
+**Priority:** High · **Status:** Complete for the current Windows web entry points.
+
+- Replaced the browser monitoring shell with a Windows desktop download landing page.
+  Root/old workspace URLs no longer show empty dashboards or device counters.
+- Browser invitations require sign-in or account creation first, then a focused
+  invitation preview and explicit acceptance. Account creation is not acceptance.
+- After acceptance, offers **Open Sentinel** and the Windows download. Browser login
+  and password recovery do not mount or fetch the desktop network interface.
+- Validated native links against the configured server, preserving origin boundaries.
+- Added download metadata and a fixed installer download route. Only the administrator's
+  selected executable is served; runtime folders and user-supplied file paths are not.
+  Missing installer builds show an unavailable state. No unsupported OS choices appear.
+
+**Evidence:** `frontend/src/PublicSite*`, `cmd/sentinel-portal/downloads*`, and
+`scripts/check-public-site.mjs`.
+
+### W9-17 task details — Desktop Interaction, Branding, and Report Delivery Polish
+
+**Priority:** Medium · **Status:** Complete for the requested interaction changes.
+
+- Applied the supplied Sentinel artwork to the app icon, installer, favicon, sidebar,
+  account pages, setup, and loading views; generated Windows icon sizes from that art.
+- Added restrained transitions for panels and relevant controls, professional loading
+  states, and compact guest workspace/server-status headers. No motion preference
+  settings were added; OS accessibility motion preferences remain supported.
+- Removed redundant native Sign in/Edit and migration menu entries. Startup omits the
+  application menu; custom minimize/maximize/close controls keep aligned hover targets.
+- Kept collection availability distinct from ordinary data refresh, avoiding status
+  copy that implied collection stopped while the dashboard synchronized history.
+- Disabled **Review proposed baselines** until at least one unapproved eligible profile
+  is ready, preserving the existing baseline learning/detection rules.
+- Put report delivery state on the report action (sending/queued/sent/failure/uncertain).
+  Confirmation stays visible instead of jumping back to the review editor; a new draft
+  is deliberate, and retries retain the submission identity to avoid duplicate sends.
+
+**Evidence:** Guest, learning, email, and portal component tests; native window-hover,
+loading, and report-confirmation checks. These are targeted accessibility improvements,
+not a claim of a completed full WCAG audit.
+
+### W9-18 task details — Portable Backups, Packaging, and Regression Checks
+
+**Priority:** High · **Status:** Complete for the locally built Windows prototype.
+
+- Added local `.sentinelbackup` export/import with a fixed file allowlist, manifest
+  hashes, validation, and consistent collection pause/resume during export.
+- Imports restore guest history with collection paused and preserve previous files
+  for recovery. They do not overwrite account synchronization or act as server backups.
+  Credentials, sessions, raw captures, logs, and centrally held comments are excluded.
+- Built NSIS installers through **0.1.13** containing the collector, guest frontend,
+  capture helpers, branding, and non-secret server profile only. Public publishing and
+  code signing remain future release work; no AWS deployment is claimed.
+- Fixed collector startup/transition races and stale Windows lock handling. Process
+  identity and creation time distinguish a real collector from a reused PID; confirmed
+  stale markers can be removed without killing unrelated processes or deleting history.
+  Active or unverifiable ownership remains protected.
+- Added isolated native checks for account pairing/synchronization, offline guest
+  access/restart, backup round-trip, startup/server recovery, failed guest startup,
+  browser invite/download flow, and server setup. Tests use separate profiles and
+  simulated traffic; recent mail-flow checks did not send real messages.
+- Latest UI verification: **144 frontend tests passed**, lint and production build
+  passed, offline sign-in native checks passed on initial/restored guest profiles,
+  and the new dialog was visually inspected. Backend checks and earlier native flows
+  were verified during their implementation; this is not a new full public release audit.
+
+**Evidence:** `desktop/test/`, `scripts/check-*-client.mjs`,
+`scripts/check-guest-failure.mjs`, `scripts/check-public-site.mjs`, and local evidence
+under `.sentinel/shared/checks/` (generated/private; not committed).

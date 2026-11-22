@@ -1,10 +1,10 @@
 import { StrictMode } from "react";
-import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
 import EmailSettings from "./EmailSettings";
 import { setPortalSession } from "./portalSession";
 
-afterEach(() => { cleanup(); setPortalSession(undefined); vi.unstubAllGlobals(); });
+afterEach(() => { cleanup();vi.useRealTimers(); setPortalSession(undefined); vi.unstubAllGlobals(); });
 const config = { host: "smtp.example.test", port: 587, transport: "starttls", username: "sender@example.test", from: "sender@example.test", senderName: "Sentinel", managerName: "Clinic Manager", replyTo: "manager@example.test", networkName: "Clinic", baseURL: "https://portal.example.test", alerts: ["manager@example.test"], digests: ["manager@example.test"], audits: ["it@example.test"], immediate: false, auditEnabled: true, minimum: "high", cooldownMinutes: 60, hourlyLimit: 10, digestSchedule: "off", auditSchedule: "off", hourUTC: 9, weekdayUTC: 1, auditHours: 24 };
 function setup(rejectAudit = false, initial: Omit<typeof config, "alerts" | "digests" | "audits"> & { alerts: string[] | null; digests: string[] | null; audits: string[] | null } = config, passwordSet = true) {
   let saved = structuredClone(initial);
@@ -22,6 +22,32 @@ function setup(rejectAudit = false, initial: Omit<typeof config, "alerts" | "dig
   vi.stubGlobal("fetch", fetcher); return fetcher;
 }
 async function editSetup() { fireEvent.click(await screen.findByText("Edit email setup")); await screen.findByRole("button", { name: "Save email settings" }); }
+it('keeps delivery progress on the send button and starts another report only on request',async()=>{
+ const fetcher=setup(),original=fetcher.getMockImplementation()!;
+ let release!:(value:Response)=>void;let deliveryState='queued';
+ fetcher.mockImplementation(async(url:string,init?:RequestInit)=>{
+  if(url.endsWith('audit'))return new Promise<Response>(resolve=>{release=resolve;});
+  if(url.endsWith('history'))return new Response(JSON.stringify([{id:'queued-id',kind:'audit',state:deliveryState,recipients:['it@example.test'],subject:'Audit',created:1,attempts:0,error:''}]));
+  return original(url,init);
+ });
+ vi.useFakeTimers();await act(async()=>{render(<EmailSettings/>);});fireEvent.click(screen.getByRole('button',{name:'Review report email'}));
+ fireEvent.click(screen.getByRole('button',{name:'Send report to IT'}));
+ expect(screen.getByRole('button',{name:'Sending report…'})).toBeDisabled();expect(screen.queryByRole('button',{name:'Keep editing'})).not.toBeInTheDocument();
+ await act(async()=>release(new Response(JSON.stringify({id:'queued-id',state:'queued'}),{status:202})));
+ expect(screen.getByRole('button',{name:'Queued for IT'})).toBeDisabled();
+ expect(screen.queryByRole('button',{name:'Review report email'})).not.toBeInTheDocument();
+ expect(screen.queryByText(/Report queued for IT/)).not.toBeInTheDocument();
+ deliveryState='accepted';await act(async()=>{await vi.advanceTimersByTimeAsync(7000);});
+ expect(screen.getByRole('button',{name:/Report sent/})).toBeDisabled();
+ fireEvent.click(screen.getByRole('button',{name:'Write another report'}));expect(screen.getByRole('button',{name:'Review report email'})).toBeInTheDocument();
+ expect(fetcher.mock.calls.filter(([url])=>url.endsWith('audit'))).toHaveLength(1);
+});
+it.each([['failed','Delivery failed'],['uncertain','Delivery unconfirmed']])('shows %s delivery on the report action without automatically resetting the form',async(state,label)=>{
+ const fetcher=setup(),original=fetcher.getMockImplementation()!;
+ fetcher.mockImplementation(async(url:string,init?:RequestInit)=>url.endsWith('history')?new Response(JSON.stringify([{id:'queued-id',kind:'audit',state,recipients:['it@example.test'],subject:'Audit',created:1,attempts:1,error:''}])):original(url,init));
+ render(<EmailSettings/>);fireEvent.click(await screen.findByRole('button',{name:'Review report email'}));fireEvent.click(screen.getByRole('button',{name:'Send report to IT'}));
+ expect(await screen.findByRole('button',{name:label})).toBeDisabled();expect(screen.queryByRole('button',{name:'Review report email'})).not.toBeInTheDocument();
+});
 const blank = { ...config, host: "", username: "", from: "", replyTo: "", managerName: "", networkName: "", alerts: [], digests: [], audits: [], auditEnabled: false };
 
 it("requires reviewing report addresses before queuing with scoped credentials", async () => {
@@ -35,7 +61,7 @@ it("requires reviewing report addresses before queuing with scoped credentials",
   expect(within(screen.getByRole("group", { name: "Report email review" })).getByText("it@example.test")).toBeInTheDocument();
   expect(within(screen.getByRole("group", { name: "Report email review" })).getByText("manager@example.test")).toBeInTheDocument();
   fireEvent.click(screen.getByRole("button", { name: "Send report to IT" }));
-  await screen.findByText(/Report queued for IT/);
+  await screen.findByRole("button", { name: "Queued for IT" });
   const [, init] = fetcher.mock.calls.find(([url]) => url.endsWith("audit"))!;
   const body = JSON.parse(init!.body as string);
   expect(body.recipient).toBe("it@example.test"); expect(body.message).toContain("Please check"); expect(body.key.length).toBeGreaterThan(16);
@@ -94,11 +120,15 @@ it("turns off scheduled reports when report delivery is disabled", async () => {
   expect(JSON.parse(init!.body as string).config).toMatchObject({ auditEnabled: false, auditSchedule: "off" });
 });
 it("reports a queue failure without claiming the report was sent", async () => {
-  setup(true); render(<EmailSettings/>); await screen.findByRole("button", { name: "Review report email" });
+  const fetcher=setup(true); render(<EmailSettings/>); await screen.findByRole("button", { name: "Review report email" });
   fireEvent.click(screen.getByRole("button", { name: "Review report email" }));
   fireEvent.click(screen.getByRole("button", { name: "Send report to IT" }));
   await screen.findByRole("alert"); expect(screen.getByRole("alert")).toHaveTextContent("Audit could not be queued");
   expect(screen.queryByRole("status")).not.toBeInTheDocument();
+  fireEvent.click(screen.getByRole('button',{name:'Try sending again'}));
+  await screen.findByRole('button',{name:'Try sending again'});
+  const attempts=fetcher.mock.calls.filter(([url])=>url.endsWith('audit'));expect(attempts).toHaveLength(2);
+  expect(JSON.parse(attempts[0][1]!.body as string).key).toBe(JSON.parse(attempts[1][1]!.body as string).key);
 });
 it("requires confirmation before clearing workspace email settings", async () => {
  const fetcher = setup(); render(<EmailSettings/>);
@@ -144,7 +174,7 @@ it("creates an invitation with the report without pasting a link or duplicating 
  expect(screen.getByRole("checkbox",{name:"Include a workspace invitation"})).toBeChecked();
  fireEvent.click(screen.getByRole("button",{name:"Review report email"}));
  fireEvent.click(screen.getByRole("button",{name:"Send report to IT"}));
- await screen.findByText(/Report queued for IT/);
+ await screen.findByRole("button", { name: "Queued for IT" });
  const [,init]=fetcher.mock.calls.find(([url])=>url.endsWith("audit"))!;
  const body=JSON.parse(init!.body as string);
  expect(body.includeInvitation).toBe(true);expect(body).not.toHaveProperty("invitation");

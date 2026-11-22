@@ -1,0 +1,71 @@
+{
+  "name": "sentinel-desktop",
+  "version": "0.1.14",
+  "private": true,
+  "description": "Sentinel network monitoring desktop client",
+  "author": "Project Sentinel",
+  "main": "main.cjs",
+  "scripts": {
+    "postinstall": "node node_modules/electron/install.js",
+    "start": "electron .",
+    "test": "node --test test/*.test.cjs",
+    "prepare:collector": "node build.cjs",
+    "pack": "npm run prepare:collector && electron-builder --dir",
+    "dist": "npm run prepare:collector && electron-builder --win nsis --publish never"
+  },
+  "devDependencies": {
+    "electron": "45.4.1",
+    "electron-builder": "26.18.0"
+  },
+  "build": {
+    "appId": "org.projectsentinel.desktop",
+    "productName": "Sentinel",
+    "directories": {
+      "output": "dist"
+    },
+    "files": [
+      "main.cjs",
+      "preload.cjs",
+      "lib/**",
+      "setup/**",
+      "package.json",
+      "assets/**"
+    ],
+    "extraResources": [
+      {
+        "from": "resources",
+        "to": "collector"
+      }
+    ],
+    "protocols": [
+      {
+        "name": "Sentinel workspace and account links",
+        "schemes": [
+          "sentinel"
+        ]
+      }
+    ],
+    "win": {
+      "target": [
+        {
+          "target": "nsis",
+          "arch": [
+            "x64"
+          ]
+        }
+      ],
+      "signAndEditExecutable": true,
+      "icon": "assets/sentinel.ico",
+      "signExecutable": false
+    },
+    "nsis": {
+      "oneClick": false,
+      "perMachine": false,
+      "allowToChangeInstallationDirectory": true,
+      "createDesktopShortcut": true,
+      "installerIcon": "assets/sentinel.ico",
+      "uninstallerIcon": "assets/sentinel.ico",
+      "include": "installer/requirements.nsh"
+    }
+  }
+}
