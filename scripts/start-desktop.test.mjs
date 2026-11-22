@@ -5,6 +5,13 @@ import { mkdtempSync, writeFileSync, existsSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { desktopPlan, removeOwnedLock, resetDemoStorage, recoverStoppedLock } from './start-desktop.mjs';
+test('shared server has no automatic local pairing and uses the same HTTPS frontend/API',()=>{
+ const plan=desktopPlan('.', {serverOnly:true}, {lanAddress:'192.168.1.20:8443',tlsCert:'cert.pem',tlsKey:'cert.pem',hostname:'example.duckdns.org'});
+ assert.equal(plan.browserURL,'https://example.duckdns.org:8443');
+ assert.equal(plan.portalArgs.includes('--desktop-credential-file'),false);
+ assert.ok(plan.portalArgs.includes('--lan-listen'));
+ assert.ok(plan.portalArgs.includes('--email-sender-dir'));
+});
 
 test('demo isolates accounts, collection and credentials from all real-mode overrides',()=>{
  const root=resolve('example'); const live=desktopPlan(root,{});const demo=desktopPlan(root,{demoSeed:true});

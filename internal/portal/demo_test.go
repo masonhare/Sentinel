@@ -76,6 +76,28 @@ func TestDemoStartsUninvitedAndPairsOnlyManager(t *testing.T) {
 	}
 }
 
+func TestSharedDemoServerSeedsAccountsWithoutCapturingOrPairing(t *testing.T) {
+	dir := t.TempDir()
+	s, err := Open(filepath.Join(dir, "portal.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	if err = s.SeedDemoAccounts(context.Background(), dir, ""); err != nil {
+		t.Fatal(err)
+	}
+	if err = s.collectorSchema(); err != nil {
+		t.Fatal(err)
+	}
+	var count int
+	if err = s.db.QueryRow(`SELECT count(*) FROM portal_collectors`).Scan(&count); err != nil || count != 0 {
+		t.Fatal("server paired a local collector", err)
+	}
+	if err = s.db.QueryRow(`SELECT count(*) FROM portal_users`).Scan(&count); err != nil || count != 2 {
+		t.Fatal("demo identities missing", err)
+	}
+}
+
 func TestDemoSeederRefusesExistingRealAccounts(t *testing.T) {
 	s := openTest(t)
 	registerTest(t, s, "real@example.test")

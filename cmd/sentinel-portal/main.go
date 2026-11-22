@@ -74,6 +74,7 @@ func run() error {
 	dir := flag.String("data-dir", ".sentinel/live/portal", "new dedicated portal data directory; never automatically imports sentinel.db")
 	senderDir := flag.String("email-sender-dir", ".sentinel/shared/email", "operator-owned Sentinel sender credential directory")
 	static := flag.String("static-dir", "frontend/dist", "built website directory")
+	installer := flag.String("windows-installer", "", "Windows desktop installer published at the download page")
 	cert := flag.String("tls-cert", "", "TLS certificate for LAN access")
 	key := flag.String("tls-key", "", "TLS private key for LAN access")
 	desktopCredential := flag.String("desktop-credential-file", "", "launcher-managed local collector pairing file")
@@ -229,7 +230,7 @@ func run() error {
 		api.RegisterLearning(nil, "")
 		// AI provider settings are explicit and remain server-side; local fallback works without a key.
 		llm := config.LoadFromEnv()
-		engine, e := explain.New(explain.Config{APIKey: llm.LLMAPIKey, Endpoint: llm.LLMEndpoint, Model: llm.LLMModel, Timeout: 10 * time.Second})
+		engine, e := explain.New(explain.Config{APIKey: llm.LLMAPIKey, Endpoint: llm.LLMEndpoint, Model: llm.LLMModel, Timeout: llm.LLMTimeout})
 		if e != nil {
 			cleanup.Report(b.Close())
 			return portal.Backend{}, e
@@ -271,7 +272,8 @@ func run() error {
 	} else if !loopback && *cert != "" {
 		p.PublicURL = "https://" + *address
 	}
-	server := &http.Server{Addr: *address, Handler: p, ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 30 * time.Second, WriteTimeout: 35 * time.Second, IdleTimeout: 60 * time.Second}
+	publicHandler := desktopDownloads(p, *installer)
+	server := &http.Server{Addr: *address, Handler: publicHandler, ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 30 * time.Second, WriteTimeout: 35 * time.Second, IdleTimeout: 60 * time.Second}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 	emails, e := portal.OpenEmailService(p, filepath.Join(*dir, "email-encryption.key"))
@@ -295,7 +297,7 @@ func run() error {
 	defer func() { stop(); <-emailDone }()
 	var lan *http.Server
 	if *lanAddress != "" {
-		lan = &http.Server{Addr: *lanAddress, Handler: p, ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 30 * time.Second, WriteTimeout: 35 * time.Second, IdleTimeout: 60 * time.Second, TLSConfig: portal.ReloadingTLSConfig(*cert, *key)}
+		lan = &http.Server{Addr: *lanAddress, Handler: publicHandler, ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 30 * time.Second, WriteTimeout: 35 * time.Second, IdleTimeout: 60 * time.Second, TLSConfig: portal.ReloadingTLSConfig(*cert, *key)}
 	}
 	scheme := "http"
 	if *cert != "" && lan == nil {

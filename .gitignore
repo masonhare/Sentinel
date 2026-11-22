@@ -44,4 +44,7 @@ go.work.sum
 /audit.json
 /audit.md
 /output/
+/desktop/node_modules/
+/desktop/dist/
+/desktop/resources/
 /tmp/

@@ -1,10 +1,33 @@
-import { fireEvent, render, screen, waitFor, cleanup } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, cleanup } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, expect, it, vi } from "vitest";
 import Portal from "./Portal";
 import { portalSession, setPortalSession } from "./portalSession";
 vi.mock("./App", () => ({ default: ({ account }: { account: { name: string } }) => <div>Network view for {account.name}</div> }));
 afterEach(() => { cleanup(); setPortalSession(undefined); vi.unstubAllGlobals(); history.replaceState(null, "", "/"); });
+it("shows a focused loading view until automatic workspace setup finishes",async()=>{
+ let finish!:()=>void;const pending=new Promise<{running:boolean;workspace:string}>(resolve=>{finish=()=>resolve({running:true,workspace:'own'});});
+ vi.stubGlobal('sentinelDesktop',{connect:vi.fn(()=>pending)});
+ vi.stubGlobal('fetch',vi.fn(async(path:string)=>new Response(JSON.stringify(path.endsWith('/me')?{user:{id:'owner',name:'Owner',email:'owner@example.test'},csrf:'csrf'}:[{id:'own',name:'My network',role:'owner'}]))));
+ render(<Portal/>);
+ await screen.findByRole('heading',{name:'Opening your workspace'});
+ expect(screen.getByRole('status')).toHaveTextContent('Preparing local monitoring');
+ expect(screen.queryByLabelText('Account and workspace')).not.toBeInTheDocument();
+ expect(screen.queryByText('Select a workspace you have access to.')).not.toBeInTheDocument();
+ await act(async()=>finish());await screen.findByText('Network view for Owner');
+ expect(screen.queryByLabelText('Loading Sentinel')).not.toBeInTheDocument();
+});
+it("connects the native app's own collector while leaving an invited workspace selected",async()=>{
+ history.replaceState(null,"","/?workspace=invited");
+ const connect=vi.fn().mockResolvedValue({workspace:"own",running:true});vi.stubGlobal("sentinelDesktop",{connect});
+ vi.stubGlobal("fetch",vi.fn(async(path:string)=>new Response(JSON.stringify(path.endsWith("/me")?{user:{id:"owner",name:"Owner",email:"owner@example.test"},csrf:"csrf"}:[{id:"own",name:"My network",role:"owner"},{id:"invited",name:"Other clinic",role:"investigator"}]))));
+ render(<Portal/>);await screen.findByText("Network view for Owner");expect(connect).toHaveBeenCalledTimes(1);expect(portalSession()?.workspace).toBe("invited");
+});
+it("keeps the shared interface usable when native capture cannot start",async()=>{
+ vi.stubGlobal("sentinelDesktop",{connect:vi.fn().mockRejectedValue(new Error("Install Wireshark with Npcap."))});
+ vi.stubGlobal("fetch",vi.fn(async(path:string)=>new Response(JSON.stringify(path.endsWith("/me")?{user:{id:"owner",name:"Owner",email:"owner@example.test"},csrf:"csrf"}:[{id:"own",name:"My network",role:"owner"}]))));
+ render(<Portal/>);await screen.findByText("Network view for Owner");expect(screen.getByRole("status")).toHaveTextContent("Install Wireshark");
+});
 it("opens recovery from sign-in and keeps reset secrets out of the address bar",async()=>{
  const fetcher=vi.fn().mockResolvedValue(new Response('{"error":"Sign in"}',{status:401}));vi.stubGlobal("fetch",fetcher);
  const page=render(<Portal/>);

@@ -13,9 +13,6 @@ import (
 // SeedDemoAccounts prepares only identities and the manager's collector pairing.
 // It never seeds baselines, findings, invitations, reviews or email settings.
 func (s *Store) SeedDemoAccounts(ctx context.Context, directory, credentialFile string) error {
-	if credentialFile == "" {
-		return errors.New("demo accounts require a dedicated desktop collector credential file")
-	}
 	if _, err := s.db.ExecContext(ctx, `CREATE TABLE IF NOT EXISTS portal_demo_bootstrap(id INTEGER PRIMARY KEY CHECK(id=1))`); err != nil {
 		return err
 	}
@@ -88,6 +85,14 @@ func (s *Store) SeedDemoAccounts(ctx context.Context, directory, credentialFile 
 	var ws string
 	if err = s.db.QueryRowContext(ctx, `SELECT workspace FROM portal_members WHERE user_id=? AND role='owner'`, manager.ID).Scan(&ws); err != nil {
 		return err
+	}
+	if credentialFile == "" {
+		if initialized == 0 {
+			if err = s.Rename(ctx, ws, "Clinic"); err != nil {
+				return err
+			}
+		}
+		return markSeeded()
 	}
 	if key, readErr := os.ReadFile(credentialFile); readErr == nil {
 		var paired string

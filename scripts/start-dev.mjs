@@ -13,6 +13,8 @@ export function parseOptions(args) {
   for (let i = 0; i < args.length; i++) {
     const key = args[i];
     if (key === '--demo-seed') options.demoSeed = true;
+    else if (key === '--server-only') options.serverOnly = true;
+    else if (key === '--setup') options.setup = true;
     else if (key === '--reset-demo') options.resetDemo = true;
     else if (key === '--clinic') { options.demoSeed = true; options.clinic = true; }
     else if (key === '--no-open') options.open = false;
@@ -24,6 +26,7 @@ export function parseOptions(args) {
     } else throw new Error(`Unknown option: ${key}`);
   }
   if(options.demoSeed && (options.database || options.interface || options.dumpcap)) throw new Error('--demo-seed uses its separate simulation database and does not accept capture options or database overrides');
+  if(options.setup&&!options.serverOnly)throw new Error('--setup is for the shared server. Run .\\start-server.cmd --setup');
   if (options.resetDemo && (!options.demoSeed || options.clinic)) throw new Error('--reset-demo requires --demo-seed and cannot reset real capture or --clinic');
   return options;
 }
@@ -173,7 +176,7 @@ async function launchDemo(root, options, children, signal) {
 async function main() {
   const options = parseOptions(process.argv.slice(2));
   if (options.help) {
-    console.log('Run .\\start.cmd for real network data or .\\start.cmd --demo-seed for simulated data. Both start the shared account portal, website and collector. Ctrl+C stops all services.\nOptions: --clinic (pre-seeded medical clinic scenario), --demo-seed (shared portal with separate persistent simulation data), --reset-demo (with --demo-seed: archive all demo data and start fresh), --check (no capture/start), --database PATH, --interface NUMBER, --dumpcap PATH, --no-open');
+    console.log('Shared server for desktop clients: .\\start-server.cmd (no capture; opens setup when required). Reconfigure: .\\start-server.cmd --setup. Legacy combined launch: .\\start.cmd, or .\\start.cmd --demo-seed for simulated data. Ctrl+C stops launched services.\nOptions: --server-only (server without capture), --setup (server operator wizard), --clinic (legacy clinic), --demo-seed (isolated demo), --reset-demo (with --demo-seed), --check (no capture/start), --database PATH, --interface NUMBER, --dumpcap PATH, --no-open');
     return;
   }
   if (!['win32','linux'].includes(process.platform)) throw new Error('The desktop launcher supports Windows and Linux.');

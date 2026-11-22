@@ -117,7 +117,7 @@ export default function LearningPanel({ devices, onDevice }: { devices: ApiDevic
         <option value="demo">Demo: 10-second windows, at least 6 covered windows</option>
       </select></label>
       <button disabled={!canManage || busy || !status?.captureHealthy || phase === "learning"} onClick={() => void action("start", { mode })}>{versions.length ? "Relearn baseline" : "Start baseline learning"}</button>
-      {phase === "learning" && <button disabled={!canManage || busy} onClick={() => void action("review")}>Review proposed baselines</button>}
+      {phase === "learning" && <button disabled={!canManage || busy || !readyProfiles.length} onClick={() => void action("review")}>Review proposed baselines</button>}
       {(phase === "learning" || phase === "review") && <button disabled={!canManage || busy} onClick={() => void action("cancel")}>Cancel learning</button>}
     </div>
     <small>Demo profiles are provisional. Multiple days of representative activity are needed for meaningful normal patterns. Timing alerts remain disabled until at least seven days of history and six days of verified capture coverage. Existing findings remain historical records.</small>

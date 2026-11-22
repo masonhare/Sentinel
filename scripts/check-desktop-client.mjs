@@ -1,0 +1,33 @@
+// Isolated native-client verification using an existing trusted LAN certificate.
+// Does not update DNS, send email or touch any live/demo account database.
+import {mkdtempSync,mkdirSync,openSync,closeSync,readFileSync,existsSync} from 'node:fs';
+import {resolve,join,dirname} from 'node:path';
+import {fileURLToPath} from 'node:url';
+import {lookup} from 'node:dns/promises';
+import {startProcess,stopProcesses,waitForHTTP,assertPortFree} from './start-dev.mjs';
+import {privateIPv4} from './desktop-lan.mjs';
+const root=resolve(dirname(fileURLToPath(import.meta.url)),'..');
+const config=JSON.parse(readFileSync(join(root,'.sentinel/shared/config/public-https.json'),'utf8'));
+const host=config.hostname;const address=(await lookup(host)).address;
+if(!privateIPv4(address))throw new Error('Native verification requires the hostname to resolve to this computer’s private LAN address.');
+const cert=join(root,'.sentinel/shared/https/certificates/portal.pem');if(!existsSync(cert))throw new Error('Configure trusted LAN HTTPS before native integration verification.');
+const checks=join(root,'.sentinel/shared/checks');mkdirSync(checks,{recursive:true});
+const directory=mkdtempSync(join(checks,'desktop-client-'));const clients=[];const controller=new AbortController();
+const env={...process.env};delete env.ELECTRON_RUN_AS_NODE;for(const key of Object.keys(env))if(key.startsWith('SENTINEL_'))delete env[key];
+function run(name,command,args,extraEnv={}){const fd=openSync(join(directory,name+'.log'),'a');try{return startProcess(command,args,{cwd:root,env:{...env,...extraEnv},stdio:['ignore',fd,fd]},clients);}finally{closeSync(fd);}}
+try{
+ await assertPortFree(18083);await assertPortFree(18443);
+ const binary=join(directory,'test-server.exe');
+ const build=run('build','go',['build','-o',binary,'./cmd/sentinel-portal']);if((await build.result).code!==0)throw new Error('Test server build failed.');
+ const data=join(directory,'portal');mkdirSync(data);
+ const server=run('server',binary,['--listen','127.0.0.1:18083','--lan-listen',address+':18443','--portal-hostname',host,'--tls-cert',cert,'--tls-key',cert,'--data-dir',data,'--static-dir',join(root,'frontend/dist'),'--email-sender-dir',join(directory,'empty-sender'),'--desktop-mode','demo','--demo-accounts']);
+ await waitForHTTP('http://127.0.0.1:18083/api/portal',[server],controller.signal);
+ const client=run('client',join(root,'desktop/node_modules/electron/dist/electron.exe'),[join(root,'desktop/test/smoke.cjs')],{SENTINEL_TEST_SERVER:`https://${host}:18443`,SENTINEL_TEST_DIR:join(directory,'client'),SENTINEL_TEST_ACCOUNTS:join(data,'demo-accounts.json')});
+ const timeout=setTimeout(()=>controller.abort(),100000);
+ const result=await Promise.race([client.result,new Promise((_,reject)=>controller.signal.addEventListener('abort',()=>reject(new Error('Native verification timed out.')),{once:true}))]);clearTimeout(timeout);
+ const log=readFileSync(join(directory,'client.log'),'utf8');
+ console.log(log.split('\n').filter(line=>line.startsWith('PASS:')||line.startsWith('FAIL:')).join('\n'));
+ if(result.error)throw result.error;
+ if(result.code!==0||!log.includes('PASS: native sign-in'))throw new Error('Native verification failed; inspect '+join(directory,'client.log'));
+ console.log('Verification files: '+directory);
+}finally{controller.abort();await stopProcesses(clients,500);}

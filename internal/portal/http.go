@@ -118,6 +118,7 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("X-Content-Type-Options", "nosniff")
 	w.Header().Set("Referrer-Policy", "no-referrer")
 	w.Header().Set("X-Frame-Options", "DENY")
+	w.Header().Set("Content-Security-Policy", "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'")
 	if !strings.HasPrefix(r.URL.Path, "/api/") {
 		w.Header().Set("Cache-Control", "no-store")
 		s.Static.ServeHTTP(w, r)
@@ -153,7 +154,7 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if path == "/api/portal" && r.Method == "GET" {
-		jsonReply(w, 200, map[string]any{"enabled": true, "demoAccounts": s.DemoAccounts})
+		jsonReply(w, 200, map[string]any{"enabled": true, "demoAccounts": s.DemoAccounts, "collectionMode": s.DesktopMode})
 		return
 	}
 	if (path == "/api/portal/login" || path == "/api/portal/register") && r.Method == "POST" {
@@ -297,6 +298,10 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 		if path == "/api/portal/desktop-collector" {
 			s.desktopCollector(w, r, ws, u)
+			return
+		}
+		if path == "/api/portal/client-collector" {
+			s.clientCollector(w, r, ws)
 			return
 		}
 		switch {

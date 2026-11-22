@@ -7,6 +7,8 @@ import "./Portal.css";
 import InvitationPreview from "./InvitationPreview";
 import WorkspaceAccessDialog from "./WorkspaceAccessDialog";
 import PasswordRecovery from "./PasswordRecovery";
+import SentinelLogo from "./SentinelLogo";
+import LoadingScreen from "./LoadingScreen";
 
 type Account = { user: PortalIdentity; csrf: string; desktopMode?: string };
 type AccessEntry = {id:string;name:string;email:string;role:string;expires?:number};
@@ -23,9 +25,11 @@ async function portalRequest<T>(path: string, data?: unknown, signal?: AbortSign
 }
 export default function Portal({ demo = false }: { demo?: boolean }) {
   const [account, setAccount] = useState<Account>();
+  useEffect(() => { void window.sentinelDesktop?.sessionChanged?.().catch(() => {}); }, [account]);
   const [workspaces, setWorkspaces] = useState<Workspace[]>([]);
   const [selected, setSelected] = useState("");
   const [checking, setChecking] = useState(true);
+  const [workspaceLoading,setWorkspaceLoading] = useState(true);
   const [register, setRegister] = useState(false);
   const [forgot,setForgot] = useState(false);
   const [resetToken,setResetToken] = useState(()=>new URLSearchParams(location.hash.slice(1)).get("reset") || "");
@@ -43,6 +47,7 @@ export default function Portal({ demo = false }: { demo?: boolean }) {
   const [copied,setCopied] = useState(false);
   const [accessVersion,setAccessVersion] = useState(0);
   const [portalReachable,setPortalReachable] = useState(true);
+  const [localCollector,setLocalCollector]=useState("");
   const pendingAction = useRef<AbortController | null>(null);
   const workspace = workspaces.find(w => w.id === selected);
 
@@ -73,9 +78,18 @@ export default function Portal({ demo = false }: { demo?: boolean }) {
     setPortalSession({ ...account, workspace: "", role: "" });
     portalRequest<Workspace[]>("/api/portal/workspaces", undefined, controller.signal).then(async list => {
       if (controller.signal.aborted) return;
+      const ownWorkspace=list.find(w=>w.role==="owner");
+      if(window.sentinelDesktop && ownWorkspace){
+        setLocalCollector("Connecting this computer’s collector…");
+        try{
+          await window.sentinelDesktop.connect();
+          if(controller.signal.aborted)return;
+          setLocalCollector("");
+        }catch(error){if(!controller.signal.aborted)setLocalCollector(error instanceof Error?error.message:"The local collector could not connect.");}
+      }
       // Initial desktop provisioning is automatic and targets an owned workspace,
       // never the invited workspace in a URL. Later launches use the saved pairing.
-      if (account.desktopMode) {
+      if (!window.sentinelDesktop && account.desktopMode) {
         const own = list.find(w => w.role === "owner");
         if (own) {
           setPortalSession({ ...account, workspace: own.id, role: own.role });
@@ -90,7 +104,7 @@ export default function Portal({ demo = false }: { demo?: boolean }) {
       setWorkspaces(list);
       if (requested && !list.some(w => w.id === requested || w.previousIDs?.includes(requested))) { setError("You do not have access to the requested workspace."); return; }
       select(list.find(w => w.id === requested || (requested && w.previousIDs?.includes(requested))) || list[0], account, true);
-    }).catch(e => { if (!controller.signal.aborted) setError(String(e.message)); });
+    }).catch(e => { if (!controller.signal.aborted) setError(String(e.message)); }).finally(()=>{if(!controller.signal.aborted)setWorkspaceLoading(false);});
     return () => controller.abort();
   }, [account, select]);
   // Poll memberships as well as evidence: revocation must remove the view, not retain old data.
@@ -123,7 +137,7 @@ export default function Portal({ demo = false }: { demo?: boolean }) {
     setBusy(true); setError("");setAuthNotice("");
     try {
       const a = await portalRequest<Account>(`/api/portal/${register ? "register" : "login"}`, { ...credentials, ...(register ? { name: String(fields.get("name") || ""), ...(invite ? { invitation: invitationToken(invite) } : {}) } : {}) });
-      setPortalSession({ ...a, workspace: "", role: "" }); setAccount(a);
+      setWorkspaceLoading(true);setPortalSession({ ...a, workspace: "", role: "" }); setAccount(a);
       // Registration with an invitation accepts it atomically; existing users accept after login.
       if (register && invite) { setInvite(""); const url = new URL(location.href); url.searchParams.delete("workspace"); history.replaceState(null, "", url); }
     } catch (e) { setError((e as Error).message); } finally { setBusy(false); }
@@ -159,9 +173,10 @@ export default function Portal({ demo = false }: { demo?: boolean }) {
     if(message){setPortalSession(undefined);setAccount(undefined);setSelected("");setWorkspaces([]);setViewNamespace();setAuthNotice(message);}
   }
   if(resetToken || forgot) return <PasswordRecovery token={resetToken} initialEmail={email} onBack={closeRecovery}/>;
-  if (checking) return <main className="portal-login"><p role="status">Connecting to Sentinel…</p></main>;
+  if (checking) return <LoadingScreen initial/>;
+  if (account && workspaceLoading) return <LoadingScreen local={!!window.sentinelDesktop}/>;
   if (!account) return <main className="portal-login"><form key={register ? "register" : "login"} onSubmit={e => void login(e)} className="portal-card">
-    <span className="portal-brand">SENTINEL</span>
+    <span className="portal-brand"><SentinelLogo className="portal-auth-logo"/>SENTINEL</span>
     {demo && <p>Clinic demo: sign in as john@clinic.com (John Manager) or tech@clinic.test (Bob IT). Open .sentinel/demo/portal/demo-accounts.json on the host computer for the initial demo passwords. If you changed a password, use your new one. These accounts are separate from real capture.</p>}<h1>{register ? "Create your account" : "Sign in"}</h1>
     <p>Access your network and workspaces you have been invited to.</p>
     {authNotice && <p role="status">{authNotice}</p>}
@@ -173,6 +188,7 @@ export default function Portal({ demo = false }: { demo?: boolean }) {
     {error && <p role="alert">{error}</p>}<button disabled={busy}>{busy ? "Please wait…" : register ? "Create account" : "Sign in"}</button>
     <button type="button" onClick={() => { setRegister(!register); setError(""); }}>{register ? "I already have an account" : "Create an account"}</button>
     {!register && <button type="button" onClick={e=>{const field=e.currentTarget.form?.elements.namedItem("email");if(field instanceof HTMLInputElement)setEmail(field.value);setForgot(true);setError("");}}>Forgot password?</button>}
+    {window.sentinelDesktop && <button type="button" onClick={()=>{void window.sentinelDesktop?.guest().catch(failure=>setError(failure.message));}}>Continue as guest</button>}
   </form></main>;
   return <>
   <section className="portal-toolbar" aria-label="Account and workspace">
@@ -180,6 +196,7 @@ export default function Portal({ demo = false }: { demo?: boolean }) {
     <label>Workspace<select value={selected} onChange={e => select(workspaces.find(w => w.id === e.target.value))}><option value="" disabled>Select workspace</option>{workspaces.map(w => <option key={w.id} value={w.id}>{w.name} — {w.role === "owner" ? "Owner" : "Investigator"}</option>)}</select></label>
     <span>{portalReachable ? workspace?.collectionStatus : "Cannot reach Sentinel portal · displayed data is stale"}</span><button aria-haspopup="dialog" aria-expanded={manage || !!invite} onClick={() => setManage(!manage)}>Workspace access</button><button disabled={busy || !portalReachable} onClick={() => void logout()}>Sign out</button>
   </section>
+  {window.sentinelDesktop && localCollector && <div className="portal-feedback" role="status">{localCollector}</div>}
   {!portalReachable && <p role="alert" className="portal-management">Cannot reach Sentinel portal. Displayed history is stale; changes cannot be saved until the connection resumes.</p>}
   {!manage && !invite && (error || notice) && <div className="portal-feedback">{error && <p role="alert">{error}</p>}{notice && <p role="status">{notice}</p>}</div>}
   {(manage || invite) && <WorkspaceAccessDialog onClose={closeAccess}>{requestClose => <>

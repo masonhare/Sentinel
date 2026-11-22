@@ -1,5 +1,12 @@
 # Windows setup: monitoring, email and trusted LAN HTTPS
 
+For the **shared server plus installed Sentinel desktop app**, start with
+[desktop architecture and setup](desktop-architecture.md). This page documents
+the combined development launch and the server's reusable email/HTTPS setup steps.
+Fresh shared-server installations now open a separate
+[server setup wizard](server-setup.md) automatically for missing email, AI and HTTPS
+settings. Use `.\start-server.cmd --setup` to reopen it after stopping the server.
+
 Use this guide after cloning or pulling the current project. Commands below run
 in **PowerShell from the Project-Sentinel folder**, unless another location is
 specified. Replace example values with your own values; do not include angle
@@ -12,12 +19,10 @@ This guide is for Oleksandr or another project teammate installing and running
 their own copy of Sentinel. It covers prerequisites, real and demo launches,
 automated email, and browser-trusted HTTPS on their private LAN.
 
-**The original host already has `sentinelnet.noreply@gmail.com` configured as
-the automated sender and `sent1nel.duckdns.org` configured for trusted HTTPS.**
-Ordinary restarts on that host reuse both. Do not redo its setup just to launch.
-These are private local settings, not repository defaults copied by Git. A fresh
-clone on another computer receives neither the email credential nor the DuckDNS
-token, certificates, accounts or network records.
+Each administrator chooses the automated sender and trusted HTTPS hostname for
+their own server. Ordinary restarts reuse saved configuration. A fresh clone does
+not receive another host's email credential, DuckDNS token, certificates, accounts,
+or network records.
 
 For the new installation, choose an email path in section 3 and an HTTPS path in
 section 4. Monitoring works without automated email. DuckDNS is optional, but
@@ -99,25 +104,16 @@ The supported setup below uses **Gmail SMTP on port 587 with STARTTLS**. This
 helper does not configure Outlook, arbitrary SMTP providers or custom-domain
 Google Workspace accounts.
 
-### A. Keep using the existing Sentinel mailbox
+### A. Reuse this server's saved configuration
 
-On the original configured computer, skip provisioning. Launch and proceed to
-manager preferences below.
+If this computer is already configured, ordinary launches reuse its sender.
+Use `.\start-server.cmd --setup` from the repository root to change it in the
+server setup wizard. A separate host configures its own sender; credentials from
+someone else's installation are not required.
 
-On Oleksandr's independent computer, the mailbox owner must authorize using
-`sentinelnet.noreply@gmail.com`. The owner signs into that Google account and
-generates a **separate app password for Oleksandr's Sentinel installation**, then
-shares that app password privately. No normal Gmail sign-in password or entire
-`.sentinel` folder should be transferred. A separate app password can be revoked
-later without replacing the original installation's credential.
+### B. Configure your own automated Gmail sender
 
-For the Google steps, see path B below, but perform them in the existing Sentinel
-mailbox. In the provisioning command, keep the sender address exactly
-`sentinelnet.noreply@gmail.com`.
-
-### B. Use his own automated Gmail sender
-
-1. Create or choose a Gmail account that he controls for automated sending.
+1. Create or choose a Gmail account that you control for automated sending.
 2. Sign into **that account** at [Google Account security](https://myaccount.google.com/security).
 3. Enable [2-Step Verification](https://support.google.com/accounts/answer/185839).
 4. Open [App passwords](https://myaccount.google.com/apppasswords). Create an app
@@ -130,10 +126,10 @@ mailbox. In the provisioning command, keep the sender address exactly
 ### Save the selected sender securely
 
 Run this from the project root. It prompts without displaying the app password
-or recording it in the command text. For path B, replace only the sender address:
+or recording it in the command text. Replace the example sender address with your own:
 
 ```powershell
-$senderAddress = "sentinelnet.noreply@gmail.com"
+$senderAddress = "your-sentinel-sender@gmail.com"
 $senderSecret = Read-Host "App password for $senderAddress" -AsSecureString
 try {
     $env:SENTINEL_SENDER_APP_PASSWORD = [Net.NetworkCredential]::new("", $senderSecret).Password
@@ -187,9 +183,8 @@ connection. [Let's Encrypt DNS-01](https://letsencrypt.org/docs/challenge-types/
 supports servers that are not exposed publicly. The hostname and certificate
 issuance are public; application access still requires LAN reachability and sign-in.
 
-**Use a different hostname for each independent Sentinel host.** The original
-`sent1nel.duckdns.org` belongs to the original running installation. Configuring
-another computer to update it would redirect that name between computers.
+**Use your own hostname for each independent Sentinel host.** Configuring
+two computers to update one hostname would redirect that name between computers.
 
 1. Stop Sentinel with Ctrl+C.
 2. Sign in at [DuckDNS](https://www.duckdns.org/) and register an available subdomain.
