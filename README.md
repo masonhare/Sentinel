@@ -38,6 +38,12 @@ Sentinel supports four verified operational deployment modes tailored for workst
 
 ## Quickstart
 
+**Setting up another computer?** Start with the [complete Windows setup guide](docs/windows-setup.md).
+It covers prerequisites, the existing Sentinel sender versus your own Gmail sender,
+manager email preferences, DuckDNS registration and browser-trusted HTTPS on a private LAN.
+The original computer's sender and HTTPS are already configured; pulling Git does
+not transfer their private credentials to another installation.
+
 ### 1. Windows Turnkey Desktop Launcher (Live Capture)
 
 Prerequisites: Go 1.26 (as declared in `go.mod`), Node.js 20.19+ or 22.12+ (including Node 24), and [Wireshark](https://www.wireshark.org/) with Npcap.
@@ -46,7 +52,7 @@ Prerequisites: Go 1.26 (as declared in `go.mod`), Node.js 20.19+ or 22.12+ (incl
 .\start.cmd
 ```
 
-The launcher builds and starts the shared account portal, website, and local collector, detects your active adapter, and opens the private-IP HTTPS address when LAN sharing is configured (otherwise `http://127.0.0.1:8083/`). On first use, sign in and the launcher automatically connects your owned workspace. No collector setup form or key entry is needed. Subsequent launches reconnect automatically. Browser sign-out does not stop collection; Ctrl+C in the launch terminal stops both services. Capture files and logs remain under `.sentinel/`.
+The launcher builds and starts the shared account portal, website, and local collector, detects your active adapter, and opens HTTPS on your detected private LAN IP by default. Without DuckDNS configuration, it generates a local certificate: trust the generated local CA on each client to avoid browser warnings. DuckDNS is optional. If LAN sharing is disabled or no suitable LAN adapter exists, it opens `http://127.0.0.1:8083/`. See [first launch on another computer](docs/collector-portal.md#first-launch-on-another-computer). On first use, sign in and the launcher automatically connects your owned workspace. No collector setup form or key entry is needed. Subsequent launches reconnect automatically. Browser sign-out does not stop collection; Ctrl+C in the launch terminal stops both services. Capture files and logs remain under `.sentinel/`.
 
 ### 2. Isolated Presentation Simulation (`--demo-seed`)
 
@@ -56,7 +62,7 @@ To demonstrate Sentinel without capturing real network traffic:
 .\start.cmd --demo-seed
 ```
 
-Real and demo launches have **separate account databases, network records, collector credentials, and email settings**. Demo storage is under `.sentinel/demo/`; real-mode paths stay unchanged. Each account has one owner workspace within its portal, plus invited workspaces. The demo includes John Manager (`john@clinic.com`) and Bob IT (`tech@clinic.test`); generated demo-only passwords are in `.sentinel/demo/portal/demo-accounts.json`. Nine clinic devices arrive at slowing intervals, then keep sending synthetic observations through the real learning and detection pipeline. No profiles, invitations, findings, reviews, or delivery outcomes are prepared. Restarting preserves that mode's data. Use `.\start.cmd --demo-seed --reset-demo` to archive and restart the whole demo. Configure real test inboxes and SMTP in the demo before demonstrating emails. See the [clinic demo walkthrough](docs/demo-script.md) and [collector and portal guide](docs/collector-portal.md). The separate legacy `--clinic` scenario remains available.
+Real and demo launches have **separate account databases, network records, collector credentials, and email preferences**. Demo storage is under `.sentinel/demo/`; real-mode paths stay unchanged. Each account has one owner workspace within its portal, plus invited workspaces. The demo includes John Manager (`john@clinic.com`) and Bob IT (`tech@clinic.test`); generated demo-only passwords are in `.sentinel/demo/portal/demo-accounts.json`. Nine clinic devices arrive at slowing intervals, then keep sending synthetic observations through the real learning and detection pipeline. No profiles, invitations, findings, reviews, or delivery outcomes are prepared. Restarting preserves that mode's data. Use `.\start.cmd --demo-seed --reset-demo` to archive and restart the whole demo. The operator configures the shared automated sender once; managers configure real test inboxes in the demo before demonstrating emails. See the [clinic demo walkthrough](docs/demo-script.md) and [collector and portal guide](docs/collector-portal.md). The separate legacy `--clinic` scenario remains available.
 
 ### 3. Docker Compose
 

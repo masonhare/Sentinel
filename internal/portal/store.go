@@ -70,7 +70,8 @@ CREATE TABLE IF NOT EXISTS portal_invites(token TEXT PRIMARY KEY,workspace TEXT 
 CREATE TABLE IF NOT EXISTS portal_workspace_aliases(previous TEXT PRIMARY KEY,workspace TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS portal_events(id INTEGER PRIMARY KEY AUTOINCREMENT,workspace TEXT NOT NULL,finding TEXT NOT NULL,user_id TEXT NOT NULL,author TEXT NOT NULL,at TEXT NOT NULL,comment TEXT NOT NULL,status TEXT NOT NULL);
 CREATE INDEX IF NOT EXISTS portal_events_finding ON portal_events(workspace,finding,id);
-CREATE TABLE IF NOT EXISTS portal_attempts(key TEXT PRIMARY KEY,count INTEGER NOT NULL,until_time INTEGER NOT NULL);`)
+CREATE TABLE IF NOT EXISTS portal_attempts(key TEXT PRIMARY KEY,count INTEGER NOT NULL,until_time INTEGER NOT NULL);
+CREATE TABLE IF NOT EXISTS portal_password_resets(token TEXT PRIMARY KEY,user_id TEXT NOT NULL,salt TEXT NOT NULL,address TEXT NOT NULL,sender TEXT NOT NULL,wire TEXT NOT NULL,created INTEGER NOT NULL,expires INTEGER NOT NULL,state TEXT NOT NULL,attempts INTEGER NOT NULL DEFAULT 0,due INTEGER NOT NULL);`)
 	if err != nil {
 		cleanup.Close(db)
 		return nil, err

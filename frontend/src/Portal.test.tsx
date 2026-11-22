@@ -1,9 +1,20 @@
 import { fireEvent, render, screen, waitFor, cleanup } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { afterEach, expect, it, vi } from "vitest";
 import Portal from "./Portal";
 import { portalSession, setPortalSession } from "./portalSession";
 vi.mock("./App", () => ({ default: ({ account }: { account: { name: string } }) => <div>Network view for {account.name}</div> }));
 afterEach(() => { cleanup(); setPortalSession(undefined); vi.unstubAllGlobals(); history.replaceState(null, "", "/"); });
+it("opens recovery from sign-in and keeps reset secrets out of the address bar",async()=>{
+ const fetcher=vi.fn().mockResolvedValue(new Response('{"error":"Sign in"}',{status:401}));vi.stubGlobal("fetch",fetcher);
+ const page=render(<Portal/>);
+ fireEvent.click(await screen.findByRole("button",{name:"Forgot password?"}));
+ expect(screen.getByRole("heading",{name:"Forgot password?"})).toBeInTheDocument();
+ page.unmount();history.replaceState(null,"","/#reset=private-reset-token");render(<Portal/>);
+ expect(await screen.findByRole("form",{name:"Reset password"})).toBeInTheDocument();
+ expect(location.hash).toBe("");
+ expect(fetcher.mock.calls.every(([path])=>!String(path).includes("private-reset-token"))).toBe(true);
+});
 it("automatically connects an owned desktop workspace without a setup menu", async () => {
   let connected=false;
   history.replaceState(null, "", "/?workspace=invited");
@@ -160,4 +171,28 @@ it("returns to sign-in and clears workspace access after an account security act
  render(<Portal/>);await screen.findByText("Network view for Owner");
  window.dispatchEvent(new CustomEvent("sentinel-account-ended",{detail:"Password changed. Sign in with your new password."}));
  await screen.findByRole("heading",{name:"Sign in"});expect(screen.getByRole("status")).toHaveTextContent("Password changed");expect(portalSession()).toBeUndefined();expect(screen.queryByText("Network view for Owner")).not.toBeInTheDocument();expect(new URLSearchParams(location.search).has("workspace")).toBe(false);
+});
+it("accepts browser-filled sign-in fields immediately after resetting a password",async()=>{
+ history.replaceState(null,"","/#reset=reset-token-for-test");
+ const fetcher=vi.fn(async(path:string)=>{
+  if(path.endsWith("/reset-password"))return new Response('{"message":"Password changed. Sign in with your new password."}');
+  return new Response('{"error":"Email or password is incorrect. Try again."}',{status:400});
+ });
+ vi.stubGlobal("fetch",fetcher);const user=userEvent.setup();render(<Portal/>);
+ await user.type(screen.getByLabelText("New password"),"new-password-for-test");
+ await user.type(screen.getByLabelText("Confirm new password"),"new-password-for-test");
+ await user.click(screen.getByRole("button",{name:"Save new password"}));
+ await screen.findByRole("heading",{name:"Sign in"});
+ const email=screen.getByLabelText("Email") as HTMLInputElement;
+ const password=screen.getByLabelText("Password") as HTMLInputElement;
+ // A password manager may populate DOM values without firing React change events.
+ const setValue=Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,"value")!.set!;
+ setValue.call(email,"autofilled@example.test");setValue.call(password,"autofilled-password");
+ await user.click(screen.getByRole("button",{name:"Sign in"}));
+ await screen.findByRole("alert");
+ const login=fetcher.mock.calls.find(([path])=>path.endsWith("/login"));
+ expect(JSON.parse((login as unknown as [string,RequestInit])[1].body as string)).toEqual({email:"autofilled@example.test",password:"autofilled-password"});
+ await user.click(email);expect(email).toHaveFocus();await user.clear(email);await user.type(email,"edited@example.test");
+ await user.click(password);expect(password).toHaveFocus();await user.clear(password);await user.type(password,"edited-password-for-test");
+ expect(email).toHaveValue("edited@example.test");expect(password).toHaveValue("edited-password-for-test");
 });

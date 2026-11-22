@@ -6,6 +6,7 @@ import { setViewNamespace } from "./viewState";
 import "./Portal.css";
 import InvitationPreview from "./InvitationPreview";
 import WorkspaceAccessDialog from "./WorkspaceAccessDialog";
+import PasswordRecovery from "./PasswordRecovery";
 
 type Account = { user: PortalIdentity; csrf: string; desktopMode?: string };
 type AccessEntry = {id:string;name:string;email:string;role:string;expires?:number};
@@ -26,8 +27,9 @@ export default function Portal({ demo = false }: { demo?: boolean }) {
   const [selected, setSelected] = useState("");
   const [checking, setChecking] = useState(true);
   const [register, setRegister] = useState(false);
+  const [forgot,setForgot] = useState(false);
+  const [resetToken,setResetToken] = useState(()=>new URLSearchParams(location.hash.slice(1)).get("reset") || "");
   const [email, setEmail] = useState(""); const [name, setName] = useState("");
-  const [password, setPassword] = useState("");
   const [invite, setInvite] = useState(() => new URLSearchParams(location.search).get("invite") || "");
   const [authNotice,setAuthNotice] = useState("");
   const [error, setError] = useState(""); const [busy, setBusy] = useState(false);
@@ -56,10 +58,10 @@ export default function Portal({ demo = false }: { demo?: boolean }) {
 
   useEffect(() => {
     // Invitation secrets stay out of subsequent URLs, referrers and persistent browser storage.
-    const url = new URL(location.href); url.searchParams.delete("invite"); history.replaceState(null, "", url);
+    const url = new URL(location.href); url.searchParams.delete("invite"); if(new URLSearchParams(url.hash.slice(1)).has("reset"))url.hash=""; history.replaceState(null, "", url);
     const controller = new AbortController();
     const expired = () => { setPortalSession(undefined); setAccount(undefined); setSelected(""); setWorkspaces([]); setError("Your session ended. Sign in again."); };
-    const accountEnded = (event: Event) => { expired();setError("");setAuthNotice((event as CustomEvent<string>).detail);setPassword("");setEmail("");setName("");setInvite("");setRegister(false);setViewNamespace();const url=new URL(location.href);url.searchParams.delete("workspace");url.searchParams.delete("finding");history.replaceState(null,"",url); };
+    const accountEnded = (event: Event) => { expired();setError("");setAuthNotice((event as CustomEvent<string>).detail);setEmail("");setName("");setInvite("");setRegister(false);setViewNamespace();const url=new URL(location.href);url.searchParams.delete("workspace");url.searchParams.delete("finding");history.replaceState(null,"",url); };
     window.addEventListener("sentinel-account-ended",accountEnded);
     window.addEventListener("sentinel-session-expired", expired);
     portalRequest<Account>("/api/portal/me", undefined, controller.signal).then(a => { if (!controller.signal.aborted) setAccount(a); }).catch(() => {}).finally(() => { if (!controller.signal.aborted) setChecking(false); });
@@ -112,11 +114,16 @@ export default function Portal({ demo = false }: { demo?: boolean }) {
     portalRequest<AccessList>("/api/portal/access",undefined,controller.signal).then(value=>{if(!controller.signal.aborted)setAccess({members:value.members||[],invitations:value.invitations||[]});}).catch(e=>{if(!controller.signal.aborted)setError(e.message);});
     return()=>controller.abort();
   },[manage,selected,workspace?.role,accessVersion]);
-  async function login(e: React.FormEvent) {
-    e.preventDefault(); setBusy(true); setError("");setAuthNotice("");
+  async function login(e: React.FormEvent<HTMLFormElement>) {
+    e.preventDefault();
+    // Password managers can fill inputs without dispatching React change events.
+    // Read the native form before state updates so displayed credentials are used.
+    const fields = new FormData(e.currentTarget);
+    const credentials = { email: String(fields.get("email") || ""), password: String(fields.get("password") || "") };
+    setBusy(true); setError("");setAuthNotice("");
     try {
-      const a = await portalRequest<Account>(`/api/portal/${register ? "register" : "login"}`, { email, password, ...(register ? { name, ...(invite ? { invitation: invitationToken(invite) } : {}) } : {}) });
-      setPortalSession({ ...a, workspace: "", role: "" }); setAccount(a); setPassword("");
+      const a = await portalRequest<Account>(`/api/portal/${register ? "register" : "login"}`, { ...credentials, ...(register ? { name: String(fields.get("name") || ""), ...(invite ? { invitation: invitationToken(invite) } : {}) } : {}) });
+      setPortalSession({ ...a, workspace: "", role: "" }); setAccount(a);
       // Registration with an invitation accepts it atomically; existing users accept after login.
       if (register && invite) { setInvite(""); const url = new URL(location.href); url.searchParams.delete("workspace"); history.replaceState(null, "", url); }
     } catch (e) { setError((e as Error).message); } finally { setBusy(false); }
@@ -147,20 +154,25 @@ export default function Portal({ demo = false }: { demo?: boolean }) {
     try { await portalRequest("/api/portal/logout", {}); setPortalSession(undefined); setAccount(undefined); setSelected(""); setWorkspaces([]); setViewNamespace(); const url = new URL(location.href); url.searchParams.delete("workspace"); history.replaceState(null, "", url); }
     catch (e) { setError((e as Error).message); } finally { setBusy(false); }
   }
+  function closeRecovery(message?: string) {
+    setResetToken("");setForgot(false);setError("");setRegister(false);
+    if(message){setPortalSession(undefined);setAccount(undefined);setSelected("");setWorkspaces([]);setViewNamespace();setAuthNotice(message);}
+  }
+  if(resetToken || forgot) return <PasswordRecovery token={resetToken} initialEmail={email} onBack={closeRecovery}/>;
   if (checking) return <main className="portal-login"><p role="status">Connecting to Sentinel…</p></main>;
-  if (!account) return <main className="portal-login"><form onSubmit={e => void login(e)} className="portal-card">
+  if (!account) return <main className="portal-login"><form key={register ? "register" : "login"} onSubmit={e => void login(e)} className="portal-card">
     <span className="portal-brand">SENTINEL</span>
     {demo && <p>Clinic demo: sign in as john@clinic.com (John Manager) or tech@clinic.test (Bob IT). Open .sentinel/demo/portal/demo-accounts.json on the host computer for the initial demo passwords. If you changed a password, use your new one. These accounts are separate from real capture.</p>}<h1>{register ? "Create your account" : "Sign in"}</h1>
     <p>Access your network and workspaces you have been invited to.</p>
     {authNotice && <p role="status">{authNotice}</p>}
     <InvitationPreview value={invite}/>
-    {register && <label>Your name<input required maxLength={120} autoComplete="name" value={name} onChange={e => setName(e.target.value)}/></label>}
-    <label>Email<input required type="email" autoComplete="username" value={email} onChange={e => setEmail(e.target.value)}/></label>
-    <label>Password<input required type="password" minLength={register ? 12 : undefined} autoComplete={register ? "new-password" : "current-password"} value={password} onChange={e => setPassword(e.target.value)}/></label>
+    {register && <label>Your name<input name="name" required maxLength={120} autoComplete="name" defaultValue={name} onChange={e => setName(e.target.value)}/></label>}
+    <label>Email<input name="email" autoFocus required type="email" autoComplete="username" defaultValue={email} onChange={e => setEmail(e.target.value)}/></label>
+    <label>Password<input name="password" required type="password" minLength={register ? 12 : undefined} maxLength={1024} autoComplete={register ? "new-password" : "current-password"}/></label>
     {register && <><small>Use at least 12 characters for your password.</small>{invite && <button type="button" onClick={()=>{setInvite("");setError("");}}>Create account without invitation</button>}</>}
     {error && <p role="alert">{error}</p>}<button disabled={busy}>{busy ? "Please wait…" : register ? "Create account" : "Sign in"}</button>
     <button type="button" onClick={() => { setRegister(!register); setError(""); }}>{register ? "I already have an account" : "Create an account"}</button>
-    <small>Forgot your password? Contact the local Sentinel operator for account recovery.</small>
+    {!register && <button type="button" onClick={e=>{const field=e.currentTarget.form?.elements.namedItem("email");if(field instanceof HTMLInputElement)setEmail(field.value);setForgot(true);setError("");}}>Forgot password?</button>}
   </form></main>;
   return <>
   <section className="portal-toolbar" aria-label="Account and workspace">

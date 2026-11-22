@@ -124,7 +124,7 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	w.Header().Set("Cache-Control", "no-store")
-	if r.URL.Path == "/api/portal/account/delete" {
+	if r.URL.Path == "/api/portal/account/delete" || r.URL.Path == "/api/portal/reset-password" {
 		s.accountMu.Lock()
 		defer s.accountMu.Unlock()
 	} else {
@@ -149,6 +149,9 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	path := r.URL.Path
+	if s.passwordRecovery(w, r) {
+		return
+	}
 	if path == "/api/portal" && r.Method == "GET" {
 		jsonReply(w, 200, map[string]any{"enabled": true, "demoAccounts": s.DemoAccounts})
 		return
