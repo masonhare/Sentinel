@@ -75,9 +75,13 @@ Real and demo server databases and email preferences remain separate.
 
 ## User: install and connect the desktop app
 
-1. Obtain **Sentinel Setup 0.1.0.exe** from the running server or the person who built it. Install it
-   for your Windows account and open **Sentinel** from Start or its shortcut.
-   Users do not need Go, Node.js, Git, the source repository or a server launcher.
+1. From a repository checkout, run `.\build-desktop.cmd` in the root and open
+   `desktop/dist/Sentinel Setup 0.1.0.exe`. Building requires Go and Node.js; see
+   [Windows prerequisites](windows-setup.md). If you already have the setup file,
+   just run it. Install for your
+   Windows account and open **Sentinel** from Start or its shortcut.
+   Running the installed app does not require Go, Node.js, Git, the source repository
+   or a server launcher.
 2. In **Sentinel Setup > Check requirements**, existing Wireshark/Npcap capture
    support is checked automatically. If missing, choose **Get Wireshark + Npcap**,
    download the Windows installer from the official site, then choose **Run
@@ -242,9 +246,8 @@ Node major version, platform, architecture, installed lockfile, and required too
 match its previous successful install. Otherwise it runs `npm ci`; `--reinstall`
 forces this step. It always rebuilds the current frontend and collector by default.
 
-`--installer-only` repackages the existing `desktop/dist/win-unpacked` application
-for installer-page-only changes; it does not compile newer app/collector code.
-Use the default build for distribution. No automatic updater is configured, so
+Every build recompiles the current frontend and collector before packaging the
+compressed installer for distribution. No automatic updater is configured, so
 unused differential block maps are disabled. There are no native Node dependencies
 to rebuild; the Go collector is compiled separately. Generated frontend resources
 are replaced each build so old hashed bundles do not accumulate in the installer.

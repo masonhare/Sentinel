@@ -6,10 +6,9 @@ import {spawnSync} from 'node:child_process';
 
 const root=resolve(dirname(fileURLToPath(import.meta.url)),'..');
 export function parseBuildOptions(args){
- const options={installerOnly:false,reinstall:false,help:false};
+ const options={reinstall:false,help:false};
  for(const arg of args){
-  if(arg==='--installer-only')options.installerOnly=true;
-  else if(arg==='--reinstall')options.reinstall=true;
+  if(arg==='--reinstall')options.reinstall=true;
   else if(arg==='--help')options.help=true;
   else throw new Error('Unknown build option: '+arg);
  }
@@ -43,7 +42,7 @@ function npm(args,cwd){
 }
 export function main(args=process.argv.slice(2)){
  const options=parseBuildOptions(args);
- if(options.help){console.log('Build Sentinel Setup: .\\build-desktop.cmd [--installer-only] [--reinstall]\nCreates the compressed Windows installer for distribution.\n--installer-only: repackage an existing dist/win-unpacked build after installer-only changes.\n--reinstall: reinstall locked build dependencies.');return;}
+ if(options.help){console.log('Build Sentinel Setup: .\\build-desktop.cmd [--reinstall]\nCreates the compressed Windows installer for distribution.\n--reinstall: reinstall locked build dependencies.');return;}
  if(process.platform!=='win32')throw new Error('Build the Windows desktop installer on Windows.');
  validateRelease(root);
  const started=Date.now();
@@ -52,8 +51,7 @@ export function main(args=process.argv.slice(2)){
   if(!options.reinstall&&dependenciesReady(directory,probes))console.log(`Reusing ${folder} dependencies (lockfile unchanged).`);
   else {console.log(`Preparing ${folder} build dependencies...`);npm(['ci'],directory);recordDependencies(directory);}
  }
- if(options.installerOnly&&!existsSync(join(root,'desktop/dist/win-unpacked/Sentinel.exe')))throw new Error('No unpacked app exists. Run .\\build-desktop.cmd once before --installer-only.');
- npm(['run',options.installerOnly?'dist:installer':'dist'],join(root,'desktop'));
+ npm(['run','dist'],join(root,'desktop'));
  const {version}=JSON.parse(readFileSync(join(root,'desktop/package.json'),'utf8'));
  console.log(`\nReady: ${join(root,'desktop/dist',`Sentinel Setup ${version}.exe`)}\nTotal build time: ${((Date.now()-started)/1000).toFixed(1)}s.`);
 }

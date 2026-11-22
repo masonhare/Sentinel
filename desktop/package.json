@@ -11,8 +11,7 @@
     "test": "node --test test/*.test.cjs",
     "prepare:collector": "node build.cjs",
     "pack": "npm run prepare:collector && electron-builder --dir",
-    "dist": "npm run prepare:collector && electron-builder --win nsis --publish never",
-    "dist:installer": "electron-builder --win nsis --publish never --prepackaged dist/win-unpacked"
+    "dist": "npm run prepare:collector && electron-builder --win nsis --publish never"
   },
   "devDependencies": {
     "electron": "45.4.1",
