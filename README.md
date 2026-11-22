@@ -1,188 +1,206 @@
-# Project Sentinel
+<p align="center">
+  <img src="frontend/public/brand/sentinel.png" alt="Sentinel logo" width="112" />
+</p>
+<h1 align="center">Sentinel</h1>
+<p align="center"><strong>Know your network. Understand what changed.</strong></p>
+<p align="center">Network monitoring and investigation for Windows.</p>
+<p align="center">
+  <a href="https://github.com/Andromeda-Skyline/Project-Sentinel/tree/0.1.0"><img src="https://img.shields.io/badge/release-0.1.0-2ea66b" alt="Release 0.1.0" /></a>
+  <img src="https://img.shields.io/badge/platform-Windows_10%2F11_x64-0078d4" alt="Windows 10 and 11, 64-bit" />
+  <img src="https://img.shields.io/badge/status-preview-8966c5" alt="Preview" />
+</p>
+<p align="center">
+  <a href="#installing">Installing</a> ·
+  <a href="#running-the-shared-server">Server setup</a> ·
+  <a href="CHANGELOG.md">Changelog</a> ·
+  <a href="#documentation">Documentation</a>
+</p>
 
-Sentinel is a Windows desktop app for monitoring network activity, learning normal
-traffic patterns, and investigating changes. Each computer runs its own local
-collector. One shared server handles accounts, workspace sharing, email, and AI
-explanations.
+![Sentinel desktop preview with simulated network data](docs/images/sentinel-desktop.png)
+<p align="center"><sub>Local guest workspace preview. All network activity shown is simulated.</sub></p>
 
-**Start here:** [Server setup guide](docs/server-setup.md) ·
-[Desktop installation and architecture](docs/desktop-architecture.md)
+## Introduction
 
-## How it works
+Sentinel helps you discover devices, understand the traffic visible to your
+computer, and investigate changes against learned baselines. Evidence, device
+history, findings, and investigation notes stay together in one Windows app.
 
-| Component | Where it runs | What it does |
+Each desktop runs its own local collector. A shared Sentinel server provides
+accounts, invitations, synchronized workspace evidence, email, and AI explanations.
+You can use your own network in guest mode without an account or a reachable server.
+
+> [!NOTE]
+> Sentinel currently runs over a private LAN. Desktop computers must be able to
+> reach the shared server. Browser pages provide the Windows download, invitation
+> acceptance, and password recovery; monitoring runs in the desktop app.
+
+## Features
+
+| Capability | What you can do |
+| --- | --- |
+| Network visibility | Discover devices and explore recorded activity visible to your computer. |
+| Behavioral analysis | Learn traffic baselines, review proposed profiles, and investigate findings. |
+| Investigation | Keep evidence, comments, and review outcomes together. |
+| Workspace sharing | Invite IT to view your network while keeping each person's own collector separate. |
+| Local guest mode | Monitor your own network and use saved history without signing in. |
+| Reports and explanations | Send reports and request AI explanations through the shared server. |
+| Portable backups | Export local data and restore it into guest mode with collection paused. |
+
+### Monitoring boundaries
+
+Capture covers traffic visible to the selected adapter. Active discovery can find
+quiet devices, but it does not reveal all other devices' internet traffic or create
+captured history for them. AI explains recorded evidence; it does not change
+Sentinel's detection rules or risk scores.
+
+## System requirements
+
+| | Desktop app | Shared server / building from source |
 | --- | --- | --- |
-| Sentinel desktop app | Each user's Windows computer | Captures visible traffic, discovers devices, learns baselines, and shows local or shared workspaces. |
-| Shared server | One administrator's computer | Handles sign-in, invitations, synchronized workspace evidence, email, and AI requests. It does not capture traffic. |
-| Browser pages | The server's HTTPS address | Provide the Windows download, invitation acceptance, and password recovery. Monitoring runs in the desktop app. |
+| System | Windows 10/11, 64-bit | Windows computer for the current server/setup workflow |
+| Runtime | Included in Sentinel Setup | Go 1.26 and Node.js 20.19+ or 22.12+; Node 24 is supported |
+| Packet capture | Wireshark capture tool and Npcap; checked during installation | Not needed on a server-only computer |
+| Other tools | Built-in Windows PowerShell for live capture | Git to clone/pull the repository |
+| Connection | Local access for guest mode; reachable server for account features | Private LAN, plus internet access for provider setup and certificate renewal |
 
-Users install the app; they do not clone the repository, start their own server,
-or type a server address. Their own collector connects automatically after
-sign-in. Viewing an invited workspace does not change where their collector sends data.
+Desktop users do **not** need Go, Node.js, Git, build commands, or their own shared
+server installation. Live capture requires access to an active network adapter.
+Storage grows with captured activity and retained history; no fixed network-wide
+capacity is claimed by this preview.
 
-The current deployment is **private LAN only**. The server detects its private IP
-and uses a DuckDNS hostname with trusted HTTPS. Desktops must be able to reach
-that LAN; an invitation does not provide internet access. AWS hosting is a later step.
+## Installing
 
-## Host the shared server
-
-On the Windows computer that will host Sentinel:
-
-1. Clone this repository, or pull the latest changes into your existing checkout.
-2. Install **Go 1.26** and **Node.js 20.19+ or 22.12+** (Node 24 is supported).
-   See [Windows prerequisites](docs/windows-setup.md) for installation details.
-3. Open PowerShell in the Project-Sentinel folder and run:
+1. If you are using this repository, open PowerShell in the Project-Sentinel folder
+   and build the setup file:
 
    ```powershell
-   .\start-server.cmd
+   .\build-desktop.cmd
    ```
 
-4. On a fresh installation, the separate **Server setup** page opens automatically
-   in a browser **on the server computer**. If it does not open, paste the private
-   setup URL printed in the terminal into a browser on that same computer.
-   Complete **Email**, **AI**, **HTTPS**, and **Review**, then choose
-   **Save and start server**. You need a Gmail sender and app password, a Gemini
-   API key, and your own DuckDNS hostname/token. The
-   [step-by-step server guide](docs/server-setup.md) covers the external account
-   setup as well as the wizard.
-5. Wait for **Sentinel ready** in the terminal and keep that terminal open.
-   Ctrl+C stops the server. Allow TCP 8443 only from the intended private LAN
-   in the server's firewall; no router port forwarding is required.
+   Building requires Go 1.26 and Node.js; see [Windows prerequisites](docs/windows-setup.md).
+   These are build tools, not requirements for running the installed app. If you
+   already have **Sentinel Setup 0.1.0.exe**, skip this build step.
+2. Run **`desktop/dist/Sentinel Setup 0.1.0.exe`**, or open the setup file you received.
+3. On **Check requirements**, existing capture tools are reused. If missing, choose
+   **Get Wireshark + Npcap**, download the official setup, then choose **Run downloaded
+   installer**. Keep the default Wireshark location and include Npcap. Complete its
+   setup and Windows permission prompts, return to Sentinel Setup, and choose
+   **Check again**. Selected installers must have a valid supported publisher signature.
+4. Finish installation and open **Sentinel** from Start or the desktop shortcut.
+   Sign in or create an account; your local collector connects to your own workspace
+   automatically. The server connection is already included in the app.
 
-Each administrator chooses their own sender, AI key, and DuckDNS hostname.
-Pulling Git does **not** transfer another installation's private settings.
-Desktop users never receive those secrets.
+Choosing **Set up live capture later** lets you view saved history or use a
+simulated deployment. Real packet capture remains unavailable until the capture
+tools are installed. Only a Windows desktop installer is currently provided.
 
-Normal starts reuse the saved configuration. To open or change server setup, stop
-the running server, then run this **from the Project-Sentinel folder on the server
-computer**, not inside the desktop app:
+### Guest mode and shared access
+
+If the server is unavailable, choose **Continue as guest**. Local monitoring and
+history remain available. Sentinel detects server recovery and offers sign-in;
+a failed sign-in gives explicit retry/continue options. Sharing, email, account
+management, and AI require the server and sign-in. Guest history is separate and
+is not automatically uploaded when signing in.
+
+- **Workspace access:** invite IT or switch to a workspace shared with you.
+- **Leave workspace:** remove investigator access and return to your own network;
+  the owner's data and saved notes remain. Rejoining requires an invitation.
+- **Settings:** control active discovery, report recipients, passwords, and account deletion.
+- **Sentinel > Start/Stop local collection:** pause or resume collection. Quitting
+  stops the local collector; saved guest history stays available while paused.
+- **Data > Export/Import local backup:** save a `.sentinelbackup` file or restore
+  local history into paused guest mode. This is separate from a shared-server backup.
+
+## Running the shared server
+
+One computer runs the shared server for the desktop apps. Start with the
+[server setup guide](docs/server-setup.md) for prerequisites and external account setup.
+From PowerShell in the repository root:
+
+```powershell
+.\start-server.cmd
+```
+
+Missing configuration opens a separate **Server setup** page in a browser on that
+same computer. Complete **Email**, **AI**, **HTTPS**, and **Review**, then choose
+**Save and start server**. If it does not open, use the private setup URL printed
+in the terminal on that computer.
+
+Choose your own Gmail sender/app password, Gemini API key, and DuckDNS hostname/token.
+Git does not include another installation's credentials or settings. The server
+finds its private LAN IP and provisions trusted HTTPS. Allow TCP 8443 from the
+intended private LAN; no public listener or router port forwarding is configured.
+
+Wait for **Sentinel ready** and keep the terminal open. Ctrl+C stops the server.
+To change saved settings, stop it and run:
 
 ```powershell
 .\start-server.cmd --setup
 ```
 
-Wireshark/Npcap is required only on computers capturing traffic, not a server-only host.
+The person running the server also hosts its download page and changelog. That
+page is for distributing the app; it is not a desktop installation prerequisite.
+Desktop users do not need to host a server or set up DuckDNS themselves.
 
-## Administrator: build and distribute the Windows app
+The server does not capture packets. If you also want to monitor that computer,
+install and run the desktop app on it.
 
-Only the administrator building the installer runs these commands. Desktop users
-skip this section and use the installer provided to them.
+## Building the desktop app
 
 After configuring and starting the intended server, open another PowerShell
 terminal in the repository root:
 
 ```powershell
-Push-Location frontend
-npm ci
-Pop-Location
-Push-Location desktop
-npm ci
-npm run dist
-Pop-Location
+.\build-desktop.cmd
 ```
 
-The build creates `desktop/dist/Sentinel Setup <version>.exe`, including the
-administrator-managed server address and collection mode. It includes no server
-passwords, databases, email credentials, AI keys, or certificate keys.
+The command prepares locked dependencies as needed, rebuilds the app and collector,
+and creates **`desktop/dist/Sentinel Setup 0.1.0.exe`**. Later builds reuse unchanged
+dependencies. `--reinstall` forces dependency setup again. Every build compiles the
+current app and collector before creating the compressed installer.
 
-### Where to run Sentinel Setup
+Run the setup file on each Windows computer that will monitor a network. The
+installer includes the configured server connection, but no server databases,
+passwords, AI keys, email credentials, or TLS keys. Restart the server after building
+so its home page offers the matching download. Builds are not automatically published.
 
-After the build finishes, open **Project-Sentinel > desktop > dist** in File Explorer.
-Run **Sentinel Setup <version>.exe on each Windows computer that will monitor a
-network**, including the server computer only if you also want to monitor it.
-This installs the desktop app; it is separate from the browser-based server setup.
-After installation, launch **Sentinel** from the Start menu or desktop shortcut.
+### Versioning and changelog
 
-Give users this installer, rather than the repository or `start-server.cmd`.
-Restart the server after building or updating it so the
-server's root HTTPS page offers the matching Windows download. If no installer
-exists, the download page shows that it is unavailable. Builds are local and are
-not automatically published. Installers are currently unsigned.
+**0.1.0** is the version of both the desktop app and its installer. The matching
+Git tag **`0.1.0`** identifies the release source; the working branch keeps its own
+name. The download page displays the same version and grouped change notes.
 
-## Install and use Sentinel
+[Read the 0.1.0 changelog](CHANGELOG.md). Its shared source is
+[`cmd/sentinel-portal/release.json`](cmd/sentinel-portal/release.json). Builds verify
+that its version/tag match `desktop/package.json`. Earlier 0.1.x labels were internal
+development build numbers, not separate documented releases.
 
-The desktop app requires **Windows 10/11 (64-bit)**. Its app runtime and compiled
-collector are included. Windows PowerShell is used for live capture; Go, Node.js,
-Git, and a separate server installation are not desktop-user requirements.
+## Demo and development
 
-1. Download the Windows installer from your administrator's Sentinel HTTPS page,
-   or obtain it directly from the administrator. Run **Sentinel Setup**.
-2. The installer's **Check requirements** page checks this computer's capture tools.
-   Use **Get Wireshark + Npcap**, then **Run downloaded installer** to run the
-   official setup. Keep Wireshark's default location and include Npcap. Return to
-   Sentinel Setup and choose **Check again**. Already installed tools are reused.
-   Complete the vendor's license and Windows administrator prompts when requested.
-   Sentinel checks the selected installer's publisher signature before launching it.
-   If you choose **Set up live capture later**, you can view saved data or use a
-   simulated deployment; real capture stays unavailable until the tools are installed.
-3. Finish installation, then open **Sentinel** from the Start menu or desktop
-   shortcut. Sign in or create an account. Sentinel automatically connects this computer's
-   collector to your own workspace. Use **Workspace access** to invite IT or
-   select a workspace someone has shared with you.
+Use `.\start-server.cmd --demo-seed` for a separate simulated deployment, then build
+the app with that server configuration. Demo passwords are stored locally under
+`.sentinel/demo/portal/demo-accounts.json`. Real and demo accounts/data stay separate;
+fictional demo addresses do not provide real inboxes. See the [demo guide](docs/demo-script.md).
 
-If the server is unavailable, choose **Continue as guest**. You can still monitor
-and investigate your own network using locally saved history. Sharing, email,
-account features, and AI require the server and sign-in. Sentinel checks for
-server recovery automatically; a failed sign-in explains the problem and offers
-**Try again** or **Continue in guest mode**. Guest history remains separate and
-is not automatically uploaded when you sign in.
+The older `.\start.cmd` combines server and collector startup. Use the separate
+server and installed app for the current architecture. Linux/container/edge tools
+remain in the [deployment guide](docs/deployment.md); there are no Linux/macOS desktop installers.
 
-Useful controls:
+Run `go test ./...` from the root and `npm test`, `npm run lint`, and `npm run build`
+inside `frontend`. Desktop and build checks are described in the
+[desktop guide](docs/desktop-architecture.md). Contributions should include the
+checks relevant to the change; see [code quality](docs/code-quality.md).
 
-- **Sentinel > Start/Stop local collection:** pause or resume collection while
-  keeping saved guest history available. Quitting the app stops its collector.
-- **Data > Export/Import local backup:** save or restore a `.sentinelbackup` file.
-  Imports open in guest mode with collection paused; these are not server backups.
-- **Settings:** manage active device searches, email recipients, password changes,
-  and account deletion. Packet-based discovery continues when active searches are off.
-- **Forgot password:** request a single-use reset link at your real account inbox.
-  Email invitations require sign-in and explicit acceptance before opening the app.
-- **Workspace access > Leave workspace:** remove an investigator workspace from
-  your list and return to your own network. The owner's data and saved notes remain;
-  you need an invitation to join again. Owners can rename their own workspace here;
-  collector credentials are managed automatically.
+## Documentation
 
-Capture only covers traffic visible to the selected adapter. Active discovery can
-find quiet devices, but it does not create captured traffic history or reveal all
-other devices' internet traffic. AI explains recorded evidence; it does not change
-the detection algorithm or risk scores.
-
-## Demo and older launchers
-
-For a separate simulated deployment, start the server with:
-
-```powershell
-.\start-server.cmd --demo-seed
-```
-
-Build the desktop installer for that deployment after its server profile is saved.
-Demo and real accounts/data remain separate. Demo passwords are generated in
-`.sentinel/demo/portal/demo-accounts.json`; fictional addresses cannot receive real
-email. See the [demo walkthrough](docs/demo-script.md).
-
-`.\start.cmd` is the older combined server-and-collector launcher. Use
-`.\start-server.cmd` plus the installed desktop app for the current architecture.
-Linux, Docker, and edge tools remain documented in the
-[deployment guide](docs/deployment.md); there are no Linux or macOS desktop installers.
-
-## Data, development, and guides
-
-Server runtime files are under `.sentinel/live/`, `.sentinel/demo/`, and
-`.sentinel/shared/`. Installed desktop data is under `%APPDATA%\Sentinel\`.
-These private files are not transferred by Git. See the [local file map](docs/local-files.md)
-before moving data or making backups.
-
-| Guide | Covers |
+| Guide | Contents |
 | --- | --- |
-| [Server setup](docs/server-setup.md) | Sender email, AI key, DuckDNS/HTTPS, saved configuration, and startup problems. |
-| [Desktop app and shared server](docs/desktop-architecture.md) | Installation, build, guest mode, synchronization, portable backups, and security boundaries. |
-| [Windows setup](docs/windows-setup.md) | Prerequisites and detailed Windows/LAN setup. |
-| [Troubleshooting](docs/troubleshooting.md) | Capture permissions, connectivity, database locks, and email issues. |
-| [Email delivery](docs/email-delivery.md) | Alerts, digests, audit reports, and delivery verification. |
-| [Advanced configuration](docs/configuration-reference.md) | Environment variables for underlying services and legacy deployment tools. |
-| [CLI tools](docs/cli.md) | Import, training, reports, benchmarks, and maintenance commands. |
-| [Week 9 task board](docs/kanban/week-9.md) | Completed work, evidence, and remaining acceptance criteria. |
-
-For development checks, run `go test ./...`, then `npm test`, `npm run lint`, and
-`npm run build` inside `frontend`. Desktop checks and their prerequisites are
-listed in the [desktop guide](docs/desktop-architecture.md#developer-reproduce-the-build).
+| [Server setup](docs/server-setup.md) | Email, AI, DuckDNS/HTTPS, configuration, and startup |
+| [Desktop app and architecture](docs/desktop-architecture.md) | Installation, builds, synchronization, backups, and security boundaries |
+| [Windows setup](docs/windows-setup.md) | Detailed Windows prerequisites and LAN configuration |
+| [Troubleshooting](docs/troubleshooting.md) | Capture, connectivity, database locks, and email |
+| [Local file map](docs/local-files.md) | Server data under `.sentinel/` and desktop data under `%APPDATA%\Sentinel\` |
+| [Email delivery](docs/email-delivery.md) | Alerts, digests, audit reports, and delivery outcomes |
+| [CLI tools](docs/cli.md) | Import, training, reporting, benchmarks, and maintenance |
+| [Advanced configuration](docs/configuration-reference.md) | Underlying services and legacy deployment options |
+| [Week 9 task board](docs/kanban/week-9.md) | Completed work, checks, and remaining tasks |

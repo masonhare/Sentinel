@@ -19,6 +19,11 @@ app.whenReady().then(async()=>{try{
  await until(()=>win.webContents.executeJavaScript(`!!document.querySelector('[aria-label="Guest workspace"]')`));
  await until(()=>win.webContents.executeJavaScript(`[...document.querySelectorAll('img.sentinel-logo')].some(image=>image.complete&&image.naturalWidth>0)`));
  await until(()=>win.webContents.executeJavaScript(`fetch('/api/devices').then(r=>r.json()).then(data=>Array.isArray(data)&&data.length>0)`));
+ if(!process.env.SENTINEL_GUEST_RESTART){
+  await until(()=>win.webContents.executeJavaScript(`fetch('/api/devices').then(r=>r.json()).then(data=>data.length>=3)`));
+  win.show();win.focus();await win.webContents.executeJavaScript(`document.querySelector('button[aria-label="Devices"]').click()`);
+  await pause(1200);win.webContents.invalidate();await pause(500);writeFileSync(join(directory,'desktop-preview.png'),(await capture(win)).toPNG());
+ }
  const unauthorized=await fetch(new URL('/api/devices',win.webContents.getURL()));if(unauthorized.status!==401)throw new Error('Guest data exposed without local capability.');
  const explanation=await win.webContents.executeJavaScript(`fetch('/api/changes/test/explanation').then(r=>r.status)`);
  if(explanation!==403)throw new Error('Guest explanations are not blocked by the API.');

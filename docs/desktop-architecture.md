@@ -75,9 +75,13 @@ Real and demo server databases and email preferences remain separate.
 
 ## User: install and connect the desktop app
 
-1. Obtain **Sentinel Setup 0.1.14.exe** from your project administrator. Install it
-   for your Windows account and open **Sentinel** from Start or its shortcut.
-   Users do not need Go, Node.js, Git, the source repository or a server launcher.
+1. From a repository checkout, run `.\build-desktop.cmd` in the root and open
+   `desktop/dist/Sentinel Setup 0.1.0.exe`. Building requires Go and Node.js; see
+   [Windows prerequisites](windows-setup.md). If you already have the setup file,
+   just run it. Install for your
+   Windows account and open **Sentinel** from Start or its shortcut.
+   Running the installed app does not require Go, Node.js, Git, the source repository
+   or a server launcher.
 2. In **Sentinel Setup > Check requirements**, existing Wireshark/Npcap capture
    support is checked automatically. If missing, choose **Get Wireshark + Npcap**,
    download the Windows installer from the official site, then choose **Run
@@ -218,13 +222,10 @@ directory into a client installation. See [the file map](local-files.md).
 From PowerShell in the repository root:
 
 ```powershell
-Push-Location frontend
-try { npm ci; npm run build } finally { Pop-Location }
-Push-Location desktop
-try { npm ci; npm run dist } finally { Pop-Location }
+.\build-desktop.cmd
 ```
 
-The installer is written to `desktop/dist/Sentinel Setup 0.1.14.exe`.
+The installer is written to `desktop/dist/Sentinel Setup 0.1.0.exe`.
 `desktop/dist/win-unpacked/Sentinel.exe` is the unpacked application; distribute
 the installer or the complete unpacked directory, not that executable alone.
 Build output, dependencies and bundled Go binaries are ignored by Git. The build
@@ -240,6 +241,17 @@ detected private LAN address. Start the intended server before building when usi
 a different host or demo deployment. An administrator can set
 `SENTINEL_CLIENT_CONFIG` to another deployment-profile JSON file when building;
 this is a build setting, not a desktop-user option.
+The build command reuses dependencies only when package manifests, lockfiles,
+Node major version, platform, architecture, installed lockfile, and required tools
+match its previous successful install. Otherwise it runs `npm ci`; `--reinstall`
+forces this step. It always rebuilds the current frontend and collector by default.
+
+Every build recompiles the current frontend and collector before packaging the
+compressed installer for distribution. No automatic updater is configured, so
+unused differential block maps are disabled. There are no native Node dependencies
+to rebuild; the Go collector is compiled separately. Generated frontend resources
+are replaced each build so old hashed bundles do not accumulate in the installer.
+
 `npm ci` installs the pinned Electron runtime through the package's postinstall.
 The signed-in frontend is served by the separately running server; guest mode
 uses the frontend bundled by the desktop build. Rebuild both the server frontend
@@ -360,3 +372,23 @@ rights. The vendor installer retains its own license and elevation prompts.
 Wireshark's silent installer does not install Npcap, so Sentinel does not use that
 path. See [Wireshark installation documentation](https://www.wireshark.org/docs/wsug_html_chunked/ChBuildInstallWinInstall.html)
 and [Npcap installation and licensing](https://npcap.com/guide/index.html).
+
+## Build warnings and dependency checks
+
+The project retains Electron and NSIS; the normal package-discovery messages do
+not mean application code is missing. The app has no production npm packages to
+collect. Unsigned-build messages mean no code-signing certificate is configured;
+they are separate from dependency vulnerabilities.
+
+Frontend dependencies are patched within supported version ranges. The desktop
+packager pins a patched minimatch through a version-scoped override for affected
+7-10 versions, preserving the older API required by legacy glob consumers.
+Some upstream build-only packages still emit deprecation notices (inflight, glob,
+rimraf, boolean); they are not bundled application dependencies. They should be
+revisited with upstream packager upgrades, not hidden or force-upgraded across
+incompatible APIs. The unused Squirrel installer script is explicitly denied;
+Sentinel builds NSIS, not Squirrel.
+
+Run `npm audit` inside both `frontend` and `desktop` to check current advisories.
+An audit result is time-specific, not a guarantee about future vulnerabilities.
+Do not use `npm audit fix --force` as a routine build step.

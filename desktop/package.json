@@ -1,6 +1,6 @@
 {
   "name": "sentinel-desktop",
-  "version": "0.1.14",
+  "version": "0.1.0",
   "private": true,
   "description": "Sentinel network monitoring desktop client",
   "author": "Project Sentinel",
@@ -15,7 +15,7 @@
   },
   "devDependencies": {
     "electron": "45.4.1",
-    "electron-builder": "26.18.0"
+    "electron-builder": "26.18.1"
   },
   "build": {
     "appId": "org.projectsentinel.desktop",
@@ -65,7 +65,16 @@
       "createDesktopShortcut": true,
       "installerIcon": "assets/sentinel.ico",
       "uninstallerIcon": "assets/sentinel.ico",
-      "include": "installer/requirements.nsh"
-    }
+      "include": "installer/requirements.nsh",
+      "differentialPackage": false
+    },
+    "npmRebuild": false,
+    "compression": "normal"
+  },
+  "overrides": {
+    "minimatch@>=7.0.0 <11.0.1": "11.0.9"
+  },
+  "allowScripts": {
+    "electron-winstaller": false
   }
 }

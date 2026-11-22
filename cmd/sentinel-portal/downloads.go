@@ -1,6 +1,7 @@
 package main
 
 import (
+	_ "embed"
 	"encoding/json"
 	"net/http"
 	"os"
@@ -8,6 +9,9 @@ import (
 	"strings"
 	"time"
 )
+
+//go:embed release.json
+var desktopReleaseNotes []byte
 
 // The public download URL serves only the operator-selected installer, never a
 // request-supplied file path or the private runtime directory.
@@ -39,7 +43,16 @@ func desktopDownloads(next http.Handler, installer string) http.Handler {
 		if r.URL.Path == "/downloads/release.json" {
 			w.Header().Set("Content-Type", "application/json")
 			if r.Method != "HEAD" {
-				_ = json.NewEncoder(w).Encode(map[string]any{"available": available, "platform": "Windows", "architecture": "x64", "size": size})
+				var metadata map[string]any
+				if err := json.Unmarshal(desktopReleaseNotes, &metadata); err != nil {
+					http.Error(w, "Release information unavailable", 503)
+					return
+				}
+				metadata["available"] = available
+				metadata["platform"] = "Windows"
+				metadata["architecture"] = "x64"
+				metadata["size"] = size
+				_ = json.NewEncoder(w).Encode(metadata)
 			}
 			return
 		}
