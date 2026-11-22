@@ -13,7 +13,7 @@ explanations.
 | Component | Where it runs | What it does |
 | --- | --- | --- |
 | Sentinel desktop app | Each user's Windows computer | Captures visible traffic, discovers devices, learns baselines, and shows local or shared workspaces. |
-| Shared server | One administrator's computer | Handles sign-in, invitations, synchronized workspace evidence, email, and AI requests. It does not capture traffic. |
+| Shared server | One computer running the shared server | Handles sign-in, invitations, synchronized workspace evidence, email, and AI requests. It does not capture traffic. |
 | Browser pages | The server's HTTPS address | Provide the Windows download, invitation acceptance, and password recovery. Monitoring runs in the desktop app. |
 
 Users install the app; they do not clone the repository, start their own server,
@@ -49,7 +49,7 @@ On the Windows computer that will host Sentinel:
    Ctrl+C stops the server. Allow TCP 8443 only from the intended private LAN
    in the server's firewall; no router port forwarding is required.
 
-Each administrator chooses their own sender, AI key, and DuckDNS hostname.
+When running your own server, choose your own sender, AI key, and DuckDNS hostname.
 Pulling Git does **not** transfer another installation's private settings.
 Desktop users never receive those secrets.
 
@@ -63,10 +63,10 @@ computer**, not inside the desktop app:
 
 Wireshark/Npcap is required only on computers capturing traffic, not a server-only host.
 
-## Administrator: build and distribute the Windows app
+## Build the Windows installer from source
 
-Only the administrator building the installer runs these commands. Desktop users
-skip this section and use the installer provided to them.
+Run these commands only if you are building Sentinel from this repository.
+If you already have Sentinel Setup, skip to **Install and use Sentinel**.
 
 After configuring and starting the intended server, open another PowerShell
 terminal in the repository root:
@@ -82,7 +82,7 @@ Pop-Location
 ```
 
 The build creates `desktop/dist/Sentinel Setup <version>.exe`, including the
-administrator-managed server address and collection mode. It includes no server
+server address and collection mode configured during server setup. It includes no server
 passwords, databases, email credentials, AI keys, or certificate keys.
 
 ### Where to run Sentinel Setup
@@ -105,13 +105,14 @@ The desktop app requires **Windows 10/11 (64-bit)**. Its app runtime and compile
 collector are included. Windows PowerShell is used for live capture; Go, Node.js,
 Git, and a separate server installation are not desktop-user requirements.
 
-1. Download the Windows installer from your administrator's Sentinel HTTPS page,
-   or obtain it directly from the administrator. Run **Sentinel Setup**.
+1. Run **Sentinel Setup <version>.exe**. If you built it from this repository,
+   find it in `desktop/dist/`. Otherwise, download it from the running Sentinel
+   server's HTTPS home page.
 2. The installer's **Check requirements** page checks this computer's capture tools.
    Use **Get Wireshark + Npcap**, then **Run downloaded installer** to run the
    official setup. Keep Wireshark's default location and include Npcap. Return to
    Sentinel Setup and choose **Check again**. Already installed tools are reused.
-   Complete the vendor's license and Windows administrator prompts when requested.
+   Complete the capture tool's setup and approve the Windows permission prompt if asked.
    Sentinel checks the selected installer's publisher signature before launching it.
    If you choose **Set up live capture later**, you can view saved data or use a
    simulated deployment; real capture stays unavailable until the tools are installed.
