@@ -1,6 +1,6 @@
 {
   "name": "sentinel-desktop",
-  "version": "0.1.13",
+  "version": "0.1.14",
   "private": true,
   "description": "Sentinel network monitoring desktop client",
   "author": "Project Sentinel",
@@ -64,7 +64,8 @@
       "allowToChangeInstallationDirectory": true,
       "createDesktopShortcut": true,
       "installerIcon": "assets/sentinel.ico",
-      "uninstallerIcon": "assets/sentinel.ico"
+      "uninstallerIcon": "assets/sentinel.ico",
+      "include": "installer/requirements.nsh"
     }
   }
 }

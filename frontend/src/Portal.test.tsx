@@ -219,3 +219,42 @@ it("accepts browser-filled sign-in fields immediately after resetting a password
  await user.click(password);expect(password).toHaveFocus();await user.clear(password);await user.type(password,"edited-password-for-test");
  expect(email).toHaveValue("edited@example.test");expect(password).toHaveValue("edited-password-for-test");
 });
+
+it("keeps workspace renaming without exposing manual collector credentials",async()=>{
+ vi.stubGlobal('fetch',vi.fn(async(path:string)=>new Response(JSON.stringify(path.endsWith('/me')?{user:{id:'owner',name:'Owner',email:'owner@example.test'},csrf:'csrf'}:path.endsWith('/access')?{members:[],invitations:[]}:[{id:'own',name:'My network',role:'owner'}]))));
+ render(<Portal/>);await screen.findByText('Network view for Owner');
+ fireEvent.click(screen.getByRole('button',{name:'Workspace access'}));
+ expect(screen.getByLabelText('Workspace name')).toBeInTheDocument();
+ expect(screen.queryByText('Collector connection')).not.toBeInTheDocument();
+ expect(screen.queryByRole('button',{name:/collector credential|Revoke collector access/})).not.toBeInTheDocument();
+ expect(screen.queryByRole('button',{name:'Leave workspace'})).not.toBeInTheDocument();
+});
+it("lets investigators confirm leaving and returns them to their own workspace",async()=>{
+ history.replaceState(null,'','/?workspace=clinic');
+ const fetcher=vi.fn(async(path:string,init?:RequestInit)=>{
+  if(path.endsWith('/me'))return new Response(JSON.stringify({user:{id:'tech',name:'Technician',email:'tech@example.test'},csrf:'csrf'}));
+  if(path.endsWith('/leave')){expect(new Headers(init?.headers).get('X-Sentinel-Workspace')).toBe('clinic');expect(new Headers(init?.headers).get('X-Sentinel-CSRF')).toBe('csrf');return new Response('{}');}
+  return new Response(JSON.stringify([{id:'own',name:'My network',role:'owner'},{id:'clinic',name:'Clinic',role:'investigator'}]));
+ });
+ vi.stubGlobal('fetch',fetcher);render(<Portal/>);await screen.findByText('Network view for Technician');
+ fireEvent.click(screen.getByRole('button',{name:'Workspace access'}));
+ fireEvent.click(screen.getByRole('button',{name:'Leave workspace'}));
+ expect(screen.getByRole('group',{name:'Confirm leaving workspace'})).toHaveTextContent('need an invitation');
+ expect(fetcher.mock.calls.some(([p])=>p.endsWith('/leave'))).toBe(false);
+ fireEvent.click(screen.getByRole('button',{name:'Cancel'}));
+ expect(screen.queryByRole('button',{name:'Confirm leave'})).not.toBeInTheDocument();
+ fireEvent.click(screen.getByRole('button',{name:'Leave workspace'}));
+ fireEvent.click(screen.getByRole('button',{name:'Confirm leave'}));
+ await screen.findByText('You left Clinic. Your own network is still available.');
+ expect(portalSession()?.workspace).toBe('own');expect(location.search).toBe('?workspace=own');
+ expect(screen.queryByRole('option',{name:'Clinic — Investigator'})).not.toBeInTheDocument();
+ expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+});
+it("retains shared access and explains a failed leave request",async()=>{
+ history.replaceState(null,'','/?workspace=clinic');
+ vi.stubGlobal('fetch',vi.fn(async(path:string)=>new Response(JSON.stringify(path.endsWith('/me')?{user:{id:'tech',name:'Technician',email:'tech@example.test'},csrf:'csrf'}:path.endsWith('/leave')?{error:'Could not leave workspace. Try again.'}:[{id:'own',name:'My network',role:'owner'},{id:'clinic',name:'Clinic',role:'investigator'}]),{status:path.endsWith('/leave')?503:200})));
+ render(<Portal/>);await screen.findByText('Network view for Technician');
+ fireEvent.click(screen.getByRole('button',{name:'Workspace access'}));fireEvent.click(screen.getByRole('button',{name:'Leave workspace'}));fireEvent.click(screen.getByRole('button',{name:'Confirm leave'}));
+ expect(await screen.findByRole('alert')).toHaveTextContent('Could not leave workspace');
+ expect(portalSession()?.workspace).toBe('clinic');expect(screen.getByRole('button',{name:'Confirm leave'})).toBeEnabled();
+});

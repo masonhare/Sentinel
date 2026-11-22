@@ -48,7 +48,7 @@ func (s *Server) clientCollector(w http.ResponseWriter, r *http.Request, ws stri
 			jsonReply(w, 200, map[string]string{"workspace": ws, "credential": req.Credential})
 			return
 		}
-		failure(w, 409, "This workspace already has a collector. Use its existing desktop app, or revoke the old collector in Workspace access before connecting this computer.")
+		failure(w, 409, "This workspace already has a collector. Use its existing desktop app, or contact your server administrator to recover the connection.")
 		return
 	}
 	if req.ExistingOnly {

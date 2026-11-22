@@ -63,7 +63,10 @@ computer**, not inside the desktop app:
 
 Wireshark/Npcap is required only on computers capturing traffic, not a server-only host.
 
-## Build and distribute the Windows app
+## Administrator: build and distribute the Windows app
+
+Only the administrator building the installer runs these commands. Desktop users
+skip this section and use the installer provided to them.
 
 After configuring and starting the intended server, open another PowerShell
 terminal in the repository root:
@@ -98,11 +101,22 @@ not automatically published. Installers are currently unsigned.
 
 ## Install and use Sentinel
 
+The desktop app requires **Windows 10/11 (64-bit)**. Its app runtime and compiled
+collector are included. Windows PowerShell is used for live capture; Go, Node.js,
+Git, and a separate server installation are not desktop-user requirements.
+
 1. Download the Windows installer from your administrator's Sentinel HTTPS page,
-   or obtain it directly from the administrator. Install and open **Sentinel**.
-2. For real capture, install **Wireshark with Npcap** on this computer, including
-   `C:\Program Files\Wireshark\dumpcap.exe`, and allow capture on your adapter.
-3. Sign in or create an account. Sentinel automatically connects this computer's
+   or obtain it directly from the administrator. Run **Sentinel Setup**.
+2. The installer's **Check requirements** page checks this computer's capture tools.
+   Use **Get Wireshark + Npcap**, then **Run downloaded installer** to run the
+   official setup. Keep Wireshark's default location and include Npcap. Return to
+   Sentinel Setup and choose **Check again**. Already installed tools are reused.
+   Complete the vendor's license and Windows administrator prompts when requested.
+   Sentinel checks the selected installer's publisher signature before launching it.
+   If you choose **Set up live capture later**, you can view saved data or use a
+   simulated deployment; real capture stays unavailable until the tools are installed.
+3. Finish installation, then open **Sentinel** from the Start menu or desktop
+   shortcut. Sign in or create an account. Sentinel automatically connects this computer's
    collector to your own workspace. Use **Workspace access** to invite IT or
    select a workspace someone has shared with you.
 
@@ -123,6 +137,10 @@ Useful controls:
   and account deletion. Packet-based discovery continues when active searches are off.
 - **Forgot password:** request a single-use reset link at your real account inbox.
   Email invitations require sign-in and explicit acceptance before opening the app.
+- **Workspace access > Leave workspace:** remove an investigator workspace from
+  your list and return to your own network. The owner's data and saved notes remain;
+  you need an invitation to join again. Owners can rename their own workspace here;
+  collector credentials are managed automatically.
 
 Capture only covers traffic visible to the selected adapter. Active discovery can
 find quiet devices, but it does not create captured traffic history or reveal all

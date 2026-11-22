@@ -288,6 +288,18 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		failure(w, 403, "workspace access unavailable")
 		return
 	}
+	if path == "/api/portal/leave" && r.Method == "POST" {
+		if role != "investigator" {
+			failure(w, 403, "Only investigators can leave a shared workspace")
+			return
+		}
+		if err := s.Store.Leave(r.Context(), u.ID, ws); err != nil {
+			failure(w, 503, "Could not leave workspace. Try again.")
+			return
+		}
+		jsonReply(w, 200, map[string]bool{"ok": true})
+		return
+	}
 	if s.Email != nil && s.Email.handle(w, r, ws, role, u) {
 		return
 	}

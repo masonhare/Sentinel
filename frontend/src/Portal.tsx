@@ -39,7 +39,7 @@ export default function Portal({ demo = false }: { demo?: boolean }) {
   const [error, setError] = useState(""); const [busy, setBusy] = useState(false);
   const [recipient, setRecipient] = useState(""); const [rename, setRename] = useState("");
   const [invitationLink, setInvitationLink] = useState(""); const [notice, setNotice] = useState("");
-  const [collectorCredential,setCollectorCredential] = useState("");
+  const [confirmLeave,setConfirmLeave] = useState(false);
   const [manage, setManage] = useState(false);
   const [shareMode,setShareMode] = useState<"link"|"email">("link");
   const [access,setAccess] = useState<AccessList>({members:[],invitations:[]});
@@ -56,8 +56,8 @@ export default function Portal({ demo = false }: { demo?: boolean }) {
     pendingAction.current?.abort(); setBusy(false); setRecipient("");
     setPortalSession({ ...a, workspace: w.id, role: w.role });
     setViewNamespace(`portal-${a.user.id}-${w.id}`);
-    setAccess({members:[],invitations:[]}); setConfirmRemoval(undefined); setCopied(false);
-    setSelected(w.id); setError(""); setInvitationLink(""); setCollectorCredential(""); setNotice(""); setRename(w.name);
+    setAccess({members:[],invitations:[]}); setConfirmRemoval(undefined); setConfirmLeave(false); setCopied(false);
+    setSelected(w.id); setError(""); setInvitationLink(""); setNotice(""); setRename(w.name);
     const url = new URL(location.href); url.searchParams.set("workspace", w.id); if (!keepFinding) url.searchParams.delete("finding"); history.replaceState(null, "", url);
   }, [account]);
 
@@ -147,21 +147,35 @@ export default function Portal({ demo = false }: { demo?: boolean }) {
     const controller = new AbortController(); pendingAction.current = controller;
     setBusy(true); setError(""); setNotice("");
     try {
-      const result = await portalRequest<{ workspace?: string; token?: string; credential?: string; invitationURL?: string; emailState?: string; emailError?: string }>(`/api/portal/${path}`, data, controller.signal);
+      const result = await portalRequest<{ workspace?: string; token?: string; invitationURL?: string; emailState?: string; emailError?: string }>(`/api/portal/${path}`, data, controller.signal);
       if (controller.signal.aborted) return;
       if (result.token) { const url = new URL(location.origin + location.pathname); url.searchParams.set("invite", result.token); setInvitationLink(result.invitationURL || url.toString()); setCopied(false); }
-      if (result.credential) setCollectorCredential(result.credential);
-      if (path === "revoke-collector") setCollectorCredential("");
       const list = await portalRequest<Workspace[]>("/api/portal/workspaces", undefined, controller.signal);
       if (controller.signal.aborted) return;
       setWorkspaces(list); setAccessVersion(v=>v+1); setConfirmRemoval(undefined);
-      setNotice(path === "pair-collector" ? "Collector credential created. Save it privately on the monitored computer; the previous credential is revoked." : path === "revoke-collector" ? "Collector access revoked. Saved history remains available." : path === "invite" ? "Invitation ready. Share it privately; it expires in 48 hours and can be accepted once." : path === "revoke-invite" ? "Invitation link revoked." : path === "revoke" ? "Investigator access and pending invitations revoked." : path === "accept" ? "Invitation accepted. Select the clinic workspace below." : "Workspace updated.");
+      setNotice(path === "invite" ? "Invitation ready. Share it privately; it expires in 48 hours and can be accepted once." : path === "revoke-invite" ? "Invitation link revoked." : path === "revoke" ? "Investigator access and pending invitations revoked." : path === "accept" ? "Invitation accepted. Select the clinic workspace below." : "Workspace updated.");
       if (result.emailState === "queued") setNotice("Invitation created and email queued to the technician account address. Check Email delivery history in Settings for the actual sending result. Access starts only after acceptance.");
       if (result.emailState === "not_queued") setError(`Invitation link created, but email was not queued: ${result.emailError || "Check sender settings"}. You can still share the private link.`);
       if (path === "accept") { setInvite(""); const added = list.find(w=>!workspaces.some(old=>old.id===w.id)); if(added) { select(added); setNotice("Invitation accepted. You are now viewing the shared workspace."); } }
     } catch (e) { if (!controller.signal.aborted) setError((e as Error).message); } finally { if (!controller.signal.aborted) setBusy(false); }
   }
-  function closeAccess() { setManage(false); setInvite(""); setError(""); setNotice(""); }
+  async function leaveWorkspace() {
+    if (!workspace || workspace.role !== "investigator") return;
+    pendingAction.current?.abort();
+    const controller = new AbortController(); pendingAction.current = controller;
+    setBusy(true); setError(""); setNotice("");
+    try {
+      await portalRequest("/api/portal/leave", {}, controller.signal);
+      if (controller.signal.aborted) return;
+      const remaining = workspaces.filter(w => w.id !== workspace.id);
+      setWorkspaces(remaining);
+      select(remaining.find(w => w.role === "owner") || remaining[0]);
+      setManage(false); setConfirmLeave(false);
+      setNotice(`You left ${workspace.name}. Your own network is still available.`);
+    } catch (e) { if (!controller.signal.aborted) setError((e as Error).message); }
+    finally { if (!controller.signal.aborted) setBusy(false); }
+  }
+  function closeAccess() { setConfirmLeave(false); setManage(false); setInvite(""); setError(""); setNotice(""); }
   async function logout() {
     pendingAction.current?.abort();
     setBusy(true);
@@ -216,7 +230,9 @@ export default function Portal({ demo = false }: { demo?: boolean }) {
         <section className="access-card"><h3>Pending invitations</h3>{access.invitations.length ? access.invitations.map(item=><div className="access-person" key={item.id}><div><strong>{item.email || "Private invitation link"}</strong><small>{item.email ? "Only the named account can accept" : "First person to accept · one use"} · Expires {new Date((item.expires||0)*1000).toLocaleString()}</small></div><button disabled={busy} onClick={()=>{void action("revoke-invite",{id:item.id});setInvitationLink("");}}>Revoke link</button></div>) : <p>No active invitations.</p>}</section>
       </>}
       {(manage || invite) && <details className="access-card" open={invite ? true : undefined}><summary>Join another workspace</summary><p>Paste a private invitation you received. A workspace navigation link cannot grant access.</p><form onSubmit={e => { e.preventDefault(); void action("accept", { token: invitationToken(invite) }); }}><label>Accept a workspace invitation<input required value={invite} onChange={e => setInvite(e.target.value)}/></label><button disabled={busy || !invite}>Accept invitation</button></form><InvitationPreview value={invite}/></details>}
-      {manage && workspace?.role === "owner" && <details className="access-card"><summary>Advanced workspace settings</summary><form onSubmit={e=>{e.preventDefault();void action("rename",{name:rename});}}><label>Workspace name<input required maxLength={100} value={rename} onChange={e=>setRename(e.target.value)}/></label><button disabled={busy}>Save name</button></form><details><summary>Collector connection</summary><p>The collector runs independently of browser sign-in. Changing its credential can disconnect collection.</p><div className="access-actions"><button disabled={busy} onClick={()=>void action("pair-collector",{})}>Create / rotate collector credential</button><button disabled={busy} onClick={()=>void action("revoke-collector",{})}>Revoke collector access</button></div>{collectorCredential && <label>Private collector credential — save in a local text file<textarea readOnly value={collectorCredential} rows={2}/></label>}</details></details>}
+      {manage && workspace?.role === "owner" && <details className="access-card"><summary>Workspace settings</summary><form onSubmit={e=>{e.preventDefault();void action("rename",{name:rename});}}><label>Workspace name<input required maxLength={100} value={rename} onChange={e=>setRename(e.target.value)}/></label><button disabled={busy}>Save name</button></form></details>}
+      {manage && workspace?.role === "investigator" && <section className="access-card"><h3>Leave workspace</h3><p>Remove {workspace.name} from your workspace list. The owner’s data and your saved investigation notes stay in the workspace.</p>{confirmLeave ? <div role="group" aria-label="Confirm leaving workspace"><p>You’ll lose access to this workspace. You’ll need an invitation to join again.</p><div className="access-actions"><button disabled={busy} onClick={()=>void leaveWorkspace()}>{busy ? "Leaving…" : "Confirm leave"}</button><button disabled={busy} onClick={()=>setConfirmLeave(false)}>Cancel</button></div></div> : <button disabled={busy} onClick={()=>setConfirmLeave(true)}>Leave workspace</button>}</section>}
+
     </div>
   </fieldset></>}</WorkspaceAccessDialog>}
   {workspace ? <fieldset className="portal-workspace" disabled={!portalReachable}><App key={`${account.user.id}:${selected}`} initialFindingId={new URLSearchParams(location.search).get("finding") || undefined} account={{ name: account.user.name, role: workspace.role, workspaceName: workspace.name, collectionStatus: portalReachable ? workspace.collectionStatus : "Portal unavailable · stale data" }}/></fieldset>: <main className="portal-management">Select a workspace you have access to.</main>}

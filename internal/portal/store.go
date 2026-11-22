@@ -251,6 +251,22 @@ func (s *Store) Role(ctx context.Context, user, ws string) (string, error) {
 	return role, nil
 }
 
+// Leave removes only the caller's investigator membership, retaining shared evidence.
+func (s *Store) Leave(ctx context.Context, user, ws string) error {
+	result, err := s.db.ExecContext(ctx, `DELETE FROM portal_members WHERE workspace=? AND user_id=? AND role='investigator'`, ws, user)
+	if err != nil {
+		return err
+	}
+	count, err := result.RowsAffected()
+	if err != nil {
+		return err
+	}
+	if count != 1 {
+		return ErrDenied
+	}
+	return nil
+}
+
 // Rename updates an owner workspace's display name.
 func (s *Store) Rename(ctx context.Context, ws, name string) error {
 	name = strings.TrimSpace(name)

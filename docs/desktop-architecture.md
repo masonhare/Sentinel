@@ -75,13 +75,22 @@ Real and demo server databases and email preferences remain separate.
 
 ## User: install and connect the desktop app
 
-1. Obtain **Sentinel Setup 0.1.13.exe** from your project administrator. Install it
+1. Obtain **Sentinel Setup 0.1.14.exe** from your project administrator. Install it
    for your Windows account and open **Sentinel** from Start or its shortcut.
    Users do not need Go, Node.js, Git, the source repository or a server launcher.
-2. For real network monitoring, install Wireshark with Npcap on this computer.
-   This desktop release expects `C:\Program Files\Wireshark\dumpcap.exe` and
-   automatically chooses the active physical network adapter. Capture permissions
-   must allow the current user to open that adapter. Simulation needs no capture driver.
+2. In **Sentinel Setup > Check requirements**, existing Wireshark/Npcap capture
+   support is checked automatically. If missing, choose **Get Wireshark + Npcap**,
+   download the Windows installer from the official site, then choose **Run
+   downloaded installer** in Sentinel Setup. Keep Wireshark's default location,
+   include Npcap, and complete its license/administrator prompts. Choose **Check
+   again** afterward. If only the driver is missing, use **Get Npcap driver only**.
+   Sentinel verifies a selected installer's publisher signature before launching it.
+   It does not silently bundle or install the free Npcap driver.
+   You may explicitly choose **Set up live capture later**; saved data and simulation
+   remain usable, but real packet capture is unavailable until setup is completed.
+   Windows 10/11 x64 and built-in Windows PowerShell are required; the app runtime
+   and Go collector are bundled. Go, Node.js, Git, and build commands are not user
+   prerequisites. Capture still requires an accessible active network adapter.
 3. Open Sentinel. It connects to the administrator's server automatically and
    opens sign-in. There is no server-address field or collection-mode selector.
    The server determines whether this deployment uses real or simulated collection.
@@ -90,7 +99,12 @@ Real and demo server databases and email preferences remain separate.
    No copied setup key, manually pasted collector credential or extra command is needed.
 5. Use **Workspace access** to invite IT. An investigator can view evidence, comment
    and record outcomes in the shared workspace. Selecting that workspace does not
-   move the investigator's local collector into it.
+   move the investigator's local collector into it. To remove shared access, select
+   that investigator workspace, open **Workspace access > Leave workspace**, and
+   confirm. Sentinel returns to your own network. Shared data and investigation
+   history remain with the owner; you need an invitation to join again.
+   Workspace settings let owners rename their network; collector credentials are
+   managed automatically by the desktop app.
 
 Signing out does not stop the collector while the app remains open. Quitting the
 app stops its collector and capture child process. Reopening the app resumes the
@@ -210,7 +224,7 @@ Push-Location desktop
 try { npm ci; npm run dist } finally { Pop-Location }
 ```
 
-The installer is written to `desktop/dist/Sentinel Setup 0.1.13.exe`.
+The installer is written to `desktop/dist/Sentinel Setup 0.1.14.exe`.
 `desktop/dist/win-unpacked/Sentinel.exe` is the unpacked application; distribute
 the installer or the complete unpacked directory, not that executable alone.
 Build output, dependencies and bundled Go binaries are ignored by Git. The build
@@ -336,3 +350,13 @@ a stopped collector PID can be reused by Chrome or another process. A confirmed
 stale marker is removed without terminating that process or deleting the database.
 Active or unverifiable collector ownership is preserved. If another Sentinel
 instance really owns the collection, close it before retrying.
+
+## Capture dependency distribution
+
+The installer links to the [official Wireshark download](https://www.wireshark.org/download.html)
+and [Npcap download](https://npcap.com/#download). The free Npcap edition is not
+redistributed inside Sentinel; unattended distribution requires appropriate OEM
+rights. The vendor installer retains its own license and elevation prompts.
+Wireshark's silent installer does not install Npcap, so Sentinel does not use that
+path. See [Wireshark installation documentation](https://www.wireshark.org/docs/wsug_html_chunked/ChBuildInstallWinInstall.html)
+and [Npcap installation and licensing](https://npcap.com/guide/index.html).

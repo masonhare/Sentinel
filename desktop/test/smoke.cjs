@@ -13,7 +13,7 @@ const client=require('../main.cjs');
 const watchdog=setTimeout(()=>{console.error('FAIL: Native window stalled at',client.getWindow()?.webContents.getURL());app.exit(1);},70000);
 app.on('before-quit',()=>clearTimeout(watchdog));
 const pause=ms=>new Promise(resolve=>setTimeout(resolve,ms));
-async function until(predicate,timeout=45000){const until=Date.now()+timeout;while(Date.now()<until){const result=await predicate();if(result)return result;await pause(300);}throw new Error('Native client integration timed out.');}
+async function until(predicate,timeout=45000){const until=Date.now()+timeout;while(Date.now()<until){try{const result=await predicate();if(result)return result;}catch(error){if(!/Render frame was disposed|Execution context was destroyed/.test(error.message))throw error;}await pause(300);}throw new Error('Native client integration timed out.');}
 app.whenReady().then(async()=>{
  try{
   const win=await until(()=>{const w=client.getWindow();return w&&!w.isDestroyed()&&!w.webContents.isLoading()&&w.webContents.getURL().startsWith(process.env.SENTINEL_TEST_SERVER)?w:undefined;});
@@ -39,6 +39,26 @@ app.whenReady().then(async()=>{
   await until(()=>win.webContents.executeJavaScript(`document.querySelector('.portal-toolbar')?.textContent.includes('Live collection connected')`));
   await pause(1000);
   const image=await capture(win);writeFileSync(join(directory,'desktop.png'),image.toPNG());
+  // Create an isolated shared workspace via the second seeded account, without changing app cookies.
+  const teammate=JSON.parse(readFileSync(process.env.SENTINEL_TEST_ACCOUNTS,'utf8'))[1];
+  const testAPI='http://127.0.0.1:18083';
+  const login=await fetch(testAPI+'/api/portal/login',{method:'POST',headers:{'Content-Type':'application/json','Origin':testAPI},body:JSON.stringify({email:teammate.email,password:teammate.password})});
+  if(!login.ok)throw new Error('Could not prepare investigator leave fixture.');
+  const teammateSession=await login.json();const cookie=login.headers.get('set-cookie').split(';')[0];
+  const headers={'Content-Type':'application/json','Origin':testAPI,'Cookie':cookie,'X-Sentinel-CSRF':teammateSession.csrf};
+  const spaces=await(await fetch(testAPI+'/api/portal/workspaces',{headers})).json();const shared=spaces.find(w=>w.role==='owner');
+  const invitation=await(await fetch(testAPI+'/api/portal/invite',{method:'POST',headers:{...headers,'X-Sentinel-Workspace':shared.id},body:JSON.stringify({email:account.email})})).json();
+  const accepted=await win.webContents.executeJavaScript(`(async()=>{const me=await(await fetch('/api/portal/me')).json();return(await fetch('/api/portal/accept',{method:'POST',headers:{'Content-Type':'application/json','X-Sentinel-CSRF':me.csrf},body:JSON.stringify({token:${JSON.stringify(invitation.token)}})})).ok;})()`);
+  if(!accepted)throw new Error('Could not accept isolated shared workspace.');
+  await until(()=>win.webContents.executeJavaScript(`!!document.querySelector('.portal-toolbar option[value="${shared.id}"]')`));
+  await win.webContents.executeJavaScript(`(()=>{const select=document.querySelector('.portal-toolbar select');select.value=${JSON.stringify(shared.id)};select.dispatchEvent(new Event('change',{bubbles:true}));[...document.querySelectorAll('button')].find(b=>b.textContent==='Workspace access').click();})()`);
+  await until(()=>win.webContents.executeJavaScript(`[...document.querySelectorAll('button')].some(b=>b.textContent==='Leave workspace')`));
+  if(await win.webContents.executeJavaScript(`document.querySelector('dialog').textContent.includes('Collector connection')`))throw new Error('Manual collector management is still visible.');
+  await win.webContents.executeJavaScript(`[...document.querySelectorAll('button')].find(b=>b.textContent==='Leave workspace').click()`);
+  await pause(1200);writeFileSync(join(directory,'leave-workspace.png'),(await capture(win)).toPNG());
+  await win.webContents.executeJavaScript(`[...document.querySelectorAll('button')].find(b=>b.textContent==='Confirm leave').click()`);
+  await until(()=>win.webContents.executeJavaScript(`!document.querySelector('.portal-toolbar option[value="${shared.id}"]')&&!document.querySelector('dialog[open]')`));
+  if(!(await win.webContents.executeJavaScript(`window.sentinelDesktop.status()`)).running)throw new Error('Leaving an invited workspace stopped the own collector.');
   // Fake only the email API so visual/report-flow checks never send real mail.
   await win.webContents.executeJavaScript(`(()=>{
    const original=window.fetch;window.__restoreEmailFetch=()=>{window.fetch=original;};window.__reportDelivery='queued';window.__reportRequested=false;
@@ -63,7 +83,7 @@ app.whenReady().then(async()=>{
   await until(()=>win.webContents.executeJavaScript(`!!document.querySelector('input[name="email"]')`));
   const stillRunning=await win.webContents.executeJavaScript(`window.sentinelDesktop.status()`);
   if(!stillRunning.running)throw new Error('Signing out stopped local collection.');
-  await win.webContents.executeJavaScript(`window.sentinelDesktop.guest()`);
+  await win.webContents.executeJavaScript(`window.sentinelDesktop.guest()`).catch(error=>{if(!/Render frame was disposed|Execution context was destroyed/.test(error.message))throw error;});
   const guest=await until(()=>{const w=client.getWindow();return w&&!w.webContents.isLoading()&&w.webContents.getURL().startsWith('http://127.0.0.1:')?w:undefined;});
   if(guest!==win||win.isDestroyed())throw new Error('Guest mode replaced the native window.');
   await until(()=>guest.webContents.executeJavaScript(`document.body.textContent.includes('Server available')`));
