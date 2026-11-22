@@ -43,3 +43,14 @@ it('does not offer a broken download when no installer exists',async()=>{
 it('never requests a workspace after a browser sign-in without an invitation',async()=>{
  history.replaceState(null,'','/?auth=signin');const fetcher=mock(true);render(<PublicSite/>);await waitFor(()=>expect(screen.getByRole('heading',{name:'You’re signed in'})).toBeInTheDocument());expect(fetcher.mock.calls.some(([url])=>url.endsWith('/workspaces'))).toBe(false);
 });
+
+it('shows versioned, grouped release notes and a matching Git tag link',async()=>{
+ mock();render(<PublicSite/>);await screen.findByRole('link',{name:/Download for Windows/});
+ expect(screen.getByRole('heading',{name:'Changelog'})).toBeInTheDocument();
+ expect(screen.getByRole('heading',{name:'Bug fixes'})).toBeInTheDocument();
+ expect(screen.getByRole('heading',{name:'Installation and setup'})).toBeInTheDocument();
+ expect(screen.getByRole('link',{name:'View source for v0.1.0'})).toHaveAttribute('href','https://github.com/Andromeda-Skyline/Project-Sentinel/tree/0.1.0');
+ expect(screen.getAllByText('v0.1.0')).toHaveLength(2);
+ expect(screen.getByText('November 22, 2026',{selector:'time'})).toHaveAttribute('datetime','2026-11-22');
+ expect(screen.getByText('Sentinel',{selector:'summary>span'}).closest('details')).toHaveAttribute('open');
+});
