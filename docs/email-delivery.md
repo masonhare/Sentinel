@@ -1,12 +1,19 @@
 # Shared portal email delivery (W9-08)
 
+For a new host, follow the [complete Windows setup guide](windows-setup.md#3-configure-automated-email-once-on-this-host).
+It explains authorizing a new installation to use the existing Sentinel mailbox
+or setting up its own Gmail sender. The original host is already configured.
+
 ## Configure and verify the sender
 
 Launch Sentinel with `start.cmd` (or `start.cmd --demo-seed` for isolated demo
 accounts and data), sign in as the workspace owner, and open **Settings > Email
 alerts & IT reports**. Email setup appears below the other Settings sections.
 
-Sentinel always sends as **sentinelnet.noreply@gmail.com**, displayed as Sentinel.
+The original host is already configured to send as **sentinelnet.noreply@gmail.com**,
+displayed as Sentinel. This remains the default sender. An operator can provision
+a different Gmail mailbox locally with `sentinel-email-setup --sender` as described
+in the setup guide; managers cannot choose a different sender.
 The service operator owns the SMTP connection and app password. Managers cannot
 view, replace or remove those credentials, including through the settings API.
 Managers enter only their real work email, IT recipients, names and notification
@@ -28,10 +35,49 @@ exact Sentinel Gmail mailbox from the local real/demo portal database. Other
 sending accounts are not imported. To prepare the store without running the
 portal or sending mail, use `go run ./cmd/sentinel-email-setup`.
 
-For a new installation or rotation, the operator supplies
-`SENTINEL_SENDER_APP_PASSWORD` privately to the portal/launcher process once.
-Sentinel encrypts and persists it in the operator store. Remove the environment
-variable after provisioning. Do not put it in source files, scripts, chat or Jira.
+### First-time email setup on another Windows computer
+
+Pulling the repository does not copy the sender credentials. The account owner
+must authorize the installation to send as `sentinelnet.noreply@gmail.com` and
+provide a separate app password for that mailbox privately. A different account's
+app password will not work for that address. To use your own Gmail mailbox, follow
+the setup guide and explicitly provision both its sender address and app password.
+
+From the project folder, run this once. It prompts without displaying the password
+or placing it in the command itself:
+
+```powershell
+$senderSecret = Read-Host "Sentinel Gmail app password" -AsSecureString
+try {
+    $env:SENTINEL_SENDER_APP_PASSWORD = [Net.NetworkCredential]::new("", $senderSecret).Password
+    go run ./cmd/sentinel-email-setup --sender sentinelnet.noreply@gmail.com
+    if ($LASTEXITCODE -ne 0) { throw "Sender setup failed" }
+} finally {
+    Remove-Item Env:SENTINEL_SENDER_APP_PASSWORD -ErrorAction SilentlyContinue
+    Remove-Variable senderSecret -ErrorAction SilentlyContinue
+}
+```
+
+The helper must report `Sentinel service sender configured: true`. It encrypts and
+saves the credential in `.sentinel/shared/email/sender.json`, using
+`.sentinel/shared/email/sender.key`. Both files belong to this host and must stay
+private. The command does not send a test message or verify Gmail authentication.
+Use the helper for first-time provisioning; the desktop launcher filters inherited
+service environment variables, so setting the variable and running `start.cmd`
+alone is not the provisioning procedure.
+
+Then launch normally with `.\start.cmd` or `.\start.cmd --demo-seed`. In Settings,
+enter the manager's real work inbox and IT recipients, save, and send a test email.
+Real and demo preferences are independent; the saved automated sender works for
+both. No repeated credential entry is needed on later launches.
+
+Do not copy someone else's entire `.sentinel` folder: it contains their accounts,
+network records, invitation state and private keys. DuckDNS setup is independent
+of SMTP email sending. Without sender setup, monitoring still works but email
+sending remains unavailable.
+
+For credential rotation, run the same helper with the replacement app password.
+Do not put passwords in source files, saved scripts, chat or Jira.
 A normal Gmail sign-in password is not an app password:
 https://support.google.com/mail/answer/185833
 
@@ -59,6 +105,13 @@ and users outside the workspace cannot read sender settings/history or send mail
 An audit recipient need not use the same address as a named investigator account.
 
 ## The clinic demonstration
+
+Account recovery mail is independent of these workspace notification settings.
+Use **Forgot password?** on the sign-in page to request a single-use, 30-minute
+link at the account's sign-in address. Recovery uses the operator-managed sender
+and configured portal URL, and revokes all sessions after resetting. It cannot
+deliver to the demo's fictional sign-in inboxes. See the
+[setup guide](windows-setup.md#password-recovery).
 
 1. Configure a sender, manager test inbox and IT test inbox, all explicitly controlled.
 2. Enable immediate emails (High/Critical by default). Produce a qualifying finding

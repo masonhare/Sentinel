@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"net/mail"
 	"os"
 	"path/filepath"
 	"strings"
@@ -13,7 +14,8 @@ import (
 const SentinelSender = "sentinelnet.noreply@gmail.com"
 
 type managedSender struct {
-	Cipher string `json:"secret"`
+	Address string `json:"address,omitempty"`
+	Cipher  string `json:"secret"`
 }
 
 // ConfigureManagedSender loads the operator-owned sender. Only the exact Sentinel
@@ -70,6 +72,20 @@ func (e *EmailService) ConfigureManagedSender(dir string, legacyDirs ...string) 
 			return err
 		}
 	}
+	if saved.Address == "" {
+		saved.Address = SentinelSender
+	}
+	if address := strings.TrimSpace(os.Getenv("SENTINEL_SENDER_ADDRESS")); address != "" && address != saved.Address {
+		if os.Getenv("SENTINEL_SENDER_APP_PASSWORD") == "" {
+			return errors.New("changing the sender requires that mailbox's app password")
+		}
+		saved.Address = address
+	}
+	parsed, addressErr := mail.ParseAddress(saved.Address)
+	if addressErr != nil || parsed.Address != saved.Address || !strings.HasSuffix(saved.Address, "@gmail.com") {
+		return errors.New("service sender must be a Gmail address without a display name")
+	}
+	e.senderAddress = saved.Address
 	e.senderPassword, err = protector.unseal("service-sender", saved.Cipher)
 	if err != nil {
 		return errors.New("cannot decrypt service sender credential")
@@ -152,10 +168,17 @@ func (e *EmailService) applySender(c *savedEmail) {
 	c.Host = "smtp.gmail.com"
 	c.Port = 587
 	c.Transport = "starttls"
-	c.From = SentinelSender
-	c.Username = SentinelSender
+	c.From = e.managedSenderAddress()
+	c.Username = e.managedSenderAddress()
 	c.SenderName = "Sentinel"
 	c.Cipher = ""
+}
+
+func (e *EmailService) managedSenderAddress() string {
+	if e.senderAddress == "" {
+		return SentinelSender
+	}
+	return e.senderAddress
 }
 
 // SenderReady reports configuration presence, not a delivery or authentication test.

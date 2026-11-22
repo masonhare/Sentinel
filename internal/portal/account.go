@@ -116,6 +116,9 @@ func (s *Store) DeleteAccount(ctx context.Context, u User, current string) ([]st
 	if _, err = tx.ExecContext(ctx, `DELETE FROM portal_invites WHERE email=?`, u.Email); err != nil {
 		return nil, err
 	}
+	if _, err = tx.ExecContext(ctx, `DELETE FROM portal_password_resets WHERE user_id=?`, u.ID); err != nil {
+		return nil, err
+	}
 	if err = tx.Commit(); err != nil {
 		return nil, err
 	}

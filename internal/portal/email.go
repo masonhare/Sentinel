@@ -79,6 +79,7 @@ type EmailService struct {
 	key            []byte
 	mu             sync.Mutex
 	managed        bool
+	senderAddress  string
 	senderPassword string
 	Send           func(context.Context, EmailConfig, string, []string, []byte) error
 }
@@ -609,6 +610,11 @@ func (e *EmailService) Run(ctx context.Context) {
 
 // Tick processes one email scheduling and delivery cycle.
 func (e *EmailService) Tick(ctx context.Context) {
+	for i := 0; i < 2 && ctx.Err() == nil; i++ {
+		if !e.deliverPasswordReset(ctx) {
+			break
+		}
+	}
 	e.mu.Lock()
 	rows, err := e.server.Store.db.QueryContext(ctx, `SELECT workspace FROM portal_email_config`)
 	if err != nil {
@@ -844,7 +850,7 @@ func (e *EmailService) deliver(ctx context.Context) bool {
 	}
 	password, err := e.unseal(ws, c.Cipher)
 	if e.managed {
-		if c.From != SentinelSender || !e.SenderReady() {
+		if c.From != e.managedSenderAddress() || !e.SenderReady() {
 			_, _ = e.server.Store.db.ExecContext(ctx, `UPDATE portal_email_deliveries SET state='failed',error='Service sender unavailable or changed; request a new email' WHERE id=?`, id)
 			return true
 		}
