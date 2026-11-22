@@ -126,7 +126,7 @@ None
 | W9-15 | High | Server-Only Guided Configuration | Separate local setup wizard for editable sender credentials, server-side AI key, private-LAN DuckDNS HTTPS, completion checks, and configuration reuse. |
 | W9-16 | High | Browser Download and Focused Account Links | Windows download landing page; authenticated, explicit invitation acceptance and standalone password recovery without exposing the desktop monitoring interface. |
 | W9-17 | Medium | Desktop Interaction, Branding, and Report Delivery Polish | Consistent supplied Sentinel artwork, restrained transitions, aligned window controls, clearer loading/status headers, eligible-only baseline review, and delivery state on the report action. |
-| W9-18 | High | Portable Backups, Desktop Packaging, and Regression Checks | Validated local backup round-trip, secret-free Windows installer, collector-lock recovery, same-window navigation, and isolated native workflow checks through version 0.1.13. |
+| W9-18 | High | Portable Backups, Desktop Packaging, and Regression Checks | Validated local backup round-trip, secret-free Windows installer, collector-lock recovery, same-window navigation, and isolated native workflow checks with development build labels later consolidated into desktop version 0.1.0. |
 
 ---
 
@@ -987,7 +987,7 @@ not a claim of a completed full WCAG audit.
 - Imports restore guest history with collection paused and preserve previous files
   for recovery. They do not overwrite account synchronization or act as server backups.
   Credentials, sessions, raw captures, logs, and centrally held comments are excluded.
-- Built NSIS installers through **0.1.13** containing the collector, guest frontend,
+- Built NSIS development installers (subsequently consolidated as desktop **0.1.0**) containing the collector, guest frontend,
   capture helpers, branding, and non-secret server profile only. Public publishing and
   code signing remain future release work; no AWS deployment is claimed.
 - Fixed collector startup/transition races and stale Windows lock handling. Process

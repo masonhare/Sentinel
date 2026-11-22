@@ -39,3 +39,20 @@ func TestDesktopDownloadMissingOrPrivate(t *testing.T) {
 		}
 	}
 }
+
+func TestDesktopReleaseNotes(t *testing.T) {
+	handler := desktopDownloads(http.NotFoundHandler(), "missing.exe")
+	response := httptest.NewRecorder()
+	handler.ServeHTTP(response, httptest.NewRequest("GET", "/downloads/release.json", nil))
+	text := response.Body.String()
+	for _, expected := range []string{`"version":"0.1.0"`, `"tag":"0.1.0"`, `"available":false`, `"title":"Bug fixes"`} {
+		if !strings.Contains(text, expected) {
+			t.Fatal("Release metadata missing", expected, text)
+		}
+	}
+	head := httptest.NewRecorder()
+	handler.ServeHTTP(head, httptest.NewRequest("HEAD", "/downloads/release.json", nil))
+	if head.Code != 200 || head.Body.Len() != 0 {
+		t.Fatal("Release HEAD body", head.Code, head.Body.String())
+	}
+}
