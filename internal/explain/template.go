@@ -10,8 +10,10 @@ import (
 	"project-sentinel/internal/core"
 )
 
+// Template explains recorded finding evidence without an external model.
 type Template struct{}
 
+// Explain interprets the supplied finding and baseline through this provider.
 func (Template) Explain(ctx context.Context, c core.BehavioralChange, b *core.BaselineSnapshot) (Result, error) {
 	if err := ctx.Err(); err != nil {
 		return Result{}, err

@@ -31,9 +31,10 @@ func TestDiscoveryOnlyAddressesGainCaptureHistoryThroughSharedAPI(t *testing.T) 
 	if _, err = a.Ingest(ctx); err != nil {
 		t.Fatal(err)
 	}
+	now = start.Add(130 * time.Second)
 	inputs := source.DiscoveryInputs()
 	found := inputs.Search(ctx, []string{"10.77.0.0/24"}, func(int, int) {})
-	if len(found) != 3 {
+	if len(found) != 9 {
 		t.Fatalf("expected discovery-only responses: %+v", found)
 	}
 	for _, e := range found {
@@ -46,7 +47,7 @@ func TestDiscoveryOnlyAddressesGainCaptureHistoryThroughSharedAPI(t *testing.T) 
 		t.Fatal(err)
 	}
 	server.RegisterDevices(a.ObservationStore(), a.ChangeStore(), a.Learning())
-	for _, sample := range []struct{ seconds, missing int }{{8, 3}, {45, 2}, {90, 1}} {
+	for _, sample := range []struct{ seconds, missing int }{{130, 1}, {159, 1}, {165, 0}} {
 		now = start.Add(time.Duration(sample.seconds) * time.Second)
 		if _, err = a.Ingest(ctx); err != nil {
 			t.Fatal(err)
@@ -65,7 +66,7 @@ func TestDiscoveryOnlyAddressesGainCaptureHistoryThroughSharedAPI(t *testing.T) 
 			}
 			seen[d.DeviceID] = true
 		}
-		if missing != sample.missing || !seen["10.77.0.82"] || !seen["10.77.0.83"] || !seen["10.77.0.84"] {
+		if missing != sample.missing || !seen["10.77.0.18"] {
 			t.Fatalf("at %ds: missing=%d rows=%+v", sample.seconds, missing, rows)
 		}
 	}
@@ -134,12 +135,19 @@ func TestSyntheticSourceUsesRealLearningApprovalAndDetection(t *testing.T) {
 			found = true
 		}
 	}
+	mainStory := false
 	counts := map[core.RiskLevel]int{}
 	for _, c := range a.Changes() {
 		counts[c.Risk]++
+		if c.DeviceID == "10.77.0.13" && c.Risk == core.RiskHigh && strings.Contains(c.Summary, "backup-vault.healthbackup.test") {
+			mainStory = true
+		}
 	}
-	if !(counts[core.RiskLow] > counts[core.RiskMedium] && counts[core.RiskMedium] > counts[core.RiskHigh] && counts[core.RiskHigh] > 0 && counts[core.RiskCritical] == 0) {
+	if !(counts[core.RiskLow] > 0 && counts[core.RiskMedium] > 0 && counts[core.RiskHigh] > 0 && counts[core.RiskCritical] == 0) {
 		t.Fatalf("unexpected generated risk distribution: %+v", counts)
+	}
+	if !mainStory {
+		t.Fatal("approved clinic laptop never generated the high-risk backup finding through the real detector")
 	}
 	if !found {
 		t.Fatal("dynamic observations did not produce a new real-detector finding")
@@ -160,7 +168,7 @@ func TestSyntheticSourceUsesRealLearningApprovalAndDetection(t *testing.T) {
 		t.Fatal(err)
 	}
 	devices, err = a.ObservationStore().ListDevices(ctx)
-	if err != nil || len(devices) != 9 {
+	if err != nil || len(devices) != 2 {
 		t.Fatalf("fresh arrival wave failed: %d %v", len(devices), err)
 	}
 }
@@ -177,7 +185,7 @@ func TestFreshSimulationStartsEmptyAndNeverApprovesAutomatically(t *testing.T) {
 	defer a.Close()
 	source.Learning = a.Learning()
 	source.Baselines = a.BaselineStore()
-	for _, sample := range []struct{ seconds, count int }{{0, 0}, {1, 0}, {3, 0}, {6, 9}, {20, 11}, {60, 14}, {150, 17}, {179, 17}, {184, 22}, {300, 23}} {
+	for _, sample := range []struct{ seconds, count int }{{0, 0}, {1, 0}, {3, 0}, {6, 2}, {20, 4}, {60, 6}, {150, 8}, {179, 9}, {300, 9}, {86400, 9}} {
 		now = start.Add(time.Duration(sample.seconds) * time.Second)
 		if _, err = a.RunCycle(ctx, time.Time{}, time.Time{}, now); err != nil {
 			t.Fatal(err)
@@ -212,7 +220,7 @@ func TestRareSyntheticTransferRequiresRealCriticalEvidence(t *testing.T) {
 			source.Baselines = a.BaselineStore()
 			// A test fixture for an operator-approved historical schedule, never added
 			// to a user's fresh simulation or produced by a short learning session.
-			b := core.BaselineSnapshot{DeviceID: "10.77.0.10", Version: "historical-test", TimingReady: mature, LearnedFrom: start.Add(-8 * 24 * time.Hour), LearnedUntil: start, BuiltAt: start, MeasurementWindow: 10 * time.Second, NormalVolume: core.ByteRange{Max: 1000}, NormalDestinations: []string{"updates.example.test"}, NormalActivity: []core.DailyActivityWindow{{Start: 0, End: time.Hour}}}
+			b := core.BaselineSnapshot{DeviceID: "10.77.0.10", Version: "historical-test", TimingReady: mature, LearnedFrom: start.Add(-8 * 24 * time.Hour), LearnedUntil: start, BuiltAt: start, MeasurementWindow: 10 * time.Second, NormalVolume: core.ByteRange{Max: 1000}, NormalDestinations: []string{"updates.clinic.test"}, NormalActivity: []core.DailyActivityWindow{{Start: 0, End: time.Hour}}}
 			if err = a.BaselineStore().Save(ctx, b); err != nil {
 				t.Fatal(err)
 			}

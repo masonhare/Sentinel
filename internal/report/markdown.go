@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"html"
 	"io"
+	"project-sentinel/internal/timeutil"
 	"strings"
 	"time"
 )
@@ -12,7 +13,9 @@ import (
 func cell(s string) string {
 	return strings.NewReplacer("\\", "\\\\", "|", "\\|", "`", "\\`", "[", "\\[", "]", "\\]", "*", "\\*", "_", "\\_", "\r", " ", "\n", " ").Replace(html.EscapeString(s))
 }
-func timestamp(t time.Time) string { return t.UTC().Format(time.RFC3339Nano) }
+func timestamp(t time.Time) string { return timeutil.Timestamp(t) }
+
+// Markdown writes the audit summary in Markdown format.
 func (r Summary) Markdown(w io.Writer) error {
 	var b strings.Builder
 	fmt.Fprintf(&b, "# Sentinel behavioral audit\n\nPeriod: %s to %s (end excluded, UTC)  \nGenerated: %s\n\n%s\n\n", timestamp(r.Start), timestamp(r.End), timestamp(r.GeneratedAt), r.ExecutiveSummary)

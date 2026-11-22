@@ -2,6 +2,7 @@ package discovery
 
 import "time"
 
+// Service coordinates this package's runtime operations and state.
 type Service struct {
 	Port     int    `json:"port"`
 	Protocol string `json:"protocol"`
@@ -11,6 +12,8 @@ type Service struct {
 	Extra    string `json:"extra,omitempty"`
 	Method   string `json:"method,omitempty"`
 }
+
+// Advertisement records a service advertised by an observed device.
 type Advertisement struct {
 	CategoryHint string `json:"categoryHint,omitempty"`
 	Service      string `json:"service"`
@@ -18,6 +21,8 @@ type Advertisement struct {
 	Name         string `json:"name,omitempty"`
 	Manufacturer string `json:"manufacturer,omitempty"`
 }
+
+// Fingerprint contains device identification clues and inferred attributes.
 type Fingerprint struct {
 	DeviceType     string          `json:"deviceType,omitempty"`
 	LocalMAC       string          `json:"localMac,omitempty"`
@@ -30,7 +35,10 @@ type Fingerprint struct {
 	LocalCategory  string          `json:"localCategory,omitempty"`
 	Error          string          `json:"error,omitempty"`
 }
+
+// EngineStatus describes discovery progress and its collection epoch.
 type EngineStatus struct {
+	RestrictedScope string    `json:"restrictedScope,omitempty"`
 	SweepReason     string    `json:"sweepReason"`
 	NextSweepAt     time.Time `json:"nextSweepAt"`
 	BatchNumber     int       `json:"batchNumber"`
@@ -53,6 +61,8 @@ type EngineStatus struct {
 	Hosts           int       `json:"hosts"`
 	Scope           []string  `json:"scope"`
 }
+
+// Classification describes a device type inference and its evidence.
 type Classification struct {
 	Reason       string   `json:"reason,omitempty"`
 	Category     string   `json:"category"`

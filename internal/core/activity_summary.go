@@ -6,12 +6,15 @@ import (
 	"time"
 )
 
+// ActivityBucket contains totals for one activity time bucket.
 type ActivityBucket struct {
 	Name         string `json:"name"`
 	Observations int64  `json:"observations"`
 	Bytes        int64  `json:"bytes"`
 	Connections  int64  `json:"connections"`
 }
+
+// ActivitySummary contains device traffic totals and their aggregation window.
 type ActivitySummary struct {
 	DeviceID           string           `json:"deviceId"`
 	Start              time.Time        `json:"start"`

@@ -9,15 +9,17 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"project-sentinel/internal/cleanup"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 )
 
 // Server exposes a router for later endpoint registration. Configure routes
 // before serving. The same timeout bounds requests and graceful shutdown.
 type Server struct {
-	simulation   bool
+	simulation   atomic.Bool
 	localAddress func(string) bool
 	resetOrigins map[string]bool
 	Router       *http.ServeMux
@@ -28,6 +30,7 @@ type Server struct {
 	auth         AuthConfig
 }
 
+// New initializes this package's service with the supplied dependencies.
 func New(port int, timeout time.Duration, origins []string) (*Server, error) {
 	if port < 1 || port > 65535 {
 		return nil, errors.New("HTTP port must be between 1 and 65535")
@@ -64,7 +67,9 @@ func New(port int, timeout time.Duration, origins []string) (*Server, error) {
 		}
 		w.Header().Set("Content-Type", "application/json")
 		w.WriteHeader(http.StatusNotFound)
-		fmt.Fprintln(w, `{"error":"not found"}`)
+		if _, err := fmt.Fprintln(w, `{"error":"not found"}`); err != nil {
+			return
+		}
 	})
 	handler := cors(s.authMiddleware(http.TimeoutHandler(router, timeout, `{"error":"request timed out"}`)), origins)
 	s.http = &http.Server{
@@ -89,6 +94,7 @@ func (s *Server) RegisterStatic(dir string) {
 	s.staticDir = dir
 }
 
+// Handler returns the configured HTTP handler stack.
 func (s *Server) Handler() http.Handler { return s.http.Handler }
 
 // ListenAndServe reports bind errors and otherwise serves until canceled.
@@ -107,7 +113,7 @@ func (s *Server) ListenAndServe(ctx context.Context) error {
 // allows active handlers to finish; deadline expiry force-closes connections.
 func (s *Server) Serve(ctx context.Context, listener net.Listener) error {
 	if err := ctx.Err(); err != nil {
-		listener.Close()
+		cleanup.Close(listener)
 		return err
 	}
 	done := make(chan error, 1)

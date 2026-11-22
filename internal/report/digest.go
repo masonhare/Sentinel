@@ -12,11 +12,15 @@ import (
 	_ "modernc.org/sqlite"
 	"net/http"
 	"net/url"
+	"project-sentinel/internal/cleanup"
 	"sync"
 	"time"
 )
 
+// DigestGenerator builds a report for an explicit time interval.
 type DigestGenerator func(context.Context, time.Time, time.Time, time.Time) (Summary, error)
+
+// DigestStatus describes the saved digest schedule and delivery state.
 type DigestStatus struct {
 	Enabled     bool      `json:"enabled"`
 	NextDue     time.Time `json:"nextDue"`
@@ -26,6 +30,8 @@ type DigestStatus struct {
 	Failures    int64     `json:"failures"`
 	LastError   string    `json:"lastError,omitempty"`
 }
+
+// Digest manages persisted report-digest scheduling and delivery.
 type Digest struct {
 	db          *sql.DB
 	key, target string
@@ -35,6 +41,7 @@ type Digest struct {
 	mu          sync.Mutex
 }
 
+// ValidateDigest checks a digest endpoint and scheduling interval.
 func ValidateDigest(target string, interval time.Duration) error {
 	if target == "" {
 		return nil
@@ -49,6 +56,7 @@ func ValidateDigest(target string, interval time.Duration) error {
 	return nil
 }
 
+// NewDigest opens a durable digest scheduler with its report generator.
 func NewDigest(ctx context.Context, path, target string, interval time.Duration, generate DigestGenerator, now time.Time) (*Digest, error) {
 	if target == "" {
 		return nil, nil
@@ -70,23 +78,27 @@ func NewDigest(ctx context.Context, path, target string, interval time.Duration,
 	d := &Digest{db: db, key: fmt.Sprintf("%x", sha256.Sum256([]byte(target+interval.String()))), target: target, interval: interval, generate: generate, client: &http.Client{Timeout: 30 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}}
 	for _, q := range []string{`PRAGMA busy_timeout=5000`, `CREATE TABLE IF NOT EXISTS digest_schedule (id TEXT PRIMARY KEY, due INTEGER NOT NULL, retry INTEGER NOT NULL DEFAULT 0, lease INTEGER NOT NULL DEFAULT 0, attempted INTEGER NOT NULL DEFAULT 0, sent INTEGER NOT NULL DEFAULT 0, failures INTEGER NOT NULL DEFAULT 0, error TEXT NOT NULL DEFAULT '')`} {
 		if _, err = db.ExecContext(ctx, q); err != nil {
-			db.Close()
+			cleanup.Close(db)
 			return nil, err
 		}
 	}
 	_, err = db.ExecContext(ctx, `INSERT OR IGNORE INTO digest_schedule(id,due) VALUES (?,?)`, d.key, now.Add(interval).UnixNano())
 	if err != nil {
-		db.Close()
+		cleanup.Close(db)
 		return nil, err
 	}
 	return d, nil
 }
+
+// Close releases the receiver's owned resources.
 func (d *Digest) Close() error {
 	if d == nil {
 		return nil
 	}
 	return d.db.Close()
 }
+
+// Status returns the current receiver state and measured progress.
 func (d *Digest) Status(ctx context.Context) (DigestStatus, error) {
 	if d == nil {
 		return DigestStatus{}, nil
@@ -106,6 +118,8 @@ func (d *Digest) Status(ctx context.Context) (DigestStatus, error) {
 	r.LastSent = convert(sent)
 	return r, err
 }
+
+// Run processes scheduled work until the context ends.
 func (d *Digest) Run(ctx context.Context) {
 	if d == nil {
 		return
@@ -189,7 +203,7 @@ func (d *Digest) deliver(ctx context.Context, end, now time.Time) error {
 	if err != nil {
 		return err
 	}
-	defer res.Body.Close()
+	defer cleanup.Close(res.Body)
 	_, _ = io.Copy(io.Discard, io.LimitReader(res.Body, 4096))
 	if res.StatusCode < 200 || res.StatusCode >= 300 {
 		return errors.New("digest receiver rejected request")

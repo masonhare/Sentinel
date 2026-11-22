@@ -20,8 +20,8 @@ Capture files, logs, and the compiled backend are stored in ignored `.sentinel/`
 
 ### Desktop demonstration scope
 
-Use desktop capture this semester. Docker packaging is planned for the end of the
-semester; mobile collection is next semester. The unfinished router setup and
+Use desktop capture this semester. Docker packaging and Linux systemd appliances are supported in Week 8;
+host-specific capture validation is still required. Mobile collection belongs to future work. The unfinished router setup and
 source-switching interface have been removed.
 
 If an older process is still waiting for router records, stop its launcher with
@@ -80,14 +80,14 @@ go version
 node --version
 npm --version
 
-go run ./cmd/import-pcap -file .\sentinel-test.pcap -db .\baseline-demo.db
+go run ./cmd/import-pcap -file .\.sentinel\demo\captures\sentinel-test.pcap -db .\.sentinel\demo\manual\baseline-demo.db
 if ($LASTEXITCODE -ne 0) { throw "Import failed. Stop here." }
 ```
 
 **Change these timestamps to cover your first capture.** This example is October 12, 2026, 2-3 PM Los Angeles time. Use explicit UTC times with whole-hour boundaries; do not substitute the current time unless it matches the capture.
 
 ```powershell
-go run ./cmd/train-baseline -db .\baseline-demo.db -start "2026-10-12T21:00:00Z" -end "2026-10-12T22:00:00Z"
+go run ./cmd/train-baseline -db .\.sentinel\demo\manual\baseline-demo.db -start "2026-10-12T21:00:00Z" -end "2026-10-12T22:00:00Z"
 if ($LASTEXITCODE -ne 0) { throw "Training failed. Stop here." }
 ```
 
@@ -98,9 +98,9 @@ Check that `trained` lists devices. Training saves normal profiles; it does not 
 ```powershell
 Remove-Item Env:SENTINEL_FIXTURE_SCENARIO, Env:SENTINEL_FIXTURE, Env:SENTINEL_FLOW_PATH, Env:SENTINEL_FLOW_LOG_PATH, Env:SENTINEL_ALERT_WEBHOOK_URL -ErrorAction SilentlyContinue
 
-$env:SENTINEL_DATABASE_PATH = ".\baseline-demo.db"
+$env:SENTINEL_DATABASE_PATH = ".\.sentinel\demo\manual\baseline-demo.db"
 $env:SENTINEL_COLLECTOR_SOURCE = "pcap"
-$env:SENTINEL_PCAP_PATH = ".\sentinel-test-2.pcap"
+$env:SENTINEL_PCAP_PATH = ".\.sentinel\demo\captures\sentinel-test-2.pcap"
 $env:SENTINEL_ANALYSIS_INTERVAL = "0s"
 $env:SENTINEL_PORT = "8080"
 $env:SENTINEL_TIMEOUT = "60s"
@@ -521,7 +521,7 @@ if ($item) {
 Run from the project folder:
 
 ```powershell
-cd "C:\Users\omynz\OneDrive\Desktop\Project-Sentinel"
+cd "C:\path\to\Project-Sentinel"
 ```
 
 1. **W6-04 and W6-06: regression tests.** Every package should finish with `ok`.

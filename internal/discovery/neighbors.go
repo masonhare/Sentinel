@@ -4,6 +4,7 @@ import (
 	"context"
 	"net"
 	"os/exec"
+	"project-sentinel/internal/netutil"
 	"runtime"
 	"strings"
 	"time"
@@ -33,8 +34,8 @@ func parseNeighbors(raw string) map[string]string {
 			if net.ParseIP(field) != nil {
 				ip = field
 			}
-			if h, err := net.ParseMAC(strings.ReplaceAll(field, "-", ":")); err == nil && len(h) == 6 && h[0]&1 == 0 && h.String() != "00:00:00:00:00:00" {
-				mac = h.String()
+			if normalized := netutil.UnicastMAC(field); normalized != "" {
+				mac = normalized
 			}
 		}
 		if ip != "" && mac != "" {

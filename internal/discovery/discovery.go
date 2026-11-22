@@ -8,7 +8,9 @@ import (
 	"errors"
 	"net"
 	"os"
+	"project-sentinel/internal/cleanup"
 	"project-sentinel/internal/core"
+	"project-sentinel/internal/netutil"
 	"strconv"
 	"strings"
 	"sync"
@@ -27,8 +29,9 @@ var vendors = func() map[string]string {
 	return m
 }()
 
+// Vendor returns a registry match or the private-address marker for a valid device MAC.
 func Vendor(mac string) string {
-	h, err := net.ParseMAC(mac)
+	h, err := net.ParseMAC(netutil.UnicastMAC(mac))
 	if err != nil || len(h) != 6 || h[0]&1 != 0 {
 		return ""
 	}
@@ -38,6 +41,7 @@ func Vendor(mac string) string {
 	return vendors[strings.ToUpper(strings.ReplaceAll(h[:3].String(), ":", ""))]
 }
 
+// Evidence groups observed identification and reachability information.
 type Evidence struct {
 	IP, Name, Source, Label string
 	MAC                     string
@@ -47,6 +51,8 @@ type Evidence struct {
 	Ports                   []int
 	Checked                 time.Time
 }
+
+// Sink receives observed device identification evidence.
 type Sink interface {
 	Enrich(context.Context, Evidence) error
 }
@@ -186,7 +192,7 @@ func inspectPorts(ctx context.Context, ip string) Evidence {
 		if err == nil {
 			e.Reachable = true
 			e.Ports = append(e.Ports, port)
-			c.Close()
+			cleanup.Close(c)
 			if service := inspectService(ctx, ip, port); service != nil {
 				e.Fingerprint.Services = append(e.Fingerprint.Services, *service)
 			}
@@ -245,19 +251,21 @@ func multicastPTR(ctx context.Context, address string) string {
 		return ""
 	}
 	local := route.LocalAddr().(*net.UDPAddr).IP
-	route.Close()
+	cleanup.Close(route)
 	conn, err := net.ListenUDP("udp4", &net.UDPAddr{IP: local})
 	if err != nil {
 		return ""
 	}
-	defer conn.Close()
-	stop := context.AfterFunc(ctx, func() { conn.Close() })
+	defer cleanup.Close(conn)
+	stop := context.AfterFunc(ctx, func() { cleanup.Close(conn) })
 	defer stop()
 	deadline := time.Now().Add(1200 * time.Millisecond)
 	if d, ok := ctx.Deadline(); ok && d.Before(deadline) {
 		deadline = d
 	}
-	conn.SetDeadline(deadline)
+	if err := conn.SetDeadline(deadline); err != nil {
+		return ""
+	}
 	if _, err = conn.WriteToUDP(msg, &net.UDPAddr{IP: net.IPv4(224, 0, 0, 251), Port: 5353}); err != nil {
 		return ""
 	}

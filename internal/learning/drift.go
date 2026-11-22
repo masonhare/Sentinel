@@ -11,6 +11,7 @@ import (
 	"time"
 )
 
+// DriftProposal records a proposed baseline update supported by observations.
 // A proposal describes observed persistence, never a determination of safety.
 type DriftProposal struct {
 	ID         string                `json:"id"`
@@ -23,6 +24,7 @@ type DriftProposal struct {
 	ResolvedAt time.Time             `json:"resolvedAt,omitempty"`
 }
 
+// RunDrift evaluates persistent drift until the context ends.
 func (s *Service) RunDrift(ctx context.Context) {
 	ticker := time.NewTicker(15 * time.Minute)
 	defer ticker.Stop()
@@ -204,6 +206,7 @@ func (s *Service) AnalyzeDrift(ctx context.Context, now time.Time) error {
 	return s.persist(ctx, next, nil)
 }
 
+// ResolveDrift approves or dismisses a proposed persistent behavior change.
 func (s *Service) ResolveDrift(ctx context.Context, id string, approve bool, now time.Time) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()

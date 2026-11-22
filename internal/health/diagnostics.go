@@ -1,11 +1,12 @@
 package health
 
 import (
-        "net/url"
-        "strings"
-        "time"
+	"net/url"
+	"strings"
+	"time"
 )
 
+// CollectionDiagnostics contains measured capture, buffering and persistence counters.
 type CollectionDiagnostics struct {
 	SocketDropsAvailable bool    `json:"socketDropsAvailable"`
 	SocketDrops          uint64  `json:"socketDrops"`
@@ -28,6 +29,8 @@ type CollectionDiagnostics struct {
 	HeartbeatsEmitted    uint64  `json:"heartbeatsEmitted,omitempty"`
 	Note                 string  `json:"note"`
 }
+
+// StorageDiagnostics contains storage usage, retention and connection counters.
 type StorageDiagnostics struct {
 	Mode             string           `json:"mode"`
 	DatabaseBytes    int64            `json:"databaseBytes"`
@@ -42,6 +45,8 @@ type StorageDiagnostics struct {
 	RetentionDays    int              `json:"retentionDays,omitempty"`
 	RetentionStatus  string           `json:"retentionStatus,omitempty"`
 }
+
+// DispatcherDiagnostics contains notification-dispatcher counters and delivery state.
 type DispatcherDiagnostics struct {
 	Simulated          bool      `json:"simulated,omitempty"`
 	CooldownSuppressed uint64    `json:"cooldownSuppressed,omitempty"`
@@ -55,6 +60,8 @@ type DispatcherDiagnostics struct {
 	LastLatencyMS      float64   `json:"lastAttemptLatencyMs"`
 	TargetURL          string    `json:"targetUrl,omitempty"`
 }
+
+// Diagnostics contains collection, storage and notification measurements.
 type Diagnostics struct {
 	StartedAt     time.Time             `json:"startedAt"`
 	CheckedAt     time.Time             `json:"checkedAt"`
@@ -69,42 +76,43 @@ const redacted = "REDACTED"
 
 var secretWords = []string{"token", "secret", "key", "auth", "sig", "password"}
 
+// SanitizeURL removes credentials and sensitive URL components from diagnostics.
 func SanitizeURL(raw string) string {
-        raw = strings.TrimSpace(raw)
-        if raw == "" {
-                return ""
-        }
-        u, err := url.Parse(raw)
-        if err != nil || u.Host == "" {
-                return redacted
-        }
+	raw = strings.TrimSpace(raw)
+	if raw == "" {
+		return ""
+	}
+	u, err := url.Parse(raw)
+	if err != nil || u.Host == "" {
+		return redacted
+	}
 
-        if u.User != nil {
-                u.User = url.User(redacted)
-        }
+	if u.User != nil {
+		u.User = url.User(redacted)
+	}
 
-        parts := strings.Split(u.Path, "/")
-        for i, part := range parts {
-                if part == "services" || part == "webhooks" {
-                        if i+1 < len(parts) {
-                                parts = append(parts[:i+1], redacted)
-                        }
-                        break
-                }
-        }
-        u.Path = strings.Join(parts, "/")
+	parts := strings.Split(u.Path, "/")
+	for i, part := range parts {
+		if part == "services" || part == "webhooks" {
+			if i+1 < len(parts) {
+				parts = append(parts[:i+1], redacted)
+			}
+			break
+		}
+	}
+	u.Path = strings.Join(parts, "/")
 
-        q := u.Query()
-        for name := range q {
-                lower := strings.ToLower(name)
-                for _, word := range secretWords {
-                        if strings.Contains(lower, word) {
-                                q.Set(name, redacted)
-                                break
-                        }
-                }
-        }
-        u.RawQuery = q.Encode()
-        u.Fragment = ""
-        return u.String()
+	q := u.Query()
+	for name := range q {
+		lower := strings.ToLower(name)
+		for _, word := range secretWords {
+			if strings.Contains(lower, word) {
+				q.Set(name, redacted)
+				break
+			}
+		}
+	}
+	u.RawQuery = q.Encode()
+	u.Fragment = ""
+	return u.String()
 }

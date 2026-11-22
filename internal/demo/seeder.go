@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"project-sentinel/internal/cleanup"
 	"project-sentinel/internal/discovery"
 	"project-sentinel/internal/learning"
 	"time"
@@ -20,10 +21,10 @@ import (
 
 // NewPath creates a fresh demo directory; no existing database is reused.
 func NewPath() (string, error) {
-	if err := os.MkdirAll(".sentinel", 0700); err != nil {
+	if err := os.MkdirAll(filepath.Join(".sentinel", "demo", "legacy"), 0700); err != nil {
 		return "", err
 	}
-	dir, err := os.MkdirTemp(".sentinel", "demo-defense-")
+	dir, err := os.MkdirTemp(filepath.Join(".sentinel", "demo", "legacy"), "demo-defense-")
 	if err != nil {
 		return "", err
 	}
@@ -66,17 +67,17 @@ func Seed(ctx context.Context, path string, now time.Time) (err error) {
 	if err != nil {
 		return err
 	}
-	defer obs.Close()
+	defer cleanup.Close(obs)
 	bases, err := store.OpenSQLiteBaselineStore(ctx, path)
 	if err != nil {
 		return err
 	}
-	defer bases.Close()
+	defer cleanup.Close(bases)
 	changes, err := store.OpenSQLiteChangeStore(ctx, path)
 	if err != nil {
 		return err
 	}
-	defer changes.Close()
+	defer cleanup.Close(changes)
 	now = now.UTC().Truncate(time.Second)
 	start := now.Truncate(time.Hour).Add(-8 * time.Hour)
 	devices := []string{}
@@ -272,7 +273,7 @@ func Seed(ctx context.Context, path string, now time.Time) (err error) {
 	if e != nil {
 		return e
 	}
-	defer db.Close()
+	defer cleanup.Close(db)
 	payload, e := json.Marshal(state)
 	if e != nil {
 		return e

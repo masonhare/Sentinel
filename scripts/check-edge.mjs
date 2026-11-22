@@ -1,3 +1,4 @@
+import {createRun} from './runtime-paths.mjs';
 import { spawnSync } from 'node:child_process';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { join, resolve, dirname } from 'node:path';
@@ -17,7 +18,7 @@ function run(args, timeout = 600000) {
 }
 export function main(args = process.argv.slice(2)) {
   if (args.length) throw new Error('check-edge takes no arguments');
-  const output = join(root, '.sentinel', `edge-${new Date().toISOString().replaceAll(/[:.]/g, '-')}-${process.pid}`);
+  const output = createRun(root,'checks','edge');
   mkdirSync(output, { recursive: true });
   const report = { checkedAt: new Date().toISOString(), platforms: [], archive: '', complete: false, physicalHardwareTested: false };
   try {

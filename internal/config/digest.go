@@ -4,6 +4,7 @@ import (
 	"errors"
 	"net/url"
 	"os"
+	"project-sentinel/internal/timeutil"
 	"time"
 )
 
@@ -12,11 +13,7 @@ func digestInterval() time.Duration {
 	if raw == "" {
 		return 7 * 24 * time.Hour
 	}
-	interval, err := time.ParseDuration(raw)
-	if err != nil {
-		return -1
-	}
-	return interval
+	return timeutil.Duration(raw, -1)
 }
 
 func validateDigestConfig(target string, interval time.Duration) error {

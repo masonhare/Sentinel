@@ -1,72 +1,38 @@
 package demo
 
-import (
-	"fmt"
-	"time"
-)
+import "time"
 
-// Appearance times model a busy initial inventory, a taper, and occasional
-// later connection bursts. No persisted identities are created here.
+// A finite clinic inventory arrives at progressively longer intervals.
 func arrival(index int) time.Duration {
-	seconds := 0
-	switch {
-	case index < 9:
-		seconds = 2 + index/2
-	case index < 15:
-		seconds = []int{10, 18, 35, 60, 100, 150}[index-9]
-	case index < 20:
-		seconds = 180 + index - 15
-	case index == 20:
-		seconds = 300
-	case index == 21:
-		seconds = 480
-	case index < 27:
-		seconds = 720 + index - 22
-	default:
-		seconds = 1200 + (index-27)*300
-	}
-	return time.Duration(seconds) * time.Second
+	return time.Duration(2+2*index*index) * time.Second
 }
 func population(index int) deviceSpec {
-	d := catalog[index%len(catalog)]
-	d.ID = fmt.Sprintf("10.77.0.%d", index+10)
-	if index >= len(catalog) {
-		d.Name = fmt.Sprintf("%s %d", d.Name, index/len(catalog)+1)
-	}
-	return d
+	d := clinicCatalog[index]
+	return deviceSpec{d.ID, d.Name, d.Category, d.Group, d.Protocol, d.Transport, d.Port}
 }
 func activePopulation(age time.Duration) []deviceSpec {
 	var result []deviceSpec
-	for i := 0; i < 72; i++ {
+	for i := range clinicCatalog {
 		if age >= arrival(i) {
 			result = append(result, population(i))
 		}
 	}
 	return result
 }
+func discoveryPopulation(age time.Duration) []deviceSpec { return activePopulation(age) }
 
-// Three endpoints answer discovery from startup. Two later begin sending
-// captured traffic; the third remains discovery-only.
-func discoveryPopulation(age time.Duration) []deviceSpec {
-	result := activePopulation(age)
-	for i := 72; i < 75; i++ {
-		result = append(result, population(i))
-	}
-	return result
-}
+// Presence alone cannot provide a learned traffic profile. The guest starts
+// sending observations thirty seconds after answering discovery.
 func trafficPopulation(age time.Duration) []deviceSpec {
 	result := activePopulation(age)
-	if age >= 45*time.Second {
-		result = append(result, population(73))
-	}
-	if age >= 90*time.Second {
-		result = append(result, population(74))
+	if age < arrival(len(clinicCatalog)-1)+30*time.Second && len(result) == len(clinicCatalog) {
+		return result[:len(result)-1]
 	}
 	return result
 }
 func populationIndex(ip string) int {
-	for i := 0; i < 75; i++ {
-		if population(i).ID == ip {
+	for i, d := range clinicCatalog {
+		if d.ID == ip {
 			return i
 		}
 	}

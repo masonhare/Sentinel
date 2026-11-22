@@ -46,12 +46,14 @@ type DeviceResponse struct {
 	IdentityWarnings       []string                  `json:"identityWarnings,omitempty"`
 }
 
+// DeviceIdentityReader provides observed identity context for inventory responses.
 // DevicesHandler returns an http.HandlerFunc that lists known devices with
 // traffic totals and open behavioral change counts.
 type DeviceIdentityReader interface {
 	DeviceIdentity(string) (string, []string, string)
 }
 
+// DevicesHandler serves inventory identities and their finding summaries.
 func DevicesHandler(deviceReader core.DeviceReader, changeReader ChangeReader, identities ...DeviceIdentityReader) http.HandlerFunc {
 	return devicesHandler(deviceReader, changeReader, nil, identities...)
 }

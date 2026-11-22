@@ -2,22 +2,33 @@ package store
 
 import (
 	"context"
+	"database/sql"
+	"project-sentinel/internal/cleanup"
 	"project-sentinel/internal/core"
 	"sort"
 	"time"
 )
 
+const listSummariesSQL = `SELECT id,device_id,summary,risk,status,created_at_unix_nano,updated_at_unix_nano,notification_status,notified_at_unix_nano,notification_error FROM behavioral_changes ORDER BY created_at_unix_nano,id`
+
+// ListSummaries returns finding summaries without full evidence payloads.
 func (s *SQLiteChangeStore) ListSummaries(ctx context.Context) ([]core.BehavioralChange, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	rows, err := s.db.QueryContext(ctx, `SELECT id,device_id,summary,risk,status,created_at_unix_nano,updated_at_unix_nano,notification_status,notified_at_unix_nano,notification_error FROM behavioral_changes ORDER BY created_at_unix_nano,id`)
+	var rows *sql.Rows
+	var err error
+	if s.stmtCache != nil {
+		rows, err = s.stmtCache.QueryContext(ctx, listSummariesSQL)
+	} else {
+		rows, err = s.db.QueryContext(ctx, listSummariesSQL)
+	}
 	if err != nil {
 		return nil, err
 	}
-	defer rows.Close()
+	defer cleanup.Close(rows)
 	result := []core.BehavioralChange{}
 	for rows.Next() {
 		var c core.BehavioralChange
@@ -41,6 +52,7 @@ func (s *SQLiteChangeStore) ListSummaries(ctx context.Context) ([]core.Behaviora
 	return result, rows.Err()
 }
 
+// ListSummaries returns finding summaries without full evidence payloads.
 func (s *ChangeMemoryStore) ListSummaries(ctx context.Context) ([]core.BehavioralChange, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err

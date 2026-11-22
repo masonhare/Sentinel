@@ -10,6 +10,8 @@ type AuditReader interface {
 	ChangeReader
 	DeviceIdentity(string) (string, []string, string)
 }
+
+// AuditSnapshotProvider provides a consistent view of audit source records.
 type AuditSnapshotProvider interface {
 	SnapshotSource() string
 	WithReadSnapshot(context.Context, func(AuditReader) error) error

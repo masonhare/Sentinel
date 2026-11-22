@@ -6,10 +6,12 @@ import (
 	"project-sentinel/internal/health"
 )
 
+// DiagnosticsReader provides operational diagnostics to the HTTP API.
 type DiagnosticsReader interface {
 	Diagnostics(context.Context) (health.Diagnostics, error)
 }
 
+// RegisterDiagnostics adds the operational diagnostics endpoint.
 func (s *Server) RegisterDiagnostics(reader DiagnosticsReader) {
 	s.Router.HandleFunc("/api/health/diagnostics", func(w http.ResponseWriter, r *http.Request) {
 		if !readMethod(w, r) {

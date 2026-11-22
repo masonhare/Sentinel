@@ -9,6 +9,7 @@ import (
 	"net"
 	"os"
 	"os/signal"
+	"project-sentinel/internal/cleanup"
 	"strings"
 	"syscall"
 	"time"
@@ -112,15 +113,15 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 	if err != nil {
 		return fmt.Errorf("open pcap file: %w", err)
 	}
-	defer file.Close()
+	defer cleanup.Close(file)
 
 	collector := collect.NewPacketCollectorFromReader(file, collect.WithDeviceMapper(mapper))
 
 	observations, err := collector.Collect(ctx)
 	if err != nil {
 		if errors.Is(err, collect.ErrNoObservations) {
-			fmt.Fprintln(stdout, "no observations collected")
-			return nil
+			_, writeErr := fmt.Fprintln(stdout, "no observations collected")
+			return writeErr
 		}
 		return fmt.Errorf("collect observations: %w", err)
 	}
@@ -142,7 +143,7 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 	}
 
 	if closer != nil {
-		defer closer.Close()
+		defer cleanup.Close(closer)
 	}
 
 	save := obsStore.SaveObservations
@@ -158,17 +159,19 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 		deviceSet[obs.DeviceID] = struct{}{}
 	}
 
+	var rendered strings.Builder
 	if !isDurable {
-		fmt.Fprintln(stdout, "warning: no database path configured (SENTINEL_DATABASE_PATH); results are not durable")
-		fmt.Fprintf(stdout, "parsed %d observation(s) across %d device(s):\n", len(observations), len(deviceSet))
+		fmt.Fprintln(&rendered, "warning: no database path configured (SENTINEL_DATABASE_PATH); results are not durable")
+		fmt.Fprintf(&rendered, "parsed %d observation(s) across %d device(s):\n", len(observations), len(deviceSet))
 	} else {
-		fmt.Fprintf(stdout, "imported %d observation(s) across %d device(s) into database: %s\n", len(observations), len(deviceSet), dbPath)
+		fmt.Fprintf(&rendered, "imported %d observation(s) across %d device(s) into database: %s\n", len(observations), len(deviceSet), dbPath)
 	}
 
 	for _, obs := range observations {
-		fmt.Fprintf(stdout, "  - [%s] -> %s (%s, %d bytes, %d conns, %s)\n",
+		fmt.Fprintf(&rendered, "  - [%s] -> %s (%s, %d bytes, %d conns, %s)\n",
 			obs.DeviceID, obs.Destination, obs.Protocol, obs.Bytes, obs.Connections, obs.ObservedAt.Format(time.RFC3339))
 	}
 
-	return nil
+	_, err = io.WriteString(stdout, rendered.String())
+	return err
 }

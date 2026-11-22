@@ -1,5 +1,6 @@
 import { useViewState } from "./viewState";
-import { useEffect, useRef, useState } from "react";
+import { useContext, useEffect, useRef, useState } from "react";
+import { GuestExplanationContext } from "./explanationAccess";
 import type { ApiChange, ApiExplanation } from "./api/types";
 import { getExplanation } from "./api/client";
 import { Badge, Empty, Panel } from "./ui";
@@ -58,6 +59,7 @@ export default function ExplanationCard({ findings }: { findings: ApiChange[] })
 }
 
 export function FindingExplanation({ finding }: { finding: ApiChange }) {
+  const guest = useContext(GuestExplanationContext);
   // Live evidence, notifications and reviews can update the same finding.
   // Keep the generated answer until the user replaces it, even across views.
   const [saved, setSaved] = useViewState<{ result: ApiExplanation; updatedAt: string } | null>(`explanation.saved.${finding.id}`, null);
@@ -89,6 +91,7 @@ export function FindingExplanation({ finding }: { finding: ApiChange }) {
     }
   }
 
+  if (guest) return <p>Sign in to use AI explanations. Your local network evidence remains available.</p>;
   return (
     <div aria-busy={busy}>
       <p className="explanation-finding">{finding.summary}</p>

@@ -5,6 +5,7 @@ import (
 	"time"
 )
 
+// Diagnostics returns the receiver's measured operational diagnostics.
 func (d *Dispatcher) Diagnostics() health.DispatcherDiagnostics {
 	d.metricsMu.Lock()
 	m := d.metrics

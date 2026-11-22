@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io"
 	"net"
+	"project-sentinel/internal/cleanup"
 	"runtime"
 	"sort"
 	"strings"
@@ -20,7 +21,9 @@ import (
 // StreamBenchmarkMode selects the streaming pipeline workload to benchmark.
 type StreamBenchmarkMode string
 
+// Supported packet and flow benchmark input modes.
 const (
+	// BenchmarkModePCAP selects packet-stream benchmark input.
 	BenchmarkModePCAP    StreamBenchmarkMode = "pcap"
 	BenchmarkModeNetFlow StreamBenchmarkMode = "netflow"
 	BenchmarkModeBuffer  StreamBenchmarkMode = "buffer"
@@ -417,6 +420,7 @@ func RunBufferBenchmark(ctx context.Context, rate int, duration time.Duration, b
 			if m.HeapInuse > peakHeap {
 				peakHeap = m.HeapInuse
 			}
+			benchmarkProgress(ctx, BenchmarkModeBuffer, uint64(end), start, m.HeapInuse)
 		}
 
 		if sleepBetweenChunks > 0 {
@@ -508,7 +512,9 @@ func RunPCAPBenchmark(ctx context.Context, rate int, duration time.Duration, bur
 	}
 
 	mapper := NewDeviceMapper()
-	mapper.AddLocalSubnet("192.168.1.0/24")
+	if err := mapper.AddLocalSubnet("192.168.1.0/24"); err != nil {
+		return BenchmarkScenarioResult{}, fmt.Errorf("benchmark subnet: %w", err)
+	}
 	for i := 0; i < 20; i++ {
 		mapper.MapIP(fmt.Sprintf("192.168.1.%d", 10+i), fmt.Sprintf("workstation-%d", i+1))
 	}
@@ -568,7 +574,7 @@ func RunPCAPBenchmark(ctx context.Context, rate int, duration time.Duration, bur
 
 	// Write global PCAP header
 	go func() {
-		defer pw.Close()
+		defer cleanup.Close(pw)
 
 		chunkSize := 1024 * 32
 		if rate > 0 && rate < 10000 {
@@ -605,6 +611,11 @@ func RunPCAPBenchmark(ctx context.Context, rate int, duration time.Duration, bur
 
 	// Wait for pipe completion and collector to finish processing
 	for {
+		if benchmarkObserver(ctx) != nil {
+			var m runtime.MemStats
+			runtime.ReadMemStats(&m)
+			benchmarkProgress(ctx, BenchmarkModePCAP, collector.CollectionDiagnostics().Ingested, start, m.HeapInuse)
+		}
 		collector.mu.Lock()
 		running := collector.running
 		collector.mu.Unlock()
@@ -703,7 +714,9 @@ func RunNetFlowBenchmark(ctx context.Context, rate int, duration time.Duration, 
 	}
 
 	mapper := NewDeviceMapper()
-	mapper.AddLocalSubnet("192.168.1.0/24")
+	if err := mapper.AddLocalSubnet("192.168.1.0/24"); err != nil {
+		return BenchmarkScenarioResult{}, fmt.Errorf("benchmark subnet: %w", err)
+	}
 	for i := 0; i < 20; i++ {
 		mapper.MapIP(fmt.Sprintf("192.168.1.%d", 10+i), fmt.Sprintf("workstation-%d", i+1))
 	}
@@ -747,7 +760,7 @@ func RunNetFlowBenchmark(ctx context.Context, rate int, duration time.Duration, 
 	if err := listener.Start(benchCtx); err != nil {
 		return BenchmarkScenarioResult{}, fmt.Errorf("start netflow listener: %w", err)
 	}
-	defer listener.Close()
+	defer cleanup.Close(listener)
 
 	addr := listener.Addr()
 	if addr == nil {
@@ -758,7 +771,7 @@ func RunNetFlowBenchmark(ctx context.Context, rate int, duration time.Duration, 
 	if err != nil {
 		return BenchmarkScenarioResult{}, fmt.Errorf("dial netflow listener: %w", err)
 	}
-	defer udpConn.Close()
+	defer cleanup.Close(udpConn)
 
 	datagrams := GenerateNetFlowV5Datagrams(totalFlowRecords, uniqueConvs, time.Now().UTC())
 	var totalBytes int64
@@ -804,6 +817,7 @@ func RunNetFlowBenchmark(ctx context.Context, rate int, duration time.Duration, 
 			if m.HeapInuse > peakHeap {
 				peakHeap = m.HeapInuse
 			}
+			benchmarkProgress(ctx, BenchmarkModeNetFlow, listener.CollectionDiagnostics().Ingested, start, m.HeapInuse)
 		}
 
 		if sleepBetweenBatches > 0 {

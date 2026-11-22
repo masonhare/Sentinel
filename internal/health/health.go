@@ -7,6 +7,7 @@ import (
 	"project-sentinel/internal/config"
 )
 
+// Report contains a service health or evaluation result snapshot.
 type Report struct {
 	Service string
 	Ready   bool

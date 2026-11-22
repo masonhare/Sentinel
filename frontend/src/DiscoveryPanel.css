@@ -32,11 +32,6 @@
 .discovery-sweep small { display: block; margin-top: 8px; }
 .discovery-panel details { font-size: 12px; line-height: 1.6; }
 
-.discovery-indeterminate { width: 100%; height: 10px; border-radius: 6px; overflow: hidden; position: relative; background: #21303b; }
-.discovery-indeterminate span { position: absolute; width: 35%; height: 100%; background: #00bfc9; border-radius: 6px; animation: discovery-search 1.5s ease-in-out infinite; }
-@keyframes discovery-search { from { left: -35%; } to { left: 100%; } }
-@media (prefers-reduced-motion: reduce) { .discovery-indeterminate span { animation: none; left: 32%; } }
-
 .device-service-clues { max-width: 360px; margin-top: 6px; font-size: 11px; overflow-wrap: anywhere; }
 .device-service-clues p { padding: 6px 0; margin: 0; line-height: 1.5; }
 

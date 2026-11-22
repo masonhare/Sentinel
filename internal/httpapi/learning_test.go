@@ -3,6 +3,7 @@ package httpapi
 import (
 	"context"
 	"errors"
+	"net"
 	"net/http/httptest"
 	"strings"
 	"testing"
@@ -34,6 +35,11 @@ func TestLearningAPIHeartbeatAndMutations(t *testing.T) {
 			t.Fatal("capture token exposed")
 		}
 	}
+	_, network, _ := net.ParseCIDR("10.77.0.0/24")
+	svc.SetDiscoveryNetworks(func() []*net.IPNet { return []*net.IPNet{network} })
+	call("POST", "/api/live/learning/discovery-settings", `{}`, "", 400)
+	call("POST", "/api/live/learning/discovery-settings", `{"discoverySettings":{"cidr":"10.78.0.0/24","sweepMinutes":10,"recheckMinutes":5}}`, "", 400)
+	call("POST", "/api/live/learning/discovery-settings", `{"discoverySettings":{"cidr":"10.77.0.0/25","sweepMinutes":30,"recheckMinutes":15,"passiveOnly":true}}`, "", 200)
 	call("GET", "/api/live/learning", "", "", 200)
 	call("POST", "/api/live/learning/start", `{"mode":"demo"}`, "", 409)
 	call("POST", "/api/live/learning/heartbeat", `{"runId":"capture-1"}`, "", 403)

@@ -11,8 +11,10 @@ import (
 	"time"
 )
 
+// NetworkResetFunc clears active collection history and returns its cutover time.
 type NetworkResetFunc func(context.Context, time.Time) (time.Time, error)
 
+// RegisterNetworkReset adds the confirmed network-reset endpoint.
 // Reset accepts the local API origin and explicitly configured loopback website
 // origins. The dev proxy rewrites Host to the backend but retains browser Origin.
 // Other origins, simple form posts, and missing confirmation are rejected.

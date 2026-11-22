@@ -9,6 +9,8 @@ import LiveDashboard from "./LiveDashboard";
 import ServiceSettings from "./ServiceSettings";
 import DiscoveryPanel from "./DiscoveryPanel";
 import "./App.css";
+import SentinelLogo from "./SentinelLogo";
+import { GuestExplanationContext } from "./explanationAccess";
 const navigation = [
     ["Dashboard", "dashboard"],
     ["Devices", "devices"],
@@ -27,7 +29,7 @@ const pageTitles: Record<Page, string> = {
     Settings: "Settings",
     "Device Detail": "Device Detail",
 };
-export default function App() {
+export default function App({ account, initialFindingId,guest=false }: { account?: { name: string; role: string; workspaceName?: string; collectionStatus?: string }; initialFindingId?: string;guest?:boolean } = {}) {
     const [storedPage, setPage] = useViewState<Page>("app.page", "Dashboard");
     const page = Object.hasOwn(pageTitles, storedPage) ? storedPage : "Dashboard";
     const [devices, setDevices] = useState<ApiDevice[]>([]);
@@ -40,6 +42,7 @@ export default function App() {
     const [refresh, setRefresh] = useState(0);
     const [search, setSearch] = useViewState(`app.search.${page}`, "");
     const [selected, setSelected] = useViewState("app.device", "");
+    useEffect(() => { if (initialFindingId) setPage("Alerts"); }, [initialFindingId, setPage]);
     useViewRestoration(`false.${page}.${page === "Device Detail" || page === "Behavioral Analysis" ? selected : ""}`);
     useEffect(() => {
         const reload = () => setRefresh(value => value + 1);
@@ -94,14 +97,14 @@ export default function App() {
         setChanges((current) => current.map((c) => (c.id === id ? { ...saved, evidence: [] } : c)));
         setRefresh((current) => current + 1);
     }
-    return (<div className="sentinel-app">
+    return (<GuestExplanationContext.Provider value={guest}><div className="sentinel-app">
       <aside className="sidebar">
         <a href="#dashboard" aria-label="Sentinel dashboard" className="brand" onClick={(e) => {
             e.preventDefault();
             navigate("Dashboard");
         }}>
           <span className="brand-icon">
-            <Icon name="shield"/>
+            <SentinelLogo/>
           </span>
           <span>
             <strong>SENTINEL</strong>
@@ -140,31 +143,27 @@ export default function App() {
             ? `${pageTitles[page]} :: ${device?.name || "Device"}`
             : pageTitles[page]}
           </h1>
-          <Badge>S-O_LAN_01</Badge>
+          {!account && <Badge>S-O_LAN_01</Badge>}
           <div className="header-controls">
-            <button type="button" className="topbar-diagnostics-btn" onClick={() => navigate("Settings")} title="Open System Diagnostics & Operational Telemetry" aria-label="System Diagnostics">
-              <Icon name="activity" size={15}/>
-              <span>Diagnostics</span>
-            </button>
             <label className="search">
               <Icon name="search" size={16}/>
               <input aria-label="Search network" placeholder="Search network..." value={search} onChange={(e) => setSearch(e.target.value)}/>
             </label>
             <div className="admin">
-              <span className="avatar">A</span>
+              <span className="avatar">{account?.name.slice(0, 1) || (guest?"G":"A")}</span>
               <div>
-                Admin<small>Local operator</small>
+                {account?.name || (guest?"Guest":"Admin")}<small>{account?.role || (guest?"Local only":"Local operator")}</small>
               </div>
             </div>
           </div>
         </header>
         <div className="modebar">
           <span>
-            {runtime?.demoMode ? "SIMULATION · Sample network data · no live capture · local notification receiver" : "Live API · stored observations"}
+            {guest?`${runtime?.demoMode?"SIMULATION · ":""}Guest workspace · this computer only`:account ? `${runtime?.demoMode ? "SIMULATION · " : ""}Shared workspace · ${account.collectionStatus || "Checking collector"}` : runtime?.demoMode ? "SIMULATION · Sample network data · no live capture · local notification receiver" : "Live API · stored observations"}
           </span>
           <div>
-            <Badge>API connected</Badge>
-            <span className="live-update-label">Live updates</span>
+            <Badge>{error ? "API unavailable" : "API connected"}</Badge>
+            <span className="live-update-label">{error ? "Updates unavailable" : account ? "Shared workspace updates" : "Live updates"}</span>
           </div>
         </div>
         <div className="content" key={`${page}-false`}>
@@ -177,12 +176,11 @@ export default function App() {
           {page === "Dashboard" && (<LiveDashboard devices={devices} changes={changes} health={health} runtime={runtime} apiError={error} refresh={refresh} search={search} onDevice={openDevice} onAlerts={() => navigate("Alerts")} onSettings={() => navigate("Settings")}/>)}
           {page === "Devices" && (<>{runtime?.networkCollectionAvailable && <DiscoveryPanel devices={devices}/>}<Devices devices={shownDevices} search={search} onDevice={openDevice}/></>)}
           {page === "Device Detail" && (<DeviceDetail key={`false-${device?.deviceId}`} device={device} changes={shownChanges} onBack={() => navigate("Devices")}/>)}
-          {page === "Alerts" && (<Alerts findingStorage={runtime?.findingStorage} devices={shownDevices} changes={shownChanges} search={search} review={review} onDevice={openDevice}/>)}
+          {page === "Alerts" && (<Alerts initialFindingId={initialFindingId} findingStorage={runtime?.findingStorage} devices={shownDevices} changes={shownChanges} search={search} review={review} onDevice={openDevice}/>)}
           {page === "Network Map" && (<NetworkMap refresh={refresh} devices={shownDevices} changes={shownChanges} device={device} search={search} onSelect={setSelected} onDevice={openDevice}/>)}
           {page === "Behavioral Analysis" && (<Analysis refresh={refresh} key={`false-${device?.deviceId}`} device={device} devices={shownDevices} changes={shownChanges} onSelect={setSelected}/>)}
-          {page === "Settings" &&
-            (<ServiceSettings runtime={runtime} error={runtimeError} health={health}/>)}
+          {page === "Settings" && <ServiceSettings runtime={runtime} error={runtimeError} account={account}/> }
         </div>
       </main>
-    </div>);
+    </div></GuestExplanationContext.Provider>);
 }

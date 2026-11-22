@@ -11,11 +11,13 @@ import (
 	"project-sentinel/internal/core"
 )
 
+// TrainingSource provides historical observations for baseline training.
 type TrainingSource interface {
 	core.ObservationReader
 	core.DeviceReader
 }
 
+// TrainingRequest specifies the requested baseline-learning interval and options.
 type TrainingRequest struct {
 	Start             time.Time
 	End               time.Time
@@ -23,11 +25,13 @@ type TrainingRequest struct {
 	MeasurementWindow time.Duration
 }
 
+// TrainingIssue describes a device profile that could not be trained.
 type TrainingIssue struct {
 	DeviceID string `json:"deviceId,omitempty"`
 	Reason   string `json:"reason"`
 }
 
+// TrainingReport contains baseline training outcomes and issues.
 type TrainingReport struct {
 	Start             time.Time       `json:"start"`
 	End               time.Time       `json:"end"`
@@ -37,6 +41,7 @@ type TrainingReport struct {
 	Errors            []TrainingIssue `json:"errors"`
 }
 
+// Validate checks the receiver's required fields and value constraints.
 func (r TrainingRequest) Validate() error {
 	if err := core.ValidateObservationWindow(r.Start, r.End); err != nil {
 		return fmt.Errorf("explicit start and end with end > start are required: %w", err)

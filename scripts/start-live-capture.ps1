@@ -1,4 +1,4 @@
-# Starts the external packet capture only. Run Sentinel and Vite separately.
+# Capture-helper diagnostics and standalone capture. Normal use: start.cmd manages the portal and collector.
 [CmdletBinding()]
 param(
     [string]$Interface,
@@ -32,7 +32,9 @@ if ($CheckOnly) { return }
 
 if (!$CapturePath) {
     $name = 'live-capture-' + (Get-Date -Format 'yyyyMMdd-HHmmss') + '-' + [guid]::NewGuid().ToString('N').Substring(0,8) + '.pcap'
-    $CapturePath = Join-Path (Split-Path -Parent $PSScriptRoot) $name
+    $captureDirectory = Join-Path (Split-Path -Parent $PSScriptRoot) '.sentinel/live/captures/manual'
+    New-Item -ItemType Directory -Path $captureDirectory -Force | Out-Null
+    $CapturePath = Join-Path $captureDirectory $name
 }
 $CapturePath = [System.IO.Path]::GetFullPath($CapturePath)
 if (Test-Path -LiteralPath $CapturePath) { throw 'Capture file already exists. Choose a new -CapturePath to avoid overwriting it.' }

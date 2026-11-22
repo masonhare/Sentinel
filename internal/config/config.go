@@ -6,23 +6,28 @@ import (
 	"net"
 	"net/url"
 	"os"
+	"project-sentinel/internal/timeutil"
 	"strconv"
 	"strings"
 	"time"
 )
 
+// Default operational settings for collection and notifications.
 const (
-	defaultServiceName    = "sentinel"
-	defaultEnvironment    = "development"
-	defaultPort           = 8080
-	defaultTimeout        = 5 * time.Second
+	defaultServiceName = "sentinel"
+	defaultEnvironment = "development"
+	defaultPort        = 8080
+	defaultTimeout     = 5 * time.Second
+	// DefaultAlertMinRisk sets the default notification severity threshold.
 	DefaultAlertMinRisk   = "medium"
 	DefaultAlertTimeout   = 5 * time.Second
 	DefaultAlertCooldown  = 1 * time.Hour
 	DefaultStreamInterval = 10 * time.Second
 )
 
+// Collector source names accepted by runtime configuration.
 const (
+	// SourceNone selects an unconfigured observation source.
 	SourceNone    = "none"
 	SourceFixture = "fixture"
 	SourcePCAP    = "pcap"
@@ -30,6 +35,7 @@ const (
 	SourceNetFlow = "netflow"
 )
 
+// Config holds settings used to initialize this package's service.
 type Config struct {
 	DemoMode            bool
 	DigestWebhookURL    string
@@ -378,11 +384,7 @@ func envDuration(key string, fallback time.Duration) time.Duration {
 	if val == "" {
 		return fallback
 	}
-	d, err := time.ParseDuration(val)
-	if err != nil {
-		return fallback
-	}
-	return d
+	return timeutil.Duration(val, fallback)
 }
 
 func envBool(key string, fallback bool) bool {

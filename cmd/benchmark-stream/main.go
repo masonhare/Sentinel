@@ -8,19 +8,17 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"os/signal"
 	"strconv"
 	"strings"
 	"time"
 
+	"errors"
+	"project-sentinel/internal/cli"
 	"project-sentinel/internal/collect"
 )
 
-func main() {
-	if err := run(os.Args[1:], os.Stdout, os.Stderr); err != nil {
-		fmt.Fprintf(os.Stderr, "error: %v\n", err)
-		os.Exit(1)
-	}
-}
+func main() { os.Exit(cli.Finish(run(os.Args[1:], os.Stdout, os.Stderr), os.Stdout, os.Stderr)) }
 
 func run(args []string, stdout, stderr io.Writer) error {
 	fs := flag.NewFlagSet("benchmark-stream", flag.ContinueOnError)
@@ -41,93 +39,94 @@ func run(args []string, stdout, stderr io.Writer) error {
 		jsonOutput   = fs.Bool("json", false, "print JSON report to stdout instead of text summary")
 	)
 
-	if err := fs.Parse(args); err != nil {
+	options := cli.Register(fs)
+	if err := cli.Parse(fs, args, options, stdout); err != nil {
 		return err
+	}
+	if err := cli.NoDatabase(options, "benchmarks use isolated synthetic input; save artifacts with -out-json or -out-md"); err != nil {
+		return err
+	}
+	terminal := cli.NewTerminal(stdout, stderr, options.JSON, options.Verbose)
+	terminal.Header("Sentinel streaming benchmark")
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
+	defer stop()
+	if terminal.Enabled() {
+		ctx = collect.WithBenchmarkProgress(ctx, func(p collect.StreamBenchmarkProgress) {
+			terminal.Live(string(p.Mode), p.Processed, p.Elapsed, p.HeapBytes)
+		})
+	}
+	*modeStr = strings.ToLower(strings.TrimSpace(*modeStr))
+	if *duration <= 0 || *burstPackets < 0 || *maxEntries < 1 || *uniqueConvs < 1 || *slowFlush < 0 {
+		return cli.Invalid(errors.New("duration, max-entries and unique-convs must be positive; burst and slow-flush cannot be negative"))
+	}
+	if *modeStr != "all" && *modeStr != "buffer" && *modeStr != "pcap" && *modeStr != "netflow" {
+		return cli.Invalid(errors.New("-mode must be all, buffer, pcap or netflow"))
 	}
 
 	cfg := collect.DefaultStreamBenchmarkConfig()
-	cfg.Mode = collect.StreamBenchmarkMode(strings.ToLower(*modeStr))
-	cfg.Duration = *duration
-	cfg.BurstPackets = *burstPackets
-	cfg.MaxEntries = *maxEntries
-	cfg.UniqueConversations = *uniqueConvs
-	cfg.SlowFlushLatency = *slowFlush
-
+	changed := map[string]bool{}
+	fs.Visit(func(v *flag.Flag) { changed[v.Name] = true })
 	if *quick {
 		cfg = collect.QuickStreamBenchmarkConfig()
-		cfg.Mode = collect.StreamBenchmarkMode(strings.ToLower(*modeStr))
-		if *burstPackets > 0 {
-			cfg.BurstPackets = *burstPackets
-		}
-		if *maxEntries > 0 {
-			cfg.MaxEntries = *maxEntries
-		}
-	} else {
-		// Parse rates
-		if *ratesStr != "" {
-			parts := strings.Split(*ratesStr, ",")
-			var rates []int
-			for _, p := range parts {
-				p = strings.TrimSpace(p)
-				if p == "" {
-					continue
-				}
-				v, err := strconv.Atoi(p)
-				if err != nil || v <= 0 {
-					return fmt.Errorf("invalid rate %q: must be positive integer", p)
-				}
-				rates = append(rates, v)
+	}
+	cfg.Mode = collect.StreamBenchmarkMode(*modeStr)
+	if !*quick || changed["duration"] {
+		cfg.Duration = *duration
+	}
+	if !*quick || changed["burst"] {
+		cfg.BurstPackets = *burstPackets
+	}
+	if !*quick || changed["max-entries"] {
+		cfg.MaxEntries = *maxEntries
+	}
+	if !*quick || changed["unique-convs"] {
+		cfg.UniqueConversations = *uniqueConvs
+	}
+	if !*quick || changed["slow-flush"] {
+		cfg.SlowFlushLatency = *slowFlush
+	}
+	if !*quick || changed["rates"] {
+		rates := []int{}
+		for _, part := range strings.Split(*ratesStr, ",") {
+			part = strings.TrimSpace(part)
+			value, err := strconv.Atoi(part)
+			if err != nil || value < 1 {
+				return cli.Invalid(fmt.Errorf("invalid rate %q: must be positive integer", part))
 			}
-			if len(rates) > 0 {
-				cfg.Rates = rates
-			}
+			rates = append(rates, value)
 		}
-
-		// Parse intervals
-		if *intervalsStr != "" {
-			parts := strings.Split(*intervalsStr, ",")
-			var intervals []time.Duration
-			for _, p := range parts {
-				p = strings.TrimSpace(p)
-				if p == "" {
-					continue
-				}
-				d, err := time.ParseDuration(p)
-				if err != nil || d <= 0 {
-					return fmt.Errorf("invalid interval %q: must be positive duration", p)
-				}
-				intervals = append(intervals, d)
+		cfg.Rates = rates
+	}
+	if !*quick || changed["intervals"] {
+		intervals := []time.Duration{}
+		for _, part := range strings.Split(*intervalsStr, ",") {
+			part = strings.TrimSpace(part)
+			value, err := time.ParseDuration(part)
+			if err != nil || value <= 0 {
+				return cli.Invalid(fmt.Errorf("invalid interval %q: must be positive duration", part))
 			}
-			if len(intervals) > 0 {
-				cfg.Intervals = intervals
-			}
+			intervals = append(intervals, value)
 		}
+		cfg.Intervals = intervals
 	}
 
-	report, err := collect.RunStreamBenchmark(context.Background(), cfg)
+	report, err := collect.RunStreamBenchmark(ctx, cfg)
 	if err != nil {
 		return fmt.Errorf("execute streaming benchmark: %w", err)
 	}
 
+	terminal.End()
+	if terminal.Enabled() {
+		terminal.Status("success", fmt.Sprintf("Completed %d measured benchmark scenarios", len(report.Scenarios)))
+	}
 	if *outMD != "" {
-		f, err := os.Create(*outMD)
-		if err != nil {
-			return fmt.Errorf("create markdown output file %q: %w", *outMD, err)
-		}
-		defer f.Close()
-		if err := report.WriteMarkdown(f); err != nil {
-			return fmt.Errorf("write markdown output to %q: %w", *outMD, err)
+		if err := cli.CreateArtifact(*outMD, report.WriteMarkdown); err != nil {
+			return fmt.Errorf("write markdown report: %w", err)
 		}
 	}
-
 	if *outJSON != "" {
-		f, err := os.Create(*outJSON)
-		if err != nil {
-			return fmt.Errorf("create json output file %q: %w", *outJSON, err)
-		}
-		defer f.Close()
-		if err := report.WriteJSON(f); err != nil {
-			return fmt.Errorf("write json output to %q: %w", *outJSON, err)
+		if err := cli.CreateArtifact(*outJSON, report.WriteJSON); err != nil {
+			return fmt.Errorf("write JSON report: %w", err)
 		}
 	}
 

@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"project-sentinel/internal/cleanup"
 	"time"
 )
 
@@ -97,7 +98,7 @@ func (w *WebhookSink) Send(ctx context.Context, alert Alert) error {
 		}
 		return fmt.Errorf("dispatch webhook to %q: %w", w.url, err)
 	}
-	defer resp.Body.Close()
+	defer cleanup.Close(resp.Body)
 	_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, 4096))
 
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {

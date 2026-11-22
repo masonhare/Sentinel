@@ -1,69 +1,49 @@
-# Live simulation walkthrough (W8-17)
+# Clinic demo: manager and contracted IT
 
-Prepare dependencies once:
+## Launch and sign in
 
-```powershell
-go mod download
-npm --prefix frontend ci
-```
+Run `.\start.cmd --demo-seed` (Linux: `sh ./start.sh --demo-seed`). The same command starts the website, portal and synthetic collector. Use the URL printed by the launcher: the registered HTTPS hostname when browser-trusted HTTPS is configured, otherwise the detected LAN HTTPS address (or localhost for explicitly local-only/offline operation). The hostname setup and certificate are shared host infrastructure, not a shared network/account database. Stop the previous launcher before switching modes because both modes use the same port.
 
-Stop any existing launcher using port 8080, then run:
+The demo has its own accounts, collector key, email settings and databases under `.sentinel/demo/`. Real-mode account/capture paths are not read or copied. LAN address and TLS files can be shared. The separate legacy `--clinic` demo is unchanged.
 
-```powershell
-.\start.cmd --demo-seed
-```
+The launcher creates these accounts automatically, with generated demo-only passwords saved in `.sentinel/demo/portal/demo-accounts.json`:
 
-Open http://127.0.0.1:8080/. This builds and serves the existing Sentinel application.
-The legacy flag name is retained; startup no longer seeds historical network data.
+| Character | Account | Initial access |
+| --- | --- | --- |
+| John Manager | john@clinic.com | Clinic owner; synthetic collector already paired |
+| Bob IT | tech@clinic.test | Own empty network; no clinic access before invitation |
 
-1. **Watch discovery:** starts at zero addresses and zero baselines. The first devices appear after two seconds; nine arrive in the first six seconds. Additions taper, with a burst around three minutes and another around twelve minutes. Later arrivals continue at a slower rate, up to 72 fixture endpoints. Identity checks run in the production discovery engine, using fixture responses instead of network I/O.
-2. **Train manually:** choose the 10-second learning period, click Start baseline learning, allow about 90 seconds, and click Review proposed baselines. Select individual ready profiles and Approve selected. No profiles are trained or approved automatically. Standard learning retains its normal duration. Late arrivals need their own sufficient activity and approval.
-3. **Watch findings:** approved devices emit frequent small destination changes, less frequent moderate volume excursions, occasional large transfers and very rare extreme novel transfers. The existing detector and severity policy assign findings from the evidence. No risk field is randomly assigned or injected into the findings store.
-4. **Review and export:** inspect Alerts, save notes/status changes, view device/behavioral history and export the audit. These use the same APIs/stores as live capture and update automatically. History reflects only this session's generated activity and operator actions.
-5. **Reset:** Settings > Reset network data clears only the active isolated database. Device arrival starts over from zero after the reset cutover. No baseline approval survives reset.
+Open Chrome and Edge side by side on one computer, both using the same portal URL. Sign into Chrome as John and Edge as Bob. These are independent sign-ins to the same running demo portal. Signing out or switching workspaces does not stop or redirect collection. Bob's empty own workspace does not collect browser/phone traffic; he can investigate the invited clinic without a collector of his own.
 
-Low-risk novelty is generated on a 30-second cadence across rotating devices;
-moderate volume opportunities recur every two minutes, large transfers every
-eight minutes, and extreme-transfer opportunities every thirty minutes. These are
-traffic-generation schedules, not guaranteed finding counts: window sizes,
-approved profiles, activity and the actual risk rules determine the resulting mix.
+## Progressive clinic traffic
 
-**Critical has real prerequisites.** The production policy requires at least 100 MB,
-50 times the approved upper volume, five observations, a novel destination and
-activity outside a mature approved schedule. A short training session does not
-establish that schedule, so Critical stays zero until those conditions can be met.
-The simulator preserves this rule rather than manufacturing a critical finding.
-Newly untrained sessions do not emit baseline-deviation alerts before monitoring
-has been enabled through approval, matching live behavior.
+No accounts contain prepared profiles, findings, review outcomes, investigation notes or sent-email statuses on first launch. Device identities come from synthetic network responses processed by the production discovery/classification pipeline.
 
-The entire UI, discovery engine, classifier, learning, risk, review, drift and
-reporting paths are shared. Only the observation and discovery input providers
-are synthetic. A global banner identifies the simulated source. Drift retains
-its real three-hour evidence requirements. Physical LAN probes are disabled. AI explanations use the configured provider only when you explicitly set its key/endpoint/model and click Generate explanation; otherwise the shared local-template fallback applies. Webhooks and one-minute digests use a process-owned loopback receiver; the existing sender measures actual delivery latency and status. The receiver returns 503 on every fifth valid request and 204 otherwise, exercising notification failures locally.
+Nine fixed clinic devices become available after approximately 2, 4, 10, 20, 34, 52, 74, 100 and 130 seconds. Intervals get longer; there are no numbered extra devices or later arrival bursts. The inventory is ExamRoom1-PC, Reception-IPP-Printer, VitalSigns-Monitor-01, Triage-Nurse-Laptop, Staff-Tablet, Clinic-Gateway-Router, WaitingRoom-SmartTV, EHR-Records-NAS and Unregistered-Guest-Device. Identification and five-second observation flushes add visible delay. The guest can answer discovery at 130 seconds and begins traffic at 160 seconds; a discovery-only view requires a search during that gap. Traffic from the fixed inventory continues afterward.
 
-Every launch creates a new `.sentinel/demo-defense-*/demo.db`; user live databases,
-captures, logs and reports are untouched. Ctrl+C stops the launcher. The standalone
-`go run ./cmd/sentinel-demo-seed` command still generates the fixed historical
-reference dataset for reproducible evaluator tests; it is not used at startup.
+## Record the user story
 
+1. **Manager: establish normal behavior.** View the discovered clinic devices. On Dashboard, select the provisional 10-second learning window and start baseline learning. Allow approximately 90 seconds of usable evidence; review candidates and explicitly approve eligible profiles, especially Triage-Nurse-Laptop. Late arrivals need sufficient evidence before they can be approved. Nothing approves itself.
+2. **Manager: enable real email delivery.** In Settings, enter the real manager-role work inbox and real IT-role support inbox. Sentinel uses the sender configured by the server administrator; managers do not enter SMTP credentials. Enable immediate finding emails and audit delivery, then save. Demo account addresses do not supply email inboxes. Enable alerts before waiting for the new deviation: older findings are not sent as fresh immediate alerts. Send a test email if needed.
+3. **Manager: investigate.** About 20 seconds after its approved baseline is built, the nurse laptop sends a ten-second backup upload to `backup-vault.healthbackup.test`. It repeats every two minutes while not learning. The normal detector determines finding type, grouping, risk and rationale from this evidence. Other rotating destination/volume deviations also use the same detector. Open a new qualifying alert from the manager inbox, inspect the baseline comparison and request an explanation. A configured AI provider generates an AI explanation; otherwise show the labeled local template honestly. Novelty alone does not establish an attack, and short learning does not establish a mature off-hours schedule.
+4. **Manager: request support.** Enter a question and send an audit to the IT test inbox through Sentinel's review/confirm flow. Download the HTML attachment and open it in a browser; Gmail's attachment preview may display its source text. In **Workspace access > Share a link**, create a private invitation without entering an email, and copy it to the technician browser. Bob accepts while signed in as `tech@clinic.test`. Alternatively, enable **Include a workspace invitation** in the report form; Sentinel creates and includes the invitation automatically when the report is sent. The technician still has to accept it to gain access. The fictional `.test` account uses the private link; the report can still arrive at the real IT test inbox.
+5. **Technician: accept and review.** Read the actual audit email in the IT-role Gmail inbox. In Edge, signed in as Bob, accept the private invitation and select **Clinic — Investigator**. Show Chrome and Edge side by side displaying the same clinic evidence and ongoing updates. Add an attributed investigation comment and explicitly record the review outcome. State what was checked and what remains uncertain; do not claim a backup is approved without investigating the scenario.
+6. **Manager: see the conclusion.** Show Bob's saved comment and outcome appearing in John's view of the same finding.
+7. **Technician: reply by email.** In the IT Gmail inbox, click Reply on the audit email, verify the recipient is the manager's configured Reply-To address, and send a manual response. Show its arrival in the manager inbox. This reply is outside Sentinel and is not imported into investigation comments.
 
-## Measured diagnostics
+All application actions, comments, email submissions and manual replies actually execute over visibly simulated traffic. Cut waiting and long setup from the recording; do not replace these actions with preloaded resolutions. Mail-server acceptance is distinct from mailbox arrival/read confirmation.
 
-The simulator uses the production bounded buffer (10,000 entries), one-second
-measurement buckets and five-second flushes. Occupancy grows between flushes and
-can legitimately be zero immediately afterward. Driver/socket loss remains Not
-measured because those physical inputs are not used. New arrivals trigger fresh
-subnet searches; responder totals describe the latest completed search, while
-inventory includes addresses learned through both traffic and discovery. Low or
-zero losses and initial empty baselines are valid values, not missing fixtures.
+## Reset and restart
 
-## Full workflow verification (W8-05 / W8-08)
+- **Keep the scenario:** stop and rerun `.\start.cmd --demo-seed`. Its own accounts, invitations, email settings and evidence persist.
+- **Clear traffic only:** owner Settings → Reset network data. Confirm `RESET NETWORK`. This restarts the arrival timeline and clears network evidence/baselines/reviews, preserving accounts, invitations and email settings.
+- **Clear email fields only:** owner Settings → Reset email settings → confirm. This clears this workspace's recipients and preferences; the operator-managed sender stays connected. It disables automatic channels, and cancels pending messages. It preserves network evidence, accounts and past delivery history. Already submitted mail cannot be recalled.
+To **restart the whole demo**, press Ctrl+C in the launch terminal first, then run:
 
 ```powershell
-go test -v -count=1 -timeout 45s ./internal/app -run TestEndToEndAuthenticatedStreamingWorkflow
-go test -count=1 -timeout 120s ./internal/demo ./internal/alert ./internal/detect ./internal/discovery ./internal/store ./internal/httpapi
+.\start.cmd --demo-seed --reset-demo
 ```
 
-These checks use disposable stores and loopback receivers. The first command
-verifies authenticated streaming-to-learning-to-drift-to-review-to-export and
-actual pruning CLI preview/apply while preserving investigation history.
+The previous `.sentinel/demo` directory is archived under `.sentinel/shared/archive/demo-reset-*`. The new demo has fresh account passwords, empty email fields, no invitations, and no learned or reviewed network state. Running/locked demos are refused. Real capture stays unchanged. Archives remain on disk and are not secure deletion.
+
+Keep the launch terminal open throughout both characters' scenes. Ctrl+C stops its portal and collector. An interrupted collector stops live updates; a running portal can still show synchronized history. Stopping the portal makes its website unavailable.

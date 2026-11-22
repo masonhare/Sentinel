@@ -17,6 +17,10 @@
   --green: #0eb98b;
   --blue: #3883f8;
   --teal: #24cbc9;
+  --motion-fast: 120ms;
+  --motion-standard: 180ms;
+  --motion-panel: 220ms;
+  --motion-ease: cubic-bezier(.2,.8,.2,1);
 }
 * {
   box-sizing: border-box;

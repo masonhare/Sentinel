@@ -18,6 +18,7 @@ type Receiver struct {
 	requests atomic.Uint64
 }
 
+// NewReceiver starts the simulation's isolated local notification receiver.
 func NewReceiver() (*Receiver, error) {
 	listener, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
@@ -49,9 +50,13 @@ func NewReceiver() (*Receiver, error) {
 	go func() { _ = r.server.Serve(listener) }()
 	return r, nil
 }
+
+// URL returns the simulation receiver's local endpoint.
 func (r *Receiver) URL() string {
 	return "http://" + r.listener.Addr().String() + "/simulation-webhook"
 }
+
+// Close releases the receiver's owned resources.
 func (r *Receiver) Close() error {
 	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
 	defer cancel()

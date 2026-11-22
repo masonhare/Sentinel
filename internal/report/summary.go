@@ -10,10 +10,13 @@ import (
 	"time"
 )
 
+// MaxPeriod limits the time span of an individual audit report.
 const MaxPeriod = 366 * 24 * time.Hour
 
+// ErrPeriod identifies an invalid or excessive audit interval.
 var ErrPeriod = errors.New("report period must have explicit start < end and be no longer than 366 days")
 
+// ValidatePeriod checks audit interval order and the maximum allowed span.
 func ValidatePeriod(start, end time.Time) error {
 	if start.IsZero() || end.IsZero() || !end.After(start) || end.Sub(start) > MaxPeriod {
 		return ErrPeriod
@@ -21,13 +24,18 @@ func ValidatePeriod(start, end time.Time) error {
 	return nil
 }
 
+// IdentityReader provides device identity context for audit generation.
 type IdentityReader interface {
 	DeviceIdentity(string) (string, []string, string)
 }
+
+// ObservationReader provides the observation queries used by report generation.
 type ObservationReader interface {
 	core.ObservationReader
 	core.DeviceReader
 }
+
+// Summary contains report totals, devices, findings and review outcomes.
 type Summary struct {
 	Consistency      string     `json:"consistency"`
 	FindingsScope    string     `json:"findingsScope"`
@@ -42,6 +50,8 @@ type Summary struct {
 	Findings         []Finding  `json:"findings"`
 	Limitations      []string   `json:"limitations"`
 }
+
+// Totals aggregates the traffic and finding counts in an audit report.
 type Totals struct {
 	FindingsInPeriod       int                    `json:"findingsInPeriod"`
 	OpenFindingsAllDates   int                    `json:"openFindingsAllDates"`
@@ -53,6 +63,8 @@ type Totals struct {
 	Findings               int                    `json:"findings"`
 	ByRisk                 map[core.RiskLevel]int `json:"byRisk"`
 }
+
+// Resolution summarizes saved investigation review outcomes.
 type Resolution struct {
 	Detected      int     `json:"detected"`
 	Reviewing     int     `json:"reviewing"`
@@ -61,6 +73,8 @@ type Resolution struct {
 	Annotated     int     `json:"annotated"`
 	ClosedPercent float64 `json:"closedPercent"`
 }
+
+// Device contains one device's activity in an audit report.
 type Device struct {
 	MACs                 []string  `json:"macs"`
 	DeviceID             string    `json:"deviceId"`
@@ -76,6 +90,8 @@ type Device struct {
 	Baseline             *Baseline `json:"baseline,omitempty"`
 	Drift                *Drift    `json:"drift,omitempty"`
 }
+
+// Baseline contains a report's saved traffic profile comparison.
 type Baseline struct {
 	SampleWindows      int                        `json:"sampleWindows"`
 	ActiveWindows      int                        `json:"activeWindows"`
@@ -94,6 +110,8 @@ type Baseline struct {
 	NormalMaxBytes     int64                      `json:"normalMaxBytes"`
 	BuiltAfterPeriod   bool                       `json:"builtAfterPeriod"`
 }
+
+// Drift describes a persistent behavior change in an audit report.
 type Drift struct {
 	NewDestinations                    []string `json:"newDestinations"`
 	NewProtocols                       []string `json:"newProtocols"`
@@ -102,6 +120,8 @@ type Drift struct {
 	PeakBucketBytes                    int64    `json:"peakBucketBytes"`
 	PeakToNormalMaxRatio               *float64 `json:"peakToNormalMaxRatio,omitempty"`
 }
+
+// Finding contains the evidence and review state exported for one finding.
 type Finding struct {
 	RiskAssessment           *core.RiskAssessment    `json:"riskAssessment,omitempty"`
 	Name                     string                  `json:"name"`

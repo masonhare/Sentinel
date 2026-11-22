@@ -13,7 +13,7 @@ import (
 // It does not mutate configuration or expose database filesystem paths.
 func (s *Server) RegisterRuntime(cfg config.Config) {
 	// Set provenance during route configuration, before serving requests.
-	s.simulation = cfg.DemoMode
+	s.simulation.Store(cfg.DemoMode)
 	s.Router.HandleFunc("/api/runtime", func(w http.ResponseWriter, r *http.Request) {
 		if !readMethod(w, r) {
 			return
