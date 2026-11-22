@@ -18,8 +18,9 @@ test('dependency reuse invalidates changed manifests, lockfiles, installs, runti
   recordDependencies(dir,'runtime-a');rmSync(join(dir,'node_modules/tool'));assert.equal(dependenciesReady(dir,probes,'runtime-a'),false);
  }finally{rmSync(dir,{recursive:true,force:true});}
 });
-test('compressed builds support repackaging and reject removed or unknown switches',()=>{
- assert.equal(parseBuildOptions([]).installerOnly,false);assert.equal(parseBuildOptions(['--installer-only']).installerOnly,true);
+test('build supports clean dependency setup and rejects removed shortcuts',()=>{
+ assert.equal(parseBuildOptions([]).reinstall,false);assert.equal(parseBuildOptions(['--reinstall']).reinstall,true);
+ assert.throws(()=>parseBuildOptions(['--installer-only']));
  assert.throws(()=>parseBuildOptions(['--fast']));assert.throws(()=>parseBuildOptions(['--skip-checks']));
 });
 

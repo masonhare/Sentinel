@@ -70,14 +70,23 @@ capacity is claimed by this preview.
 
 ## Installing
 
-1. Run **Sentinel Setup 0.1.0.exe**. Download it from the running Sentinel server's
-   HTTPS home page, or use the installer built under `desktop/dist/`.
-2. On **Check requirements**, existing capture tools are reused. If missing, choose
+1. If you are using this repository, open PowerShell in the Project-Sentinel folder
+   and build the setup file:
+
+   ```powershell
+   .\build-desktop.cmd
+   ```
+
+   Building requires Go 1.26 and Node.js; see [Windows prerequisites](docs/windows-setup.md).
+   These are build tools, not requirements for running the installed app. If you
+   already have **Sentinel Setup 0.1.0.exe**, skip this build step.
+2. Run **`desktop/dist/Sentinel Setup 0.1.0.exe`**, or open the setup file you received.
+3. On **Check requirements**, existing capture tools are reused. If missing, choose
    **Get Wireshark + Npcap**, download the official setup, then choose **Run downloaded
    installer**. Keep the default Wireshark location and include Npcap. Complete its
    setup and Windows permission prompts, return to Sentinel Setup, and choose
    **Check again**. Selected installers must have a valid supported publisher signature.
-3. Finish installation and open **Sentinel** from Start or the desktop shortcut.
+4. Finish installation and open **Sentinel** from Start or the desktop shortcut.
    Sign in or create an account; your local collector connects to your own workspace
    automatically. The server connection is already included in the app.
 
@@ -129,6 +138,10 @@ To change saved settings, stop it and run:
 .\start-server.cmd --setup
 ```
 
+The person running the server also hosts its download page and changelog. That
+page is for distributing the app; it is not a desktop installation prerequisite.
+Desktop users do not need to host a server or set up DuckDNS themselves.
+
 The server does not capture packets. If you also want to monitor that computer,
 install and run the desktop app on it.
 
@@ -143,8 +156,8 @@ terminal in the repository root:
 
 The command prepares locked dependencies as needed, rebuilds the app and collector,
 and creates **`desktop/dist/Sentinel Setup 0.1.0.exe`**. Later builds reuse unchanged
-dependencies. `--reinstall` forces dependency setup again. For installer-page-only
-changes, `--installer-only` repackages the previous app; use a full build for app changes.
+dependencies. `--reinstall` forces dependency setup again. Every build compiles the
+current app and collector before creating the compressed installer.
 
 Run the setup file on each Windows computer that will monitor a network. The
 installer includes the configured server connection, but no server databases,
