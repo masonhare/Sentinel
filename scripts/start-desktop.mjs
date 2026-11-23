@@ -26,6 +26,7 @@ export function desktopPlan(root, options, settings = {}) {
   const url = `http://127.0.0.1:${port}`;
   const portalArgs = ['--listen', `127.0.0.1:${port}`, '--data-dir', dataDir, '--static-dir', join(root, 'frontend', 'dist'), '--desktop-credential-file', credential, '--desktop-mode', mode, '--email-sender-dir', join(root, '.sentinel', 'shared', 'email')];
   if(options.serverOnly) portalArgs.splice(portalArgs.indexOf('--desktop-credential-file'),2);
+  if(options.serverOnly && database===join(dirname(credential),'collector.db')) portalArgs.push('--legacy-collector-directory',dirname(credential));
   if (options.demoSeed) portalArgs.push('--demo-accounts');
   if (settings.lanAddress) {
     if (!/^192\.168\.\d{1,3}\.\d{1,3}:\d+$|^10\.\d{1,3}\.\d{1,3}\.\d{1,3}:\d+$|^172\.(1[6-9]|2\d|3[01])\.\d{1,3}\.\d{1,3}:\d+$/.test(settings.lanAddress) || !settings.tlsCert || !settings.tlsKey) throw new Error('LAN sharing requires a private IPv4 address:port and both TLS files in desktop-launch.json');

@@ -32,20 +32,21 @@ type Factory func(string) (Backend, error)
 
 // Server owns the configured HTTP routes and service dependencies.
 type Server struct {
-	accountMu             sync.RWMutex
-	DesktopCredentialFile string
-	DesktopMode           string
-	DemoAccounts          bool
-	desktopMu             sync.Mutex
-	evidenceMu            sync.RWMutex
-	Email                 *EmailService
-	Store                 *Store
-	PublicURL             string
-	Factory               Factory
-	Static                http.Handler
-	mu                    sync.Mutex
-	backends              map[string]Backend
-	controls              map[string]waitingControl
+	accountMu                sync.RWMutex
+	DesktopCredentialFile    string
+	LegacyCollectorDirectory string
+	DesktopMode              string
+	DemoAccounts             bool
+	desktopMu                sync.Mutex
+	evidenceMu               sync.RWMutex
+	Email                    *EmailService
+	Store                    *Store
+	PublicURL                string
+	Factory                  Factory
+	Static                   http.Handler
+	mu                       sync.Mutex
+	backends                 map[string]Backend
+	controls                 map[string]waitingControl
 }
 
 const cookieName = "sentinel_portal_session"
