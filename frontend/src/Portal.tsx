@@ -85,7 +85,7 @@ export default function Portal({ demo = false }: { demo?: boolean }) {
           await window.sentinelDesktop.connect();
           if(controller.signal.aborted)return;
           setLocalCollector("");
-        }catch(error){if(!controller.signal.aborted)setLocalCollector(error instanceof Error?error.message:"The local collector could not connect.");}
+        }catch(error){if(!controller.signal.aborted)setLocalCollector(error instanceof Error?error.message.replace(/^Error invoking remote method '[^']+': Error: /,""):"The local collector could not connect.");}
       }
       // Initial desktop provisioning is automatic and targets an owned workspace,
       // never the invited workspace in a URL. Later launches use the saved pairing.

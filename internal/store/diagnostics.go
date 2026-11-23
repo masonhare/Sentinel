@@ -46,6 +46,10 @@ func (s *SQLiteObservationStore) StorageDiagnostics(ctx context.Context) (health
 	r.InUseConnections = stats.InUse
 	r.WaitCount = stats.WaitCount
 	r.WaitSeconds = stats.WaitDuration.Seconds()
+	r.DiskExhausted = s.diskExhausted.Load()
+	if r.DiskExhausted {
+		r.Warning = "Database disk is full or read-only; writes rejected"
+	}
 	return r, nil
 }
 
@@ -67,11 +71,4 @@ func (s *BaselineMemoryStore) RowCount() int64 {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 	return int64(len(s.snapshots))
-}
-
-// RowCount returns the number of records in the memory store.
-func (s *ChangeMemoryStore) RowCount() int64 {
-	s.mu.RLock()
-	defer s.mu.RUnlock()
-	return int64(len(s.changes))
 }

@@ -3,10 +3,15 @@ package store
 import (
 	"context"
 	"database/sql"
+	"errors"
 	"fmt"
-	"project-sentinel/internal/cleanup"
 	"strings"
 	"sync"
+
+	"modernc.org/sqlite"
+	sqlite3 "modernc.org/sqlite/lib"
+
+	"project-sentinel/internal/cleanup"
 )
 
 // StatementCache caches prepared statements thread-safely across store operations.
@@ -178,4 +183,63 @@ func PlanUsesIndex(planLines []string, indexName string) bool {
 		}
 	}
 	return false
+}
+
+// IsSQLiteFull reports whether err represents a disk-full condition (SQLITE_FULL).
+func IsSQLiteFull(err error) bool {
+	if err == nil {
+		return false
+	}
+	type coder interface {
+		Code() int
+	}
+	var ce coder
+	if errors.As(err, &ce) {
+		if ce.Code()&0xff == sqlite3.SQLITE_FULL {
+			return true
+		}
+	}
+	var se *sqlite.Error
+	if errors.As(err, &se) {
+		code := se.Code() & 0xff
+		if code == sqlite3.SQLITE_FULL {
+			return true
+		}
+	}
+	msg := strings.ToLower(err.Error())
+	return strings.Contains(msg, "sqlite_full") ||
+		strings.Contains(msg, "database or disk is full") ||
+		strings.Contains(msg, "disk full")
+}
+
+// IsSQLiteReadOnly reports whether err represents a read-only database condition (SQLITE_READONLY).
+func IsSQLiteReadOnly(err error) bool {
+	if err == nil {
+		return false
+	}
+	type coder interface {
+		Code() int
+	}
+	var ce coder
+	if errors.As(err, &ce) {
+		if ce.Code()&0xff == sqlite3.SQLITE_READONLY {
+			return true
+		}
+	}
+	var se *sqlite.Error
+	if errors.As(err, &se) {
+		code := se.Code() & 0xff
+		if code == sqlite3.SQLITE_READONLY {
+			return true
+		}
+	}
+	msg := strings.ToLower(err.Error())
+	return strings.Contains(msg, "sqlite_readonly") ||
+		strings.Contains(msg, "attempt to write a readonly database") ||
+		strings.Contains(msg, "readonly")
+}
+
+// IsStorageExhausted reports whether err is due to disk-full (SQLITE_FULL) or read-only (SQLITE_READONLY) constraints.
+func IsStorageExhausted(err error) bool {
+	return IsSQLiteFull(err) || IsSQLiteReadOnly(err)
 }

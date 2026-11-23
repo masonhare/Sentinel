@@ -2,12 +2,79 @@ package portal
 
 import (
 	"bytes"
+	"context"
 	"crypto/tls"
+	"database/sql"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"testing"
 )
+
+func TestLocalLegacyHandoffPreservesPairingAndRejectsRemoteOrWrongSource(t *testing.T) {
+	s := openTest(t)
+	u := registerTest(t, s, "legacy@example.test")
+	ws := own(t, s, u)
+	key, err := s.Pair(context.Background(), ws)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err = s.db.Exec(`UPDATE portal_collectors SET source='saved-source' WHERE workspace=?`, ws); err != nil {
+		t.Fatal(err)
+	}
+	dir := t.TempDir()
+	if err = os.WriteFile(filepath.Join(dir, "collector-key.txt"), []byte(key), 0600); err != nil {
+		t.Fatal(err)
+	}
+	db, err := sql.Open("sqlite", filepath.Join(dir, "collector.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	if _, err = db.Exec(`CREATE TABLE portal_sender_state(id INTEGER PRIMARY KEY,payload TEXT); INSERT INTO portal_sender_state VALUES(1,'{"Source":"saved-source"}')`); err != nil {
+		t.Fatal(err)
+	}
+	h := New(s, nil, http.NotFoundHandler())
+	h.LegacyCollectorDirectory = dir
+	b := logged(t, s, u)
+	call := func(remote string) *httptest.ResponseRecorder {
+		r := httptest.NewRequest("POST", "https://server.test/api/portal/client-collector", bytes.NewBufferString(`{"recoverLocal":true}`))
+		r.RemoteAddr = remote
+		r.TLS = &tls.ConnectionState{}
+		r.AddCookie(b.cookie)
+		r.Header.Set("Origin", "https://server.test")
+		r.Header.Set("Content-Type", "application/json")
+		r.Header.Set("X-Sentinel-CSRF", b.csrf)
+		r.Header.Set("X-Sentinel-Workspace", ws)
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, r)
+		return w
+	}
+	if w := call("192.168.4.99:4567"); w.Code != 409 {
+		t.Fatal("remote handoff allowed", w.Code)
+	}
+	w := call("127.0.0.1:4567")
+	if w.Code != 200 {
+		t.Fatal(w.Code, w.Body.String())
+	}
+	var result map[string]string
+	_ = json.Unmarshal(w.Body.Bytes(), &result)
+	if result["localCollection"] != dir || result["credential"] != "" {
+		t.Fatal("invalid handoff response")
+	}
+	if _, err = db.Exec(`UPDATE portal_sender_state SET payload='{"Source":"different-source"}'`); err != nil {
+		t.Fatal(err)
+	}
+	if w = call("127.0.0.1:4567"); w.Code != 409 {
+		t.Fatal("wrong source accepted", w.Code)
+	}
+	var token, source string
+	if err = s.db.QueryRow(`SELECT token,source FROM portal_collectors WHERE workspace=?`, ws).Scan(&token, &source); err != nil || token != hash(key) || source != "saved-source" {
+		t.Fatal("handoff changed pairing", err)
+	}
+}
 
 func TestDesktopClientConnectsRemotelyOnlyToOwnWorkspace(t *testing.T) {
 	s := openTest(t)

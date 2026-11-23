@@ -1,6 +1,6 @@
 const capture=require('./capture.cjs');
 // Native Electron integration driver. Use only with the isolated test server.
-const {app,Menu}=require('electron');
+const {app,Menu,safeStorage}=require('electron');
 console.log('Native integration driver starting.');
 const {mkdirSync,writeFileSync,readFileSync}=require('node:fs');
 const {join}=require('node:path');
@@ -37,6 +37,17 @@ app.whenReady().then(async()=>{
   if(Menu.getApplicationMenu().items.some(item=>item.label==='Edit'))throw new Error('Edit menu still present.');
   await until(()=>win.webContents.executeJavaScript(`(async()=>{const account=await(await fetch('/api/portal/me')).json();const list=await(await fetch('/api/portal/workspaces')).json();const own=list.find(w=>w.role==='owner');return own&&own.collectionStatus==='Live collection connected';})()`),60000);
   await until(()=>win.webContents.executeJavaScript(`document.querySelector('.portal-toolbar')?.textContent.includes('Live collection connected')`));
+  if(process.env.SENTINEL_TEST_LEGACY_DIRECTORY){
+   const records=JSON.parse(safeStorage.decryptString(readFileSync(join(directory,'collector-credentials.json'))));
+   if(!Object.values(records).includes(process.env.SENTINEL_TEST_LEGACY_DIRECTORY))throw new Error('Legacy database directory was not reused.');
+   await win.webContents.executeJavaScript(`document.querySelector('button[aria-label="Settings"]').click()`);
+   await until(()=>win.webContents.executeJavaScript(`[...document.querySelectorAll('button')].some(b=>b.textContent==='Reset network data…'&&!b.disabled)`));
+   const reset=await win.webContents.executeJavaScript(`(async()=>{const me=await(await fetch('/api/portal/me')).json();const list=await(await fetch('/api/portal/workspaces')).json();const own=list.find(w=>w.role==='owner');const response=await fetch('/api/network/reset',{method:'POST',headers:{'Content-Type':'application/json','X-Sentinel-CSRF':me.csrf,'X-Sentinel-Workspace':own.id,'X-Sentinel-Reset':'network'},body:JSON.stringify({confirmation:'RESET NETWORK'})});return {ok:response.ok,body:await response.json()};})()`);
+   if(!reset.ok)throw new Error('Recovered collector reset failed: '+JSON.stringify(reset.body));
+   console.log('PASS: automatic legacy collector reuse and network reset in an isolated demo workspace.');
+   console.log('PASS: native sign-in with the existing demo database and collector credential.');
+   app.quit();return;
+  }
   await pause(1000);
   const image=await capture(win);writeFileSync(join(directory,'desktop.png'),image.toPNG());
   // Create an isolated shared workspace via the second seeded account, without changing app cookies.
