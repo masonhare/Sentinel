@@ -78,6 +78,7 @@ func run() error {
 	cert := flag.String("tls-cert", "", "TLS certificate for LAN access")
 	key := flag.String("tls-key", "", "TLS private key for LAN access")
 	desktopCredential := flag.String("desktop-credential-file", "", "launcher-managed local collector pairing file")
+	legacyCollector := flag.String("legacy-collector-directory", "", "local combined collector available for automatic desktop handoff")
 	desktopMode := flag.String("desktop-mode", "live", "launcher collection mode: live or demo")
 	demoAccounts := flag.Bool("demo-accounts", false, "initialize dedicated demo accounts; only valid with desktop-mode demo")
 	recoverEmail := flag.String("recover-account", "", "offline operator recovery; read new password from SENTINEL_RECOVERY_PASSWORD and revoke sessions")
@@ -261,6 +262,7 @@ func run() error {
 	}, files)
 	defer cleanup.Close(p)
 	p.DesktopCredentialFile = *desktopCredential
+	p.LegacyCollectorDirectory = *legacyCollector
 	p.DesktopMode = *desktopMode
 	p.DemoAccounts = *demoAccounts
 	if *lanAddress != "" {

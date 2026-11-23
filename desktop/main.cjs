@@ -3,6 +3,8 @@ const {join}=require('node:path');
 const {mkdirSync,readFileSync,writeFileSync,existsSync}=require('node:fs');
 const {serverOrigin,collectionKey,portalLink}=require('./lib/config.cjs');
 const {Collector}=require('./lib/collector.cjs');
+const {legacyCredential}=require('./lib/migrate.cjs');
+const {isLocalServer}=require('./lib/local-handoff.cjs');
 const {execFile}=require('node:child_process');
 const {promisify}=require('node:util');
 const execute=promisify(execFile);
@@ -65,7 +67,7 @@ function credentials(){
 }
 async function request(path,body,workspace,csrf){
  const response=await win.webContents.session.fetch(config.server+path,{method:body===undefined?'GET':'POST',credentials:'include',redirect:'error',headers:{Origin:config.server,...(body===undefined?{}:{'Content-Type':'application/json'}),...(workspace?{'X-Sentinel-Workspace':workspace}:{}),...(csrf?{'X-Sentinel-CSRF':csrf}:{})},...(body===undefined?{}:{body:JSON.stringify(body)}),signal:AbortSignal.timeout(30000)});
- const data=await response.json();if(!response.ok)throw new Error(data.error||'Sentinel server request failed.');return data;
+ const data=await response.json();if(!response.ok){const error=new Error(data.error||'Sentinel server request failed.');error.status=response.status;throw error;}return data;
 }
 async function connect(){
  if(connecting)return connecting;
@@ -75,10 +77,23 @@ async function connect(){
   if(!own)throw new Error('Your account has no owner workspace.');
   const mode=config.mode||'live';const identity=collectionKey(config.server,account.user.id,own.id,mode);
   const store=credentials();
-  const paired=await request('/api/portal/client-collector',{credential:store.records[identity]||''},own.id,account.csrf);
+  let directory=store.records[identity+':directory']||join(app.getPath('userData'),'collections',identity);
+  let paired;
+  try{paired=await request('/api/portal/client-collector',{credential:store.records[identity]||''},own.id,account.csrf);}
+  catch(error){
+   if(error.status!==409||store.records[identity]||existsSync(directory)||!await isLocalServer(config.server).catch(()=>false))throw error;
+   const recovery=await request('/api/portal/client-collector',{recoverLocal:true},own.id,account.csrf);
+   if(!recovery.localCollection)throw error;
+   const credential=legacyCredential(recovery.localCollection);
+   paired=await request('/api/portal/client-collector',{credential,existingOnly:true},own.id,account.csrf);
+   // Continue using the same SQLite source and synchronization position.
+   // Copying it would leave two independent collectors with one source identity.
+   directory=recovery.localCollection;
+   store.records[identity+':directory']=directory;
+  }
   store.records[identity]=paired.credential;store.save();
   if(quitting)throw new Error('Sentinel is closing.');
-  const options={identity,directory:join(app.getPath('userData'),'collections',identity),server:config.server,credential:paired.credential,mode,interface:config.interface};
+  const options={identity,directory,server:config.server,credential:paired.credential,mode,interface:config.interface};
   if(collectionPaused){await collector.stop();collector.options=options;}
   const status=collectionPaused?{running:false,error:'Collection is paused. Start collection from the Sentinel menu.'}:await collector.start(options);
   saveConfig({...config,active:{user:account.user.id,workspace:own.id}});
@@ -165,8 +180,8 @@ app.on('open-url',(event,url)=>{event.preventDefault();link(url);});
 async function resumeCollection(){
  if(!config?.active||collector.child||collectionPaused)return;
  try{
-  const mode=config.mode||'live';const identity=collectionKey(config.server,config.active.user,config.active.workspace,mode);const key=credentials().records[identity];
-  if(key)await collector.start({identity,directory:join(app.getPath('userData'),'collections',identity),server:config.server,credential:key,mode});
+  const mode=config.mode||'live';const identity=collectionKey(config.server,config.active.user,config.active.workspace,mode);const records=credentials().records;const key=records[identity];
+  if(key)await collector.start({identity,directory:records[identity+':directory']||join(app.getPath('userData'),'collections',identity),server:config.server,credential:key,mode});
  }catch{console.error('Local collector will retry after sign-in.');}
 }
 async function openConnection(){
