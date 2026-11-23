@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"project-sentinel/internal/core"
+	"project-sentinel/internal/store"
 )
 
 // ChangeReviewer exposes the shared finding-review contract to HTTP handlers.
@@ -82,6 +83,8 @@ func (s *Server) RegisterTriage(reviewer core.ChangeReviewer) {
 			writeJSON(w, 400, map[string]string{"error": err.Error()})
 		case errors.Is(err, context.Canceled), errors.Is(err, context.DeadlineExceeded):
 			writeJSON(w, 503, map[string]string{"error": "request canceled"})
+		case store.IsStorageExhausted(err):
+			writeJSON(w, http.StatusInsufficientStorage, map[string]string{"error": "insufficient storage: database or disk is full"})
 		case err != nil:
 			writeJSON(w, 500, map[string]string{"error": "unable to update behavioral change"})
 		default:

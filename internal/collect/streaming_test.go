@@ -4,11 +4,13 @@ import (
 	"bytes"
 	"context"
 	"encoding/binary"
+	"errors"
 	"io"
 	"net"
 	"os"
 	"path/filepath"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -524,5 +526,78 @@ func TestFlowLogCollector_ListenUDPDirectMethod(t *testing.T) {
 		}
 	case <-time.After(2 * time.Second):
 		t.Fatal("ListenUDP timed out on cancellation")
+	}
+}
+
+func TestStreamingPacketCollector_StorageExhaustionBuffersObservations(t *testing.T) {
+	pr, pw := io.Pipe()
+	defer pr.Close()
+	defer pw.Close()
+
+	mapper := NewDeviceMapper()
+	mapper.AddLocalSubnet("192.168.1.0/24")
+	mapper.MapIP("192.168.1.50", "workstation-1")
+
+	var flushCount atomic.Int32
+	var successfulFlushes atomic.Int32
+
+	flushFn := func(ctx context.Context, obs []core.Observation) error {
+		count := flushCount.Add(1)
+		if count == 1 {
+			// First flush fails with storage exhaustion
+			return errors.New("database or disk is full: sqlite_full")
+		}
+		successfulFlushes.Add(1)
+		return nil
+	}
+
+	collector, err := NewStreamingPacketCollector(
+		WithStreamingReader(pr),
+		WithStreamingDeviceMapper(mapper),
+		WithStreamingInterval(15*time.Millisecond),
+		WithStreamingFlush(flushFn),
+	)
+	if err != nil {
+		t.Fatalf("failed to create collector: %v", err)
+	}
+	defer collector.Close()
+
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+
+	if err := collector.Start(ctx); err != nil {
+		t.Fatalf("failed to start collector: %v", err)
+	}
+
+	// Write PCAP header
+	hdr := buildSyntheticPCAP(binary.LittleEndian, false, linkTypeEthernet, nil, nil)
+	if _, err := pw.Write(hdr); err != nil {
+		t.Fatalf("failed to write header: %v", err)
+	}
+
+	// Write a packet
+	pkt := makeEthernetIPv4TCP(net.ParseIP("192.168.1.50"), net.ParseIP("93.184.216.34"), 50000, 443, 64)
+	var pktBuf bytes.Buffer
+	t0 := time.Now()
+	_ = binary.Write(&pktBuf, binary.LittleEndian, uint32(t0.Unix()))
+	_ = binary.Write(&pktBuf, binary.LittleEndian, uint32(t0.Nanosecond()/1000))
+	_ = binary.Write(&pktBuf, binary.LittleEndian, uint32(len(pkt)))
+	_ = binary.Write(&pktBuf, binary.LittleEndian, uint32(len(pkt)))
+	pktBuf.Write(pkt)
+
+	if _, err := pw.Write(pktBuf.Bytes()); err != nil {
+		t.Fatalf("failed to write packet: %v", err)
+	}
+
+	// Wait across multiple flush intervals:
+	// Flush 1 will fail with sqlite_full, observations buffered back into buffer.
+	// Flush 2 will succeed, proving the capture stream survived and observations were preserved.
+	time.Sleep(60 * time.Millisecond)
+
+	if flushCount.Load() < 2 {
+		t.Fatalf("expected at least 2 flush attempts, got %d", flushCount.Load())
+	}
+	if successfulFlushes.Load() == 0 {
+		t.Fatalf("expected successful flush after storage recovered, got %d", successfulFlushes.Load())
 	}
 }

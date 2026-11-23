@@ -18,6 +18,7 @@ type CollectionDiagnostics struct {
 	CapacityRejections   uint64  `json:"capacityRejections"`
 	BufferRetries        uint64  `json:"bufferRetries"`
 	DroppedRecords       uint64  `json:"droppedRecords"`
+	MalformedPackets     uint64  `json:"malformedPackets"`
 	FlushFailures        uint64  `json:"flushFailures"`
 	BufferEntries        int     `json:"bufferEntries"`
 	BufferCapacity       int     `json:"bufferCapacity"`
@@ -44,6 +45,8 @@ type StorageDiagnostics struct {
 	VacuumStatus     string           `json:"vacuumStatus,omitempty"`
 	RetentionDays    int              `json:"retentionDays,omitempty"`
 	RetentionStatus  string           `json:"retentionStatus,omitempty"`
+	DiskExhausted    bool             `json:"diskExhausted,omitempty"`
+	Warning          string           `json:"warning,omitempty"`
 }
 
 // DispatcherDiagnostics contains notification-dispatcher counters and delivery state.

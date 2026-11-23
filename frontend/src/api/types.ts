@@ -161,6 +161,7 @@ export type ApiCollectionDiagnostics = {
   ingested: number;
   capacityRejections: number;
   droppedRecords: number;
+  malformedPackets?: number;
   flushFailures: number;
   bufferEntries: number;
   bufferCapacity: number;
@@ -186,6 +187,8 @@ export type ApiStorageDiagnostics = {
   vacuumStatus?: string;
   retentionDays?: number;
   retentionStatus?: string;
+  diskExhausted?: boolean;
+  warning?: string;
 };
 
 export type ApiDispatcherDiagnostics = {

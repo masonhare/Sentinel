@@ -1,10 +1,13 @@
 package collect
 
 import (
+	"bytes"
 	"context"
 	"encoding/binary"
 	"encoding/json"
+	"errors"
 	"io"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"sync"
@@ -373,5 +376,245 @@ func TestSupervisorOptionsAndValidation(t *testing.T) {
 	}
 	if sup.IsHealthy() {
 		t.Fatal("expected supervisor to be marked unhealthy")
+	}
+}
+
+type mockRebindableCollector struct {
+	running     atomic.Bool
+	rebinds     atomic.Uint64
+	rebindErr   error
+	rebindErrMu sync.Mutex
+}
+
+func (m *mockRebindableCollector) CollectionDiagnostics() health.CollectionDiagnostics {
+	return health.CollectionDiagnostics{
+		Running: m.running.Load(),
+	}
+}
+
+func (m *mockRebindableCollector) Rebind(ctx context.Context) error {
+	m.rebinds.Add(1)
+	m.rebindErrMu.Lock()
+	defer m.rebindErrMu.Unlock()
+	if m.rebindErr != nil {
+		return m.rebindErr
+	}
+	m.running.Store(true)
+	return nil
+}
+
+func TestSupervisorRebindRecovery(t *testing.T) {
+	col := &mockRebindableCollector{}
+	col.running.Store(true)
+
+	emitter := &mockEmitter{}
+	var logMu sync.Mutex
+	var logs []string
+
+	sup, err := NewSupervisor(
+		WithSupervisorCollector(col),
+		WithSupervisorEmitter(emitter),
+		WithSupervisorInterval(10*time.Millisecond),
+		WithSupervisorBackoff(10*time.Millisecond, 50*time.Millisecond),
+		WithSupervisorLogger(func(format string, args ...any) {
+			logMu.Lock()
+			logs = append(logs, format)
+			logMu.Unlock()
+		}),
+	)
+	if err != nil {
+		t.Fatalf("NewSupervisor failed: %v", err)
+	}
+	defer sup.Close()
+
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+
+	if err := sup.Start(ctx); err != nil {
+		t.Fatalf("sup.Start failed: %v", err)
+	}
+
+	time.Sleep(30 * time.Millisecond)
+	if emitter.count() == 0 {
+		t.Fatal("expected heartbeats initially")
+	}
+
+	// Simulate interface carrier drop (e.g. Wi-Fi drop / cable unplug)
+	col.running.Store(false)
+
+	// Wait for supervisor to detect carrier drop and trigger rebind
+	time.Sleep(60 * time.Millisecond)
+
+	status := sup.Status()
+	if status.RebindAttempts == 0 {
+		t.Fatalf("expected RebindAttempts > 0, got %d", status.RebindAttempts)
+	}
+	if status.RebindSuccesses == 0 {
+		t.Fatalf("expected RebindSuccesses > 0, got %d", status.RebindSuccesses)
+	}
+	if !status.Healthy {
+		t.Fatal("expected supervisor to recover to healthy state after rebind")
+	}
+
+	logMu.Lock()
+	defer logMu.Unlock()
+	if len(logs) == 0 {
+		t.Fatal("expected rebind status log messages")
+	}
+}
+
+func TestSupervisorRebindLoggingThrottled(t *testing.T) {
+	col := &mockRebindableCollector{}
+	col.running.Store(false)
+	col.rebindErr = errors.New("carrier not ready")
+
+	emitter := &mockEmitter{}
+	var logCount atomic.Int32
+
+	sup, err := NewSupervisor(
+		WithSupervisorCollector(col),
+		WithSupervisorEmitter(emitter),
+		WithSupervisorInterval(5*time.Millisecond),
+		WithSupervisorBackoff(5*time.Millisecond, 20*time.Millisecond),
+		WithSupervisorLogger(func(format string, args ...any) {
+			logCount.Add(1)
+		}),
+	)
+	if err != nil {
+		t.Fatalf("NewSupervisor failed: %v", err)
+	}
+	defer sup.Close()
+
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+
+	if err := sup.Start(ctx); err != nil {
+		t.Fatalf("sup.Start failed: %v", err)
+	}
+
+	// Run for 100ms with fast backoff
+	time.Sleep(100 * time.Millisecond)
+
+	count := logCount.Load()
+	// Should be throttled (at most once every 3s in normal operation, so in 100ms it should be very few, at most 1 or 2)
+	if count > 3 {
+		t.Fatalf("expected throttled log count <= 3, got %d", count)
+	}
+}
+
+func makeSampleTCPPacket(srcIP, dstIP net.IP, srcPort, dstPort uint16, payloadLen int) []byte {
+	eth := make([]byte, 14)
+	copy(eth[0:6], []byte{0x00, 0x11, 0x22, 0x33, 0x44, 0x55})
+	copy(eth[6:12], []byte{0x66, 0x77, 0x88, 0x99, 0xaa, 0xbb})
+	binary.BigEndian.PutUint16(eth[12:14], 0x0800) // IPv4
+
+	ipLen := 20 + 20 + payloadLen
+	ip := make([]byte, 20)
+	ip[0] = 0x45
+	binary.BigEndian.PutUint16(ip[2:4], uint16(ipLen))
+	ip[9] = 6 // TCP
+	copy(ip[12:16], srcIP.To4())
+	copy(ip[16:20], dstIP.To4())
+
+	tcp := make([]byte, 20)
+	binary.BigEndian.PutUint16(tcp[0:2], srcPort)
+	binary.BigEndian.PutUint16(tcp[2:4], dstPort)
+	tcp[12] = 0x50
+
+	payload := make([]byte, payloadLen)
+
+	var full []byte
+	full = append(full, eth...)
+	full = append(full, ip...)
+	full = append(full, tcp...)
+	full = append(full, payload...)
+	return full
+}
+
+func TestStreamingPacketCollector_RebindIntegration(t *testing.T) {
+	var mu sync.Mutex
+	var currentPW *io.PipeWriter
+
+	opener := func(ctx context.Context) (io.Reader, error) {
+		pr, pw := io.Pipe()
+		mu.Lock()
+		currentPW = pw
+		mu.Unlock()
+
+		// Write PCAP header immediately so decoder is ready
+		hdr := buildSyntheticPCAP(binary.LittleEndian, false, linkTypeEthernet, nil, nil)
+		go func() {
+			_, _ = pw.Write(hdr)
+		}()
+		return pr, nil
+	}
+
+	var flushedObs []core.Observation
+	var flushMu sync.Mutex
+
+	col, err := NewStreamingPacketCollector(
+		WithStreamingReaderOpener(opener),
+		WithStreamingInterval(10*time.Millisecond),
+		WithStreamingFlush(func(ctx context.Context, obs []core.Observation) error {
+			flushMu.Lock()
+			flushedObs = append(flushedObs, obs...)
+			flushMu.Unlock()
+			return nil
+		}),
+	)
+	if err != nil {
+		t.Fatalf("NewStreamingPacketCollector failed: %v", err)
+	}
+	defer col.Close()
+
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+
+	if err := col.Start(ctx); err != nil {
+		t.Fatalf("col.Start failed: %v", err)
+	}
+
+	time.Sleep(30 * time.Millisecond)
+
+	// Simulate interface drop by closing pipe writer
+	mu.Lock()
+	if currentPW != nil {
+		_ = currentPW.Close()
+	}
+	mu.Unlock()
+
+	time.Sleep(30 * time.Millisecond)
+
+	// Call Rebind to recover
+	if err := col.Rebind(ctx); err != nil {
+		t.Fatalf("col.Rebind failed: %v", err)
+	}
+
+	// Write a packet on the new pipe
+	time.Sleep(20 * time.Millisecond)
+	pkt := makeSampleTCPPacket(net.ParseIP("192.168.1.10"), net.ParseIP("93.184.216.34"), 50000, 443, 64)
+	var pktBuf bytes.Buffer
+	t0 := time.Now()
+	_ = binary.Write(&pktBuf, binary.LittleEndian, uint32(t0.Unix()))
+	_ = binary.Write(&pktBuf, binary.LittleEndian, uint32(t0.Nanosecond()/1000))
+	_ = binary.Write(&pktBuf, binary.LittleEndian, uint32(len(pkt)))
+	_ = binary.Write(&pktBuf, binary.LittleEndian, uint32(len(pkt)))
+	pktBuf.Write(pkt)
+
+	mu.Lock()
+	pw := currentPW
+	mu.Unlock()
+	if pw != nil {
+		_, _ = pw.Write(pktBuf.Bytes())
+	}
+
+	time.Sleep(50 * time.Millisecond)
+
+	flushMu.Lock()
+	count := len(flushedObs)
+	flushMu.Unlock()
+
+	if count == 0 {
+		t.Fatalf("expected observations after rebind recovery, got %d", count)
 	}
 }
