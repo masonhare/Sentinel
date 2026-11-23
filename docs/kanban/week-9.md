@@ -97,7 +97,6 @@ This milestone targets seven core dimensions of system excellence:
 | ID | Priority | Task | Outcome |
 | --- | --- | --- | --- |
 | W9-01 | Highest | Frontend Bundle Optimization, Code-Splitting, & Asset Polishing | Code-splitting with `React.lazy` for heavy views, eliminating Vite chunk warnings; vendor bundle tree-shaking; smooth skeleton loaders preventing layout shifts. |
-| W9-03 | High | Edge Case Resilience, Interface Reconnection, & Failure Recovery | Automatic recovery from network interface drops and sleep/wake cycles; defensive parsing of corrupted/truncated PCAP frames; graceful handling of disk-full storage. |
 | W9-04 | High | UI Copy Harmonization, Micro-Interactions, & Deep Accessibility Audit | Consistent terminology across all views; contextual protocol/evidence tooltips; complete WCAG 2.1 AA keyboard navigation, focus management, and screen-reader audit. |
 
 ## Ready
@@ -112,6 +111,7 @@ None
 
 | ID | Priority | Task | Outcome |
 | --- | --- | --- | --- |
+| W9-03 | High | Edge Case Resilience, Interface Reconnection, & Failure Recovery | Complete. Automatic bounded exponential backoff and rebinding on socket drop/sleep-wake; defensive PCAP decoder supporting standard Ethernet, loopback, raw IP, Linux Cooked v1 (SLL) and Cooked v2 (SLL2) with bounds-checked truncation handling; telemetry MalformedPackets diagnostics counter; SQLite SQLITE_FULL/SQLITE_READONLY detection with in-memory fallback buffering, HTTP 507 Insufficient Storage responses, and storage diagnostics telemetry warnings; unit and chaos test suite passing with zero regressions. |
 | W9-06 | Medium | Codebase Hygiene, Dead Code Retirement, & Static Analysis Hardening | Complete for final-demo scope. Shared netutil/timeutil helpers and boundary tests; retired direct-backend launcher helpers; 139 unused CSS rules removed; typed exhaustive-switch/no-any/hook lint with zero warnings; go vet and regression checks passed. Pinned production error-return and exported-comment audits also pass. |
 | W9-07 | Low | Operational Troubleshooting Matrix, Packaging Verification, & Final Polish | Complete for local final-demo verification. Troubleshooting guide, shared Windows/Linux launch paths, process cleanup, non-root AMD64/ARM64 packaging and repeatable Week 9 release reports. Public distribution requires a reviewed clean checkout and a chosen project license; physical Linux/Pi capture is not claimed. |
 | W9-05 | Medium | CLI Suite Ergonomics, Terminal Formatting, & Operator Diagnostics | Complete. Shared help/version/config/JSON/verbose conventions, scoped database aliases, terminal/no-color diagnostics, measured progress and consistent process exit codes across the five original tools. Full uncached backend regression and static checks passed; live databases were not pruned. |
@@ -196,19 +196,21 @@ Files expected:
 
 ### W9-03 task details
 
+**Status:** Complete. Bounded exponential backoff and interface rebinding on socket drop/sleep-wake; defensive PCAP decoder supporting standard Ethernet, loopback, raw IP, Linux Cooked v1 (SLL) and Cooked v2 (SLL2) with bounds-checked truncation handling; telemetry MalformedPackets diagnostics counter; SQLite SQLITE_FULL/SQLITE_READONLY detection with in-memory fallback buffering, HTTP 507 Insufficient Storage responses, and storage diagnostics telemetry warnings; unit and chaos test suite passing with zero regressions.
+
 Description: Harden network collection adapters, packet decoders, and storage layers against real-world edge cases including network interface disconnects, OS sleep/wake cycles, corrupted PCAP headers, and disk-full errors.
 
 Acceptance criteria:
-- Interface disconnect and sleep/wake resilience:
-  - When the monitored physical network interface temporarily loses carrier signal (e.g. Wi-Fi reconnection, laptop lid close/open, or cable re-plug), the collector supervisor detects socket EOF or interface read errors, enters a bounded retry backoff, and automatically rebinds when the interface becomes ready.
-  - Logs informative, throttled status messages without spamming error logs or terminating the Sentinel daemon.
-- Defensive PCAP and packet decoding:
-  - Parser gracefully handles truncated packet slices, malformed Ethernet/IP frame headers, non-standard link types (e.g., Linux Cooked v2), and invalid TCP/UDP options without panics or memory leaks.
-  - Malformed packets are counted in a dedicated diagnostics telemetry counter (`malformedPackets`) and dropped cleanly.
-- Storage edge-case resilience:
-  - Detects SQLite disk-full (`SQLITE_FULL`) and read-only (`SQLITE_READONLY`) conditions gracefully.
-  - If disk space is exhausted, gracefully buffers pending observations up to memory limits, rejects new non-critical writes with clear HTTP `507 Insufficient Storage` error responses, and warns the operator in the diagnostics telemetry endpoint.
-- Unit and chaos simulation tests verify interface reconnect recovery, malformed packet tolerance, and storage exhaustion error handling.
+- [x] Interface disconnect and sleep/wake resilience:
+  - [x] When the monitored physical network interface temporarily loses carrier signal (e.g. Wi-Fi reconnection, laptop lid close/open, or cable re-plug), the collector supervisor detects socket EOF or interface read errors, enters a bounded retry backoff, and automatically rebinds when the interface becomes ready.
+  - [x] Logs informative, throttled status messages without spamming error logs or terminating the Sentinel daemon.
+- [x] Defensive PCAP and packet decoding:
+  - [x] Parser gracefully handles truncated packet slices, malformed Ethernet/IP frame headers, non-standard link types (e.g., Linux Cooked v2), and invalid TCP/UDP options without panics or memory leaks.
+  - [x] Malformed packets are counted in a dedicated diagnostics telemetry counter (`malformedPackets`) and dropped cleanly.
+- [x] Storage edge-case resilience:
+  - [x] Detects SQLite disk-full (`SQLITE_FULL`) and read-only (`SQLITE_READONLY`) conditions gracefully.
+  - [x] If disk space is exhausted, gracefully buffers pending observations up to memory limits, rejects new non-critical writes with clear HTTP `507 Insufficient Storage` error responses, and warns the operator in the diagnostics telemetry endpoint.
+- [x] Unit and chaos simulation tests verify interface reconnect recovery, malformed packet tolerance, and storage exhaustion error handling.
 
 Files expected:
 - `internal/collect/pcap_decoder.go`
@@ -818,8 +820,9 @@ under `.sentinel/demo/`; see `docs/demo-script.md` for passwords, setup and rese
 
 These tasks extend the previously completed W9-08/W9-09/W9-10 collaboration
 foundation. They describe delivered prototype behavior, not public-cloud readiness.
-W9-01, W9-03, and W9-04 remain on the backlog: the targeted improvements below
-do not establish every bundle, failure-recovery, or WCAG criterion in those tasks.
+W9-01 and W9-04 remain on the backlog: the targeted improvements below
+do not establish every bundle or WCAG criterion in those tasks. (W9-03 was
+completed with defensive decoding, rebind backoff, and storage resilience).
 
 ### W9-11 task details — Operational Settings and Account Self-Service
 

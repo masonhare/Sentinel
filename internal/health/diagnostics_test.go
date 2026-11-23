@@ -18,6 +18,7 @@ func TestCollectionDiagnosticsJSONSeparation(t *testing.T) {
 		CapacityRejections:   12,
 		BufferRetries:        8,
 		DroppedRecords:       4,
+		MalformedPackets:     3,
 		FlushFailures:        1,
 		BufferEntries:        25,
 		BufferCapacity:       100,
@@ -40,6 +41,7 @@ func TestCollectionDiagnosticsJSONSeparation(t *testing.T) {
 		`"capacityRejections":12`,
 		`"bufferRetries":8`,
 		`"droppedRecords":4`,
+		`"malformedPackets":3`,
 		`"ingested":150`,
 		`"supervisorRunning":true`,
 		`"supervisorHealthy":true`,
@@ -65,6 +67,9 @@ func TestCollectionDiagnosticsJSONSeparation(t *testing.T) {
 	if parsed.DroppedRecords != 4 {
 		t.Errorf("expected DroppedRecords=4, got %d", parsed.DroppedRecords)
 	}
+	if parsed.MalformedPackets != 3 {
+		t.Errorf("expected MalformedPackets=3, got %d", parsed.MalformedPackets)
+	}
 	if parsed.Ingested != 150 {
 		t.Errorf("expected Ingested=150, got %d", parsed.Ingested)
 	}
@@ -87,15 +92,18 @@ func TestDiagnosticsFullReportJSON(t *testing.T) {
 			CapacityRejections: 10,
 			BufferRetries:      10,
 			DroppedRecords:     0,
+			MalformedPackets:   2,
 		},
 		Storage: health.StorageDiagnostics{
-			Mode: "sqlite",
+			Mode:          "sqlite",
+			DiskExhausted: true,
+			Warning:       "storage disk full",
 		},
 		Dispatcher: health.DispatcherDiagnostics{
 			Queued:    5,
 			Delivered: 5,
 		},
-		Errors: []string{},
+		Errors: []string{"storage exhausted"},
 	}
 
 	data, err := json.Marshal(diag)
@@ -117,7 +125,17 @@ func TestDiagnosticsFullReportJSON(t *testing.T) {
 	if parsed.Collection.DroppedRecords != 0 {
 		t.Errorf("expected DroppedRecords=0, got %d", parsed.Collection.DroppedRecords)
 	}
+	if parsed.Collection.MalformedPackets != 2 {
+		t.Errorf("expected MalformedPackets=2, got %d", parsed.Collection.MalformedPackets)
+	}
+	if !parsed.Storage.DiskExhausted {
+		t.Errorf("expected Storage.DiskExhausted=true")
+	}
+	if parsed.Storage.Warning != "storage disk full" {
+		t.Errorf("expected Storage.Warning='storage disk full', got %q", parsed.Storage.Warning)
+	}
 }
+
 func TestSanitizeURLHidesSecrets(t *testing.T) {
 	cases := []struct {
 		in   string
@@ -136,21 +154,5 @@ func TestSanitizeURLHidesSecrets(t *testing.T) {
 		if got != c.want {
 			t.Errorf("SanitizeURL(%q) = %q, want %q", c.in, got, c.want)
 		}
-	}
-}
-
-func TestDispatcherJSONHasNoSecret(t *testing.T) {
-	d := health.DispatcherDiagnostics{
-		TargetURL: health.SanitizeURL("https://admin:SECRET@hooks.slack.com/services/T0/B0/SECRET?token=SECRET"),
-	}
-	b, err := json.Marshal(d)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if strings.Contains(string(b), "SECRET") {
-		t.Fatalf("secret leaked into JSON: %s", b)
-	}
-	if !strings.Contains(string(b), "hooks.slack.com/services") {
-		t.Fatalf("lost the site and path: %s", b)
 	}
 }

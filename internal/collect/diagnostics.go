@@ -67,6 +67,7 @@ func (s *StreamingPacketCollector) CollectionDiagnostics() health.CollectionDiag
 	r.Running = running
 	r.Unit = "attributed_packets"
 	r.FlushFailures = s.collector.flushFailures.Load()
+	r.MalformedPackets = s.MalformedPackets()
 	return r
 }
 

@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"project-sentinel/internal/core"
+	"project-sentinel/internal/store"
 )
 
 // StreamStarter is implemented by collectors that run a continuous streaming
@@ -103,6 +104,14 @@ func NewStreamingBuffer(maxEntries int) *StreamingBuffer {
 	}
 }
 
+// NewWindowedStreamingBuffer preserves separate measurement buckets while
+// using the same bounded aggregation and loss accounting as packet ingestion.
+func NewWindowedStreamingBuffer(maxEntries int, bucketWidth time.Duration) *StreamingBuffer {
+	b := NewStreamingBuffer(maxEntries)
+	b.bucketWidth = bucketWidth
+	return b
+}
+
 // Add incorporates an observation into the active measurement interval.
 // Returns false if the buffer has reached capacity and requires an immediate flush.
 func (b *StreamingBuffer) Add(obs core.Observation) bool {
@@ -124,77 +133,69 @@ func (b *StreamingBuffer) Add(obs core.Observation) bool {
 			b.dropped++
 			return false
 		}
-		entry = &streamingVal{
-			observedAt: obs.ObservedAt,
+		b.aggregates[key] = &streamingVal{
+			bytes:       obs.Bytes,
+			connections: obs.Connections,
+			observedAt:  obs.ObservedAt,
 		}
-		b.aggregates[key] = entry
+		b.accepted++
+		return true
 	}
 
 	entry.bytes += obs.Bytes
-	b.accepted++
 	entry.connections += obs.Connections
 	if obs.ObservedAt.After(entry.observedAt) {
 		entry.observedAt = obs.ObservedAt
 	}
+	b.accepted++
 	return true
 }
 
-// NewWindowedStreamingBuffer preserves separate measurement buckets while
-// using the same bounded aggregation and loss accounting as packet ingestion.
-func NewWindowedStreamingBuffer(maxEntries int, bucketWidth time.Duration) *StreamingBuffer {
-	b := NewStreamingBuffer(maxEntries)
-	b.bucketWidth = bucketWidth
-	return b
-}
-
-// Dropped returns the cumulative number of observations rejected due to capacity limits.
+// Dropped returns the number of observation events rejected because maxEntries was exceeded.
 func (b *StreamingBuffer) Dropped() uint64 {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	return b.dropped
 }
 
-// CapacityRejections returns the raw count of capacity rejection events.
+// Accepted returns the number of observation events successfully incorporated into the buffer.
+func (b *StreamingBuffer) Accepted() uint64 {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.accepted
+}
+
+// BufferRetries returns transient backpressure events that were recovered after a flush.
+func (b *StreamingBuffer) BufferRetries() uint64 {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.retries
+}
+
+// DroppedRecords returns permanent observation losses due to the capacity ceiling.
+func (b *StreamingBuffer) DroppedRecords() uint64 {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.discarded
+}
+
+// CapacityRejections returns the raw count of buffer capacity limit rejections.
 func (b *StreamingBuffer) CapacityRejections() uint64 {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	return b.dropped
 }
 
-// Retries returns the count of capacity rejections successfully recovered after a flush.
-func (b *StreamingBuffer) Retries() uint64 {
-	b.mu.Lock()
-	defer b.mu.Unlock()
-	return b.retries
-}
-
-// BufferRetries is an alias for Retries.
-func (b *StreamingBuffer) BufferRetries() uint64 {
-	return b.Retries()
-}
-
-// Discarded returns the count of observations permanently lost due to persistent capacity ceilings.
-func (b *StreamingBuffer) Discarded() uint64 {
-	b.mu.Lock()
-	defer b.mu.Unlock()
-	return b.discarded
-}
-
-// DroppedRecords returns permanent observation losses due to the capacity ceiling.
-func (b *StreamingBuffer) DroppedRecords() uint64 {
-	return b.Discarded()
-}
-
-// ResetDropped resets the dropped observation counter.
-func (b *StreamingBuffer) ResetDropped() {
-	b.mu.Lock()
-	defer b.mu.Unlock()
-	b.dropped = 0
-}
-
-// Cap returns the maximum capacity ceiling (maxEntries).
+// Cap returns the maximum capacity of the buffer.
 func (b *StreamingBuffer) Cap() int {
 	return b.maxEntries
+}
+
+// ResetDropped clears the dropped counter.
+func (b *StreamingBuffer) ResetDropped() {
+	b.mu.Lock()
+	b.dropped = 0
+	b.mu.Unlock()
 }
 
 // Compact opportunistically compacts the buffer and releases unused heap capacity
@@ -341,6 +342,14 @@ func (c *PacketCollector) streamInternal(ctx context.Context, r io.Reader, inter
 		if flush != nil {
 			if err := flush(flushCtx, batch); err != nil {
 				c.flushFailures.Add(1)
+				// Storage edge case: if disk is exhausted or database is read-only,
+				// gracefully buffer pending observations back up to maxEntries.
+				if store.IsStorageExhausted(err) {
+					for _, obs := range batch {
+						buffer.Add(obs)
+					}
+					return err
+				}
 				select {
 				case flushErrors <- err:
 				default:
@@ -468,6 +477,18 @@ func WithStreamingReader(r io.Reader) StreamingPacketOption {
 	}
 }
 
+// WithStreamingReaderOpener configures a dynamic reader provider for stream rebinding / reconnects.
+func WithStreamingReaderOpener(opener func(ctx context.Context) (io.Reader, error)) StreamingPacketOption {
+	return func(s *StreamingPacketCollector) {
+		s.readerOpener = opener
+	}
+}
+
+// WithStreamingRebind is an alias for WithStreamingReaderOpener.
+func WithStreamingRebind(opener func(ctx context.Context) (io.Reader, error)) StreamingPacketOption {
+	return WithStreamingReaderOpener(opener)
+}
+
 // EnableLiveMetadata preserves fixed time boundaries and emits passive context.
 // Configure before Start; the callback must not retain packet byte buffers.
 func (s *StreamingPacketCollector) EnableLiveMetadata(observer func(PacketContext)) {
@@ -537,15 +558,17 @@ func WithStreamingMaxEntries(n int) StreamingPacketOption {
 // StreamingPacketCollector manages continuous streaming packet capture from pipes,
 // sockets, or growing files, buffering observations and flushing periodically.
 type StreamingPacketCollector struct {
-	reader      io.Reader
-	filePath    string
-	mapper      *DeviceMapper
-	interval    time.Duration
-	maxEntries  int
-	tailGrowing bool
-	flush       func(context.Context, []core.Observation) error
-	buffer      *StreamingBuffer
-	collector   *PacketCollector
+	reader       io.Reader
+	filePath     string
+	readerOpener func(ctx context.Context) (io.Reader, error)
+	parentCtx    context.Context
+	mapper       *DeviceMapper
+	interval     time.Duration
+	maxEntries   int
+	tailGrowing  bool
+	flush        func(context.Context, []core.Observation) error
+	buffer       *StreamingBuffer
+	collector    *PacketCollector
 
 	mu      sync.Mutex
 	running bool
@@ -571,6 +594,14 @@ func NewStreamingPacketCollector(opts ...StreamingPacketOption) (*StreamingPacke
 	return s, nil
 }
 
+// MalformedPackets returns the count of malformed packets detected and cleanly dropped.
+func (s *StreamingPacketCollector) MalformedPackets() uint64 {
+	if s == nil || s.collector == nil {
+		return 0
+	}
+	return s.collector.MalformedPackets()
+}
+
 // Start begins continuous background reading and periodic flushing.
 func (s *StreamingPacketCollector) Start(ctx context.Context) error {
 	s.mu.Lock()
@@ -579,6 +610,7 @@ func (s *StreamingPacketCollector) Start(ctx context.Context) error {
 		return nil
 	}
 
+	s.parentCtx = ctx
 	streamCtx, cancel := context.WithCancel(ctx)
 	s.cancel = cancel
 	s.running = true
@@ -598,16 +630,29 @@ func (s *StreamingPacketCollector) Start(ctx context.Context) error {
 		}
 		reader = f
 		s.closer = f
+	} else if s.readerOpener != nil {
+		r, err := s.readerOpener(ctx)
+		if err != nil {
+			s.running = false
+			s.mu.Unlock()
+			cancel()
+			return fmt.Errorf("open packet stream reader: %w", err)
+		}
+		reader = r
+		if c, ok := r.(io.Closer); ok {
+			s.closer = c
+		}
 	} else {
 		s.running = false
 		s.mu.Unlock()
 		cancel()
-		return errors.New("streaming packet collector requires an input reader or file path")
+		return errors.New("streaming packet collector requires an input reader, file path, or reader opener")
 	}
 
 	if closer, ok := reader.(io.Closer); ok && s.closer == nil {
 		s.closer = closer
 	}
+	s.reader = reader
 	s.mu.Unlock()
 
 	go func() {
@@ -625,7 +670,71 @@ func (s *StreamingPacketCollector) Start(ctx context.Context) error {
 			return nil
 		})
 		s.mu.Lock()
+		s.running = false
+		if err != nil && !errors.Is(err, context.Canceled) {
+			s.err = err
+		}
+		s.mu.Unlock()
+	}()
+
+	return nil
+}
+
+// Rebind re-establishes a dropped capture stream by invoking the configured reader opener.
+func (s *StreamingPacketCollector) Rebind(ctx context.Context) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	if s.readerOpener == nil {
+		return errors.New("no reader opener configured for rebind")
+	}
+
+	if s.closer != nil {
+		_ = s.closer.Close()
+		s.closer = nil
+	}
+
+	newReader, err := s.readerOpener(ctx)
+	if err != nil {
 		s.err = err
+		s.running = false
+		return err
+	}
+
+	if c, ok := newReader.(io.Closer); ok {
+		s.closer = c
+	}
+	s.reader = newReader
+
+	if s.cancel != nil {
+		s.cancel()
+	}
+
+	streamCtx, cancel := context.WithCancel(ctx)
+	s.cancel = cancel
+	s.running = true
+	s.err = nil
+	s.done = make(chan struct{})
+
+	reader := newReader
+	go func() {
+		defer close(s.done)
+		err := s.collector.streamInternal(streamCtx, reader, s.interval, s.tailGrowing, s.maxEntries, func(fCtx context.Context, obs []core.Observation) error {
+			if s.flush != nil {
+				if err := s.flush(fCtx, obs); err != nil {
+					return err
+				}
+			}
+			for _, o := range obs {
+				s.buffer.Add(o)
+			}
+			return nil
+		})
+		s.mu.Lock()
+		s.running = false
+		if err != nil && !errors.Is(err, context.Canceled) {
+			s.err = err
+		}
 		s.mu.Unlock()
 	}()
 

@@ -24,6 +24,8 @@ func (a *App) Diagnostics(ctx context.Context) (health.Diagnostics, error) {
 		r.Storage, err = s.StorageDiagnostics(ctx)
 		if err != nil {
 			r.Errors = append(r.Errors, "Storage telemetry unavailable")
+		} else if r.Storage.DiskExhausted {
+			r.Errors = append(r.Errors, "Storage exhausted: disk full or database read-only; writes rejected")
 		}
 	}
 	for _, s := range []any{a.baselineStore, a.changeStore, a.liveLearning} {

@@ -12,6 +12,7 @@ import (
 
 	"project-sentinel/internal/discovery"
 	"project-sentinel/internal/learning"
+	"project-sentinel/internal/store"
 )
 
 // RegisterLearning adds live-learning and device-identity control endpoints.
@@ -113,9 +114,14 @@ func (s *Server) RegisterLearning(service *learning.Service, token string, clock
 		writeJSON(w, 200, map[string]bool{"ok": true})
 	})
 }
+
 func learningFailure(w http.ResponseWriter, err error) {
 	if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
 		writeJSON(w, 503, map[string]string{"error": "learning request canceled"})
+		return
+	}
+	if store.IsStorageExhausted(err) {
+		writeJSON(w, http.StatusInsufficientStorage, map[string]string{"error": "insufficient storage: database or disk is full"})
 		return
 	}
 	if errors.Is(err, learning.ErrConflict) || errors.Is(err, learning.ErrInsufficient) {

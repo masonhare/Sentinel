@@ -9,6 +9,8 @@ import (
 	"net/url"
 	"strings"
 	"time"
+
+	"project-sentinel/internal/store"
 )
 
 // NetworkResetFunc clears active collection history and returns its cutover time.
@@ -68,6 +70,10 @@ func (s *Server) RegisterNetworkReset(reset NetworkResetFunc, available bool) {
 		}
 		cutoff, err := reset(r.Context(), time.Now().UTC())
 		if err != nil {
+			if store.IsStorageExhausted(err) {
+				writeJSON(w, http.StatusInsufficientStorage, map[string]string{"error": "insufficient storage: database or disk is full"})
+				return
+			}
 			writeJSON(w, 500, map[string]string{"error": "network reset failed; refresh and check the service log"})
 			return
 		}

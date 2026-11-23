@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"project-sentinel/internal/cleanup"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	_ "modernc.org/sqlite"
@@ -16,9 +17,10 @@ import (
 // SQLiteObservationStore owns a database connection pool for observation
 // history. Call Close when finished.
 type SQLiteObservationStore struct {
-	db        *sql.DB
-	path      string
-	stmtCache *StatementCache
+	db            *sql.DB
+	path          string
+	stmtCache     *StatementCache
+	diskExhausted atomic.Bool
 }
 
 var _ core.ObservationStore = (*SQLiteObservationStore)(nil)
@@ -87,15 +89,23 @@ func OpenSQLiteObservationStore(ctx context.Context, path string) (*SQLiteObserv
 	}, nil
 }
 
-// Close closes the underlying SQLite connection pool and cached statements.
+// Close releases the statement cache and closes the database connection.
 func (s *SQLiteObservationStore) Close() error {
-	if s.db == nil {
+	if s == nil || s.db == nil {
 		return nil
 	}
 	if s.stmtCache != nil {
 		_ = s.stmtCache.Close()
 	}
 	return s.db.Close()
+}
+
+// IsDiskExhausted reports whether the observation store recently experienced a storage full or read-only error.
+func (s *SQLiteObservationStore) IsDiskExhausted() bool {
+	if s == nil {
+		return false
+	}
+	return s.diskExhausted.Load()
 }
 
 // SaveObservations validates and writes a batch in a single transaction.
@@ -109,6 +119,18 @@ func (s *SQLiteObservationStore) SaveImportedObservations(ctx context.Context, o
 }
 
 func (s *SQLiteObservationStore) saveBatch(ctx context.Context, observations []core.Observation, fingerprint string) error {
+	err := s.doSaveBatch(ctx, observations, fingerprint)
+	if err != nil {
+		if IsStorageExhausted(err) {
+			s.diskExhausted.Store(true)
+		}
+		return err
+	}
+	s.diskExhausted.Store(false)
+	return nil
+}
+
+func (s *SQLiteObservationStore) doSaveBatch(ctx context.Context, observations []core.Observation, fingerprint string) error {
 	if err := ctx.Err(); err != nil {
 		return err
 	}

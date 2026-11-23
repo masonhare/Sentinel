@@ -9,12 +9,13 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log"
 	"net/http"
-	"project-sentinel/internal/cleanup"
 	"sync"
 	"sync/atomic"
 	"time"
 
+	"project-sentinel/internal/cleanup"
 	"project-sentinel/internal/health"
 )
 
@@ -30,6 +31,13 @@ type MonitoredCollector interface {
 	CollectionDiagnostics() health.CollectionDiagnostics
 }
 
+// RebindableCollector is an optional interface implemented by collectors capable of
+// reconnecting or rebinding their underlying capture socket or interface.
+type RebindableCollector interface {
+	MonitoredCollector
+	Rebind(ctx context.Context) error
+}
+
 // SupervisorStatus describes the operational state of the capture supervisor.
 type SupervisorStatus struct {
 	Running           bool      `json:"running"`
@@ -42,6 +50,9 @@ type SupervisorStatus struct {
 	HeartbeatErrors   uint64    `json:"heartbeatErrors"`
 	Pauses            uint64    `json:"pauses"`
 	Resumptions       uint64    `json:"resumptions"`
+	RebindAttempts    uint64    `json:"rebindAttempts,omitempty"`
+	RebindSuccesses   uint64    `json:"rebindSuccesses,omitempty"`
+	Rebinding         bool      `json:"rebinding,omitempty"`
 	LastHeartbeatAt   time.Time `json:"lastHeartbeatAt,omitempty"`
 	LastError         string    `json:"lastError,omitempty"`
 }
@@ -97,16 +108,46 @@ func WithSupervisorClock(fn func() time.Time) SupervisorOption {
 	}
 }
 
+// WithSupervisorRebind attaches a custom rebind callback for interface reconnection.
+func WithSupervisorRebind(fn func(ctx context.Context) error) SupervisorOption {
+	return func(s *Supervisor) {
+		s.rebindFn = fn
+	}
+}
+
+// WithSupervisorBackoff sets the bounded retry backoff range for interface reconnection.
+func WithSupervisorBackoff(initial, max time.Duration) SupervisorOption {
+	return func(s *Supervisor) {
+		if initial > 0 {
+			s.initialBackoff = initial
+		}
+		if max >= initial {
+			s.maxBackoff = max
+		}
+	}
+}
+
+// WithSupervisorLogger sets a custom logging function for supervisor status messages.
+func WithSupervisorLogger(fn func(format string, args ...any)) SupervisorOption {
+	return func(s *Supervisor) {
+		s.logFn = fn
+	}
+}
+
 // Supervisor monitors streaming capture processes (PCAP tail or NetFlow listeners)
 // on headless Linux edge appliances and synthesizes coverage heartbeats for live
 // baseline learning and continuous drift analysis.
 type Supervisor struct {
-	collector   MonitoredCollector
-	emitter     HeartbeatEmitter
-	interval    time.Duration
-	runID       string
-	healthCheck func() bool
-	nowFn       func() time.Time
+	collector      MonitoredCollector
+	emitter        HeartbeatEmitter
+	interval       time.Duration
+	runID          string
+	healthCheck    func() bool
+	nowFn          func() time.Time
+	rebindFn       func(ctx context.Context) error
+	initialBackoff time.Duration
+	maxBackoff     time.Duration
+	logFn          func(format string, args ...any)
 
 	mu            sync.Mutex
 	emitMu        sync.Mutex
@@ -117,17 +158,26 @@ type Supervisor struct {
 	done          chan struct{}
 	lastHeartbeat time.Time
 	lastError     error
+	lastRebindLog time.Time
 
 	heartbeatsEmitted atomic.Uint64
 	heartbeatErrors   atomic.Uint64
 	pauses            atomic.Uint64
 	resumptions       atomic.Uint64
+	rebindAttempts    atomic.Uint64
+	rebindSuccesses   atomic.Uint64
+	rebinding         atomic.Bool
 }
 
 // NewSupervisor instantiates a capture supervisor.
 func NewSupervisor(opts ...SupervisorOption) (*Supervisor, error) {
 	s := &Supervisor{
-		interval: 2 * time.Second,
+		interval:       2 * time.Second,
+		initialBackoff: 100 * time.Millisecond,
+		maxBackoff:     5 * time.Second,
+		logFn: func(format string, args ...any) {
+			log.Printf(format, args...)
+		},
 		nowFn: func() time.Time {
 			return time.Now().UTC()
 		},
@@ -182,16 +232,98 @@ func (s *Supervisor) loop(ctx context.Context) {
 	ticker := time.NewTicker(s.interval)
 	defer ticker.Stop()
 
+	currentBackoff := s.initialBackoff
+	if currentBackoff <= 0 {
+		currentBackoff = 100 * time.Millisecond
+	}
+
 	for {
 		select {
 		case <-ctx.Done():
 			return
 		case <-ticker.C:
 			if s.isPipelineHealthy() {
+				if s.rebinding.Swap(false) {
+					currentBackoff = s.initialBackoff
+				}
 				_ = s.emit(ctx)
+				continue
+			}
+
+			// If unhealthy and not paused, attempt auto-rebind if supported
+			if !s.IsPaused() && s.canRebind() {
+				s.rebinding.Store(true)
+				attempt := s.rebindAttempts.Add(1)
+
+				// Throttled logging (at most once every 3 seconds)
+				now := s.nowFn()
+				s.mu.Lock()
+				shouldLog := s.lastRebindLog.IsZero() || now.Sub(s.lastRebindLog) >= 3*time.Second
+				if shouldLog {
+					s.lastRebindLog = now
+				}
+				logFn := s.logFn
+				s.mu.Unlock()
+
+				if shouldLog && logFn != nil {
+					logFn("Capture supervisor: monitored interface disconnected or socket closed; retrying with backoff (attempt %d, backoff %v)", attempt, currentBackoff)
+				}
+
+				// Bounded retry backoff wait before rebind attempt
+				select {
+				case <-ctx.Done():
+					return
+				case <-time.After(currentBackoff):
+				}
+
+				rebindErr := s.attemptRebind(ctx)
+				if rebindErr == nil {
+					s.rebindSuccesses.Add(1)
+					s.rebinding.Store(false)
+					currentBackoff = s.initialBackoff
+					if logFn != nil {
+						logFn("Capture supervisor: interface reconnected and capture rebound successfully (attempts=%d)", attempt)
+					}
+					if s.isPipelineHealthy() {
+						_ = s.emit(ctx)
+					}
+				} else {
+					// Exponential backoff capped at maxBackoff
+					currentBackoff = currentBackoff * 2
+					if currentBackoff > s.maxBackoff {
+						currentBackoff = s.maxBackoff
+					}
+				}
 			}
 		}
 	}
+}
+
+func (s *Supervisor) canRebind() bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.rebindFn != nil {
+		return true
+	}
+	if _, ok := s.collector.(RebindableCollector); ok {
+		return true
+	}
+	return false
+}
+
+func (s *Supervisor) attemptRebind(ctx context.Context) error {
+	s.mu.Lock()
+	fn := s.rebindFn
+	collector := s.collector
+	s.mu.Unlock()
+
+	if fn != nil {
+		return fn(ctx)
+	}
+	if rc, ok := collector.(RebindableCollector); ok {
+		return rc.Rebind(ctx)
+	}
+	return errors.New("no rebind handler available")
 }
 
 // isPipelineHealthy determines whether the underlying capture pipeline is operational.
@@ -331,6 +463,21 @@ func (s *Supervisor) Resumptions() uint64 {
 	return s.resumptions.Load()
 }
 
+// RebindAttempts returns the number of rebind retry cycles attempted.
+func (s *Supervisor) RebindAttempts() uint64 {
+	return s.rebindAttempts.Load()
+}
+
+// RebindSuccesses returns the number of successful rebind operations.
+func (s *Supervisor) RebindSuccesses() uint64 {
+	return s.rebindSuccesses.Load()
+}
+
+// IsRebinding reports whether the supervisor is actively waiting to rebind after an interface drop.
+func (s *Supervisor) IsRebinding() bool {
+	return s.rebinding.Load()
+}
+
 // RunID returns the active capture run identifier.
 func (s *Supervisor) RunID() string {
 	s.mu.Lock()
@@ -367,6 +514,9 @@ func (s *Supervisor) Status() SupervisorStatus {
 		HeartbeatErrors:   s.heartbeatErrors.Load(),
 		Pauses:            s.pauses.Load(),
 		Resumptions:       s.resumptions.Load(),
+		RebindAttempts:    s.rebindAttempts.Load(),
+		RebindSuccesses:   s.rebindSuccesses.Load(),
+		Rebinding:         s.rebinding.Load(),
 		LastHeartbeatAt:   s.lastHeartbeat,
 		LastError:         errStr,
 	}
@@ -381,6 +531,7 @@ func (s *Supervisor) Close() error {
 	}
 	cancel := s.cancel
 	done := s.done
+	s.running = false
 	s.mu.Unlock()
 
 	if cancel != nil {
