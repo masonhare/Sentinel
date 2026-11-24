@@ -180,7 +180,11 @@ development build numbers, not separate documented releases.
 Use `.\start-server.cmd --demo-seed` for a separate simulated deployment, then build
 the app with that server configuration. Demo passwords are stored locally under
 `.sentinel/demo/portal/demo-accounts.json`. Real and demo accounts/data stay separate;
-fictional demo addresses do not provide real inboxes. See the [demo guide](docs/demo-script.md).
+all demo emails are simulated, even when real sender credentials are configured.
+View report/test previews in **Settings > Email activity > Demo outbox**.
+Full email files, including password-reset links, are saved only on the server
+computer under `.sentinel/demo/portal/demo-mail/`. No real inbox is required.
+See the [demo guide](docs/demo-script.md).
 
 The older `.\start.cmd` combines server and collector startup. Use the separate
 server and installed app for the current architecture. Linux/container/edge tools

@@ -66,7 +66,11 @@ func (s *Server) passwordRecovery(w http.ResponseWriter, r *http.Request) bool {
 				return true
 			}
 		}
-		jsonReply(w, 200, map[string]string{"message": recoveryNotice})
+		notice := recoveryNotice
+		if s.demoEmail() {
+			notice = "Demo mode: if this account exists, a reset email preview will be saved in the server computer's demo-mail folder. No email will be sent."
+		}
+		jsonReply(w, 200, map[string]string{"message": notice})
 		return true
 	}
 	var req struct {
@@ -176,7 +180,7 @@ func (e *EmailService) deliverPasswordReset(ctx context.Context) bool {
 		return false
 	}
 	wire, err := e.unseal("password-reset", encrypted)
-	if err != nil || sender != e.managedSenderAddress() {
+	if err != nil || (!e.server.demoEmail() && sender != e.managedSenderAddress()) {
 		_, _ = e.server.Store.db.ExecContext(ctx, `UPDATE portal_password_resets SET state='failed',wire='' WHERE token=?`, token)
 		return true
 	}
@@ -186,8 +190,11 @@ func (e *EmailService) deliverPasswordReset(ctx context.Context) bool {
 	c := savedEmail{}
 	e.applySender(&c)
 	c.ReplyTo = c.From
-	err = e.Send(ctx, c.EmailConfig, e.senderPassword, []string{address}, []byte(wire))
+	err = e.transmit(ctx, c.EmailConfig, e.senderPassword, []string{address}, []byte(wire))
 	state := "sent"
+	if e.server.demoEmail() {
+		state = "simulated"
+	}
 	if err != nil {
 		state = "failed"
 		var failure *MailFailure

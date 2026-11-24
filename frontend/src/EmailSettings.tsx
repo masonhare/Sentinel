@@ -11,7 +11,7 @@ type Config = {
   minimum: string; cooldownMinutes: number; hourlyLimit: number; digestSchedule: string;
   auditSchedule: string; hourUTC: number; weekdayUTC: number; auditHours: number;
 };
-type Settings = { config: Config; senderReady: boolean; nextDigest: number; nextAudit: number; scheduleError?: string };
+type Settings = { demoMail?: boolean; config: Config; senderReady: boolean; nextDigest: number; nextAudit: number; scheduleError?: string };
 type Delivery = { id: string; kind: string; finding: string; state: string; recipients: string[]; subject: string; created: number; attempts: number; error: string };
 type Outcome = { finding: string; risk: string; outcome: string; reason: string };
 type ReportSend = {id?:string;state:string;recipient:string;start:string;end:string;message:string;includeInvitation:boolean;replyTo:string;from:string;error?:string};
@@ -76,6 +76,7 @@ export default function EmailSettings({ networkName }: { networkName?: string } 
   const [config, setConfig] = useState<Config>();
   const [workInbox, setWorkInbox] = useState(true);
   const [setupOpen, setSetupOpen] = useState(true);
+  const [preview,setPreview]=useState<{subject:string;to:string;text:string;attachments:string[]}>();
   const [history, setHistory] = useState<Delivery[]>([]);
   const [outcomes, setOutcomes] = useState<Outcome[]>([]);
   const [error, setError] = useState("");
@@ -116,8 +117,8 @@ export default function EmailSettings({ networkName }: { networkName?: string } 
   const senderReady = !!settings?.senderReady;
   const auditReady = senderReady && ready && !!settings?.config.auditEnabled && !!settings?.config.audits.length;
   const reportState=history.find(item=>item.id===report?.id)?.state||report?.state;
-  const reportTerminal=!!reportState&&['accepted','failed','uncertain','cancelled','canceled'].includes(reportState);
-  const reportButton=reportState==='submitting'?'Sending report…':reportState==='accepted'?'Report sent':reportState==='queued'?'Queued for IT':reportState==='retry'?'Retrying delivery…':reportState==='failed'?'Delivery failed':reportState==='uncertain'?'Delivery unconfirmed':reportState==='cancelled'||reportState==='canceled'?'Delivery cancelled':reportState==='request_failed'?'Try sending again':reportState?'Sending report…':'Send report to IT';
+  const reportTerminal=!!reportState&&['accepted','simulated','failed','uncertain','cancelled','canceled'].includes(reportState);
+  const reportButton=reportState==='submitting'?(settings?.demoMail?'Creating preview…':'Sending report…'):reportState==='simulated'?'Report preview ready':reportState==='accepted'?'Report sent':reportState==='queued'?(settings?.demoMail?'Preparing preview…':'Queued for IT'):reportState==='retry'?'Retrying delivery…':reportState==='failed'?'Delivery failed':reportState==='uncertain'?'Delivery unconfirmed':reportState==='cancelled'||reportState==='canceled'?'Delivery cancelled':reportState==='request_failed'?'Try sending again':reportState?'Sending report…':settings?.demoMail?'Create report preview':'Send report to IT';
   function change<K extends keyof Config>(key: K, value: Config[K]) {
     if (!config) return;
     const next = { ...config, [key]: value };
@@ -151,7 +152,7 @@ export default function EmailSettings({ networkName }: { networkName?: string } 
       const result=await request<{ id: string;state?:string }>(kind, !snapshot ? { key: crypto.randomUUID() } : { key: auditKey, recipient:snapshot.recipient, start:snapshot.start, end:snapshot.end, message:snapshot.message, includeInvitation:snapshot.includeInvitation }, controller.current?.signal);
       if (!controller.current?.signal.aborted) {
         if(snapshot)setReport({...snapshot,id:result.id,state:result.state||'queued'});
-        else setNotice("Test email queued. Check your work inbox and the email activity below.");
+        else setNotice(settings?.demoMail?"Demo preview queued. Open it in Demo outbox below. No email will be sent.":"Test email queued. Check your work inbox and the email activity below.");
         // Queue acceptance and history refresh are separate: a failed refresh must
         // never turn an accepted request into an invitation to send a duplicate.
         void request<Delivery[]>("history",undefined,controller.current?.signal).then(value=>{if(!controller.current?.signal.aborted)setHistory(value);}).catch(()=>{});
@@ -184,7 +185,8 @@ export default function EmailSettings({ networkName }: { networkName?: string } 
     <div id="email-setup"><Panel title="Email alerts & IT reports">
       <div className="email-intro"><p>Manage notifications and send reports to IT.</p><span className={`email-setup-status ${dirty ? "pending" : ready ? "ready" : "pending"}`}>{dirty ? "Unsaved changes" : ready ? "Settings saved" : "Setup needed"}</span></div>
       {error && <p role="alert" className="notice error">{error}</p>}{notice && <p role="status" className="email-notice">{notice}</p>}
-      <p className="email-caption">Automated sender: <strong>{settings?.config.from || "sentinelnet.noreply@gmail.com"}</strong>.</p>
+      {settings?.demoMail && <p className="notice" role="status"><strong>Demo email previews</strong>. No real emails are sent, including invitations and password resets. View report previews in Email activity. Reset email files are available only on the server computer in its demo-mail folder.</p>}
+      <p className="email-caption">Automated sender: <strong>{settings?.config.from || "Not configured"}</strong>.</p>
       {!senderReady && <p role="alert" className="notice">Email delivery needs service operator setup. You can save your preferences now.</p>}
       {settings?.scheduleError && <p role="alert">{settings.scheduleError}</p>}
       <details className="email-setup-details" open={setupOpen} onToggle={e => setSetupOpen(e.currentTarget.open)}>
@@ -214,7 +216,7 @@ export default function EmailSettings({ networkName }: { networkName?: string } 
           <div className="email-save-bar"><button type="submit" className="email-primary">{busy ? "Saving..." : "Save email settings"}</button><small>{dirty ? "Save your changes before sending email." : ready ? "Settings are saved for this workspace." : "Save once to finish email setup."}</small></div>
         </fieldset></form>
       </details>
-      <div className="email-test-bar"><div><strong>Check it works</strong><p>{ready ? `Send a test to ${settings?.config.replyTo}. Then check that inbox.` : "Save the setup above, then send a test to your work inbox."}</p></div><button disabled={busy || dirty || !ready || !senderReady} onClick={() => void send("test")}>Send test email</button></div>
+      <div className="email-test-bar"><div><strong>Check it works</strong><p>{settings?.demoMail ? "Create a local preview, then open it in Email activity below." : ready ? `Send a test to ${settings?.config.replyTo}. Then check that inbox.` : "Save the setup above, then send a test to your work inbox."}</p></div><button disabled={busy || dirty || !ready || !senderReady} onClick={() => void send("test")}>{settings?.demoMail?"Create test preview":"Send test email"}</button></div>
       <details className="email-reset"><summary>Clear email setup</summary><p>Clear this workspace’s recipients and notification preferences. Sentinel’s sending account stays connected.</p><button type="button" disabled={busy} onClick={() => setResetEmail(true)}>Reset email settings...</button>
         {resetEmail && <div className="notice" role="group" aria-label="Confirm email settings reset"><p>Clear this workspace’s recipients and preferences, turn off automatic emails, and cancel emails still waiting to send? Sentinel’s sending account stays connected. Accounts, network data, and past delivery history stay. Submitted emails cannot be recalled.</p><button type="button" disabled={busy} onClick={() => void resetSettings()}>Confirm reset email settings</button>{" "}<button type="button" disabled={busy} onClick={() => setResetEmail(false)}>Cancel</button></div>}
       </details>
@@ -232,11 +234,12 @@ export default function EmailSettings({ networkName }: { networkName?: string } 
       {choice("report-invitation", "Include a workspace invitation", "Sentinel creates a private, single-use link and adds it to this email. Expires in 48 hours; the first person to accept receives investigator access.", includeInvite, v => { setIncludeInvite(v); setConfirm(false); })}
       </div>
       {!confirm && !report ? <button type="button" className="email-primary" disabled={busy || dirty || !auditReady || !recipient || (range === "custom" && (!start || !end || new Date(start) >= new Date(end)))} onClick={reviewReport}>Review report email</button> : <div className="email-confirmation" role="group" aria-label="Report email review">
-        <h3>{report ? "Report to IT" : "Ready to send"}</h3><dl><dt>To IT</dt><dd>{report?.recipient ?? recipient}</dd><dt>Replies go to you</dt><dd>{report?.replyTo ?? settings?.config.replyTo}</dd><dt>Sent from</dt><dd>{report?.from ?? settings?.config.from}</dd><dt>Workspace invitation</dt><dd>{(report?.includeInvitation ?? includeInvite) ? "Included · Investigator access · Single use · Expires in 48 hours" : "Not included"}</dd><dt>Activity period</dt><dd>{new Date(report?.start ?? start).toLocaleString()} – {new Date(report?.end ?? end).toLocaleString()}</dd></dl>
+        <h3>{settings?.demoMail?"Review demo report":report ? "Report to IT" : "Ready to send"}</h3><dl><dt>To IT</dt><dd>{report?.recipient ?? recipient}</dd><dt>Replies go to you</dt><dd>{report?.replyTo ?? settings?.config.replyTo}</dd><dt>Sent from</dt><dd>{report?.from ?? settings?.config.from}</dd><dt>Workspace invitation</dt><dd>{(report?.includeInvitation ?? includeInvite) ? "Included · Investigator access · Single use · Expires in 48 hours" : "Not included"}</dd><dt>Activity period</dt><dd>{new Date(report?.start ?? start).toLocaleString()} – {new Date(report?.end ?? end).toLocaleString()}</dd></dl>
         <p>Attachment: network report with saved findings and investigation notes.</p>
         {(report?.message ?? message) && <p className="email-handoff-preview">{report?.message ?? message}</p>}
         <div className="email-report-actions"><button type="button" className="email-primary email-send-report" data-delivery-state={reportState || 'ready'} aria-live="polite" disabled={busy || (!!report && reportState!=='request_failed')} onClick={() => void send("audit")}>{reportButton}</button>{!report && <button type="button" disabled={busy} onClick={() => setConfirm(false)}>Keep editing</button>}{(reportTerminal || reportState==='request_failed') && <button type="button" onClick={()=>{setReport(undefined);setConfirm(false);if(reportTerminal){setAuditKey('');setMessage('');setIncludeInvite(false);}}}>{reportState==='request_failed'?'Edit report':'Write another report'}</button>}</div>
         {report?.error && <p role="alert">{report.error}</p>}
+        {reportState==='simulated' && <p className="email-caption">Demo preview saved. No email was sent. Open it in Email activity below.</p>}
         {reportState==='accepted' && <p className="email-caption">Accepted by the email provider. Inbox delivery is not confirmed.</p>}
         {reportState==='uncertain' && <p className="email-caption">Check IT’s inbox before sending again; the provider’s response could not be confirmed.</p>}
         {reportState==='failed' && <p className="email-caption">The report could not be sent. Check email settings before creating another report.</p>}
@@ -245,8 +248,9 @@ export default function EmailSettings({ networkName }: { networkName?: string } 
       </div>
     </Panel>
     <Panel title="Email activity">
-      <details className="email-activity"><summary>Sent emails <span>{history.length}</span></summary><p>“Accepted” means the email provider accepted the message. Check the recipient’s inbox to confirm arrival. For an uncertain result, check the inbox before trying again.</p>
-        {history.length ? <div className="table-wrap"><table><thead><tr><th>Requested</th><th>Message</th><th>To</th><th>Result</th><th>Details</th></tr></thead><tbody>{history.map(v => <tr key={v.id}><td>{new Date(v.created * 1000).toLocaleString()}</td><td>{v.kind === "audit" ? "IT report" : v.kind === "test" ? "Test email" : v.kind === "alert" ? "Finding alert" : "Summary"}</td><td>{v.recipients.join(", ")}</td><td>{v.state === "accepted" ? "Accepted by provider" : v.state.replaceAll("_", " ")}</td><td>{v.error || v.subject}</td></tr>)}</tbody></table></div> : <p>No emails requested yet. Start with a test email above.</p>}
+      {preview&&<section className="email-demo-preview" aria-label="Demo email preview"><h3>{preview.subject}</h3><p>To: {preview.to}. Simulated, not sent.</p><pre style={{whiteSpace:"pre-wrap",overflowWrap:"anywhere"}}>{preview.text}</pre>{preview.attachments.length>0&&<p>Included attachments: {preview.attachments.join(", ")}. Full message files are saved in the server demo-mail folder.</p>}<button onClick={()=>setPreview(undefined)}>Close preview</button></section>}
+      <details className="email-activity"><summary>{settings?.demoMail?"Demo outbox":"Sent emails"} <span>{history.length}</span></summary><p>{settings?.demoMail?"Simulated messages stay in this demo. They are never submitted to an email provider.":"Accepted means the provider accepted the email. Inbox delivery is not confirmed. Check the inbox before retrying an uncertain delivery."}</p>
+        {history.length ? <div className="table-wrap"><table><thead><tr><th>Requested</th><th>Message</th><th>To</th><th>Result</th><th>Details</th></tr></thead><tbody>{history.map(v => <tr key={v.id}><td>{new Date(v.created * 1000).toLocaleString()}</td><td>{v.kind === "audit" ? "IT report" : v.kind === "test" ? "Test email" : v.kind === "alert" ? "Finding alert" : v.kind === "invitation" ? "Invitation" : "Summary"}</td><td>{v.recipients.join(", ")}</td><td>{v.state === "simulated" ? "Simulated - not sent" : v.state === "accepted" ? "Accepted by provider" : v.state.replaceAll("_", " ")}</td><td>{v.error || v.subject}{settings?.demoMail&&v.state==="simulated"&&<button onClick={()=>{void request<{subject:string;to:string;text:string;attachments:string[]}>(`preview?id=${encodeURIComponent(v.id)}`).then(setPreview).catch(e=>setError(e.message));}}>View preview</button>}</td></tr>)}</tbody></table></div> : <p>No emails requested yet. Start with a test email above.</p>}
       </details>
       <details className="email-activity"><summary>Why some alerts weren’t emailed <span>{outcomes.length}</span></summary><p>All findings stay in Alerts. Email rules decide which ones need a separate message.</p><p>Automatic alerts: {settings?.config.immediate ? "On" : "Off"}. Next summary: {scheduled(settings?.nextDigest || 0)}. Next scheduled IT report: {scheduled(settings?.nextAudit || 0)}.</p>
         {outcomes.length ? <div className="table-wrap"><table><thead><tr><th>Finding</th><th>Severity</th><th>Email action</th><th>Why</th></tr></thead><tbody>{outcomes.map(v => <tr key={v.finding}><td><a title={v.finding} href={`/?workspace=${encodeURIComponent(portalSession()?.workspace || "")}&finding=${encodeURIComponent(v.finding)}`}>{findingLabel(v.finding)}</a></td><td>{v.risk}</td><td>{emailAction[v.outcome] || v.outcome.replaceAll("_", " ")}</td><td>{emailReason(v)}</td></tr>)}</tbody></table></div> : <p>{settings?.config.immediate ? "No new findings have been checked for email yet." : "Automatic alerts are off. Enable them in email setup if you want an email for new important findings."}</p>}
