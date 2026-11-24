@@ -22,6 +22,8 @@ for(const page of ["Dashboard","Settings"]){
    await act(async()=>{for(let i=0;i<15;i++)await Promise.resolve()});
    const html=r.container.innerHTML;cleanup();return html;
   };
+  await draw(false);
+  await act(async () => { await vi.dynamicImportSettled(); });
   expect(await draw(true)).toBe(await draw(false));
  });
 }

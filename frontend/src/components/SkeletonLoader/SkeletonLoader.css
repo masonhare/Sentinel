@@ -1,0 +1,26 @@
+.skeleton-group {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 8px 0;
+}
+.skeleton {
+  display: block;
+  border-radius: 6px;
+  background: linear-gradient(90deg, var(--surface) 0%, var(--border) 50%, var(--surface) 100%);
+  background-size: 200% 100%;
+  animation: skeleton-shimmer 1.4s ease-in-out infinite;
+}
+.skeleton-text { height: 12px; width: 60%; }
+.skeleton-row { height: 44px; width: 100%; }
+.skeleton-card { height: 96px; width: 100%; border-radius: 12px; }
+.skeleton-badge { height: 18px; width: 64px; border-radius: 4px; }
+
+@keyframes skeleton-shimmer {
+  from { background-position: 200% 0; }
+  to { background-position: -200% 0; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .skeleton { animation: none; }
+}
