@@ -15,6 +15,7 @@ import (
 	"net/http/httptest"
 	"net/url"
 	"os"
+	"path/filepath"
 	"project-sentinel/internal/cleanup"
 	"sort"
 	"strings"
@@ -81,6 +82,7 @@ type EmailService struct {
 	managed        bool
 	senderAddress  string
 	senderPassword string
+	demoMailDir    string
 	Send           func(context.Context, EmailConfig, string, []string, []byte) error
 }
 
@@ -108,6 +110,9 @@ func OpenEmailService(s *Server, keyPath string) (*EmailService, error) {
 		return nil, errors.New("invalid email encryption key; restore the portal email key backup")
 	}
 	service := &EmailService{server: s, key: key, Send: SMTPTransmit}
+	if s.demoEmail() {
+		service.demoMailDir = filepath.Join(filepath.Dir(keyPath), "demo-mail")
+	}
 	_, err = s.Store.db.Exec(`CREATE TABLE IF NOT EXISTS portal_email_config(workspace TEXT PRIMARY KEY,value TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS portal_email_deliveries(id TEXT PRIMARY KEY,workspace TEXT NOT NULL,dedup TEXT NOT NULL,kind TEXT NOT NULL,finding TEXT NOT NULL,state TEXT NOT NULL,recipients TEXT NOT NULL,subject TEXT NOT NULL,wire BLOB NOT NULL,settings TEXT NOT NULL,created INTEGER NOT NULL,attempts INTEGER NOT NULL DEFAULT 0,due INTEGER NOT NULL,error TEXT NOT NULL DEFAULT '',UNIQUE(workspace,dedup));
 CREATE INDEX IF NOT EXISTS portal_email_due ON portal_email_deliveries(state,due);
@@ -416,6 +421,8 @@ func (e *EmailService) handle(w http.ResponseWriter, r *http.Request, ws, role s
 		return true
 	}
 	switch {
+	case r.URL.Path == "/api/email/preview" && r.Method == "GET":
+		e.demoPreview(w, r, ws)
 	case r.URL.Path == "/api/email/settings/reset" && r.Method == "POST":
 		var req struct {
 			Confirmation string `json:"confirmation"`
@@ -451,7 +458,7 @@ func (e *EmailService) handle(w http.ResponseWriter, r *http.Request, ws, role s
 			public.Transport = ""
 			public.Username = ""
 		}
-		jsonReply(w, 200, map[string]any{"config": public, "passwordSet": c.Cipher != "", "senderManaged": e.managed, "senderReady": e.SenderReady(), "nextDigest": c.NextDigest, "nextAudit": c.NextAudit, "activated": c.Activated, "scheduleError": c.ScheduleError})
+		jsonReply(w, 200, map[string]any{"config": public, "passwordSet": c.Cipher != "", "senderManaged": e.managed, "senderReady": e.SenderReady(), "demoMail": e.server.demoEmail(), "nextDigest": c.NextDigest, "nextAudit": c.NextAudit, "activated": c.Activated, "scheduleError": c.ScheduleError})
 	case r.URL.Path == "/api/email/settings" && r.Method == "POST":
 		var req struct {
 			Config        EmailConfig `json:"config"`
@@ -753,7 +760,7 @@ func (e *EmailService) produce(ctx context.Context, ws string, c savedEmail) {
 		ids := []string{}
 		for _, v := range changes {
 			var count int
-			_ = e.server.Store.db.QueryRowContext(ctx, `SELECT count(*) FROM portal_email_digest_items i JOIN portal_email_deliveries d ON d.id=i.delivery WHERE d.workspace=? AND i.finding=? AND d.state='accepted'`, ws, v.ID).Scan(&count)
+			_ = e.server.Store.db.QueryRowContext(ctx, `SELECT count(*) FROM portal_email_digest_items i JOIN portal_email_deliveries d ON d.id=i.delivery WHERE d.workspace=? AND i.finding=? AND d.state IN ('accepted','simulated')`, ws, v.ID).Scan(&count)
 			label := "NEW"
 			if count > 0 {
 				label = "PREVIOUSLY REPORTED"
@@ -850,7 +857,7 @@ func (e *EmailService) deliver(ctx context.Context) bool {
 	}
 	password, err := e.unseal(ws, c.Cipher)
 	if e.managed {
-		if c.From != e.managedSenderAddress() || !e.SenderReady() {
+		if (!e.server.demoEmail() && c.From != e.managedSenderAddress()) || !e.SenderReady() {
 			_, _ = e.server.Store.db.ExecContext(ctx, `UPDATE portal_email_deliveries SET state='failed',error='Service sender unavailable or changed; request a new email' WHERE id=?`, id)
 			return true
 		}
@@ -866,9 +873,12 @@ func (e *EmailService) deliver(ctx context.Context) bool {
 		return false
 	}
 	deadline, cancel := context.WithTimeout(ctx, 25*time.Second)
-	err = e.Send(deadline, c.EmailConfig, password, to, wire)
+	err = e.transmit(deadline, c.EmailConfig, password, to, wire)
 	cancel()
 	state, message := "accepted", "Mail server accepted the message; inbox placement and reading are not confirmed"
+	if e.server.demoEmail() {
+		state, message = "simulated", "Demo preview saved locally. No email was sent."
+	}
 	due := e.server.Store.now().Unix()
 	if err != nil {
 		state, message = "failed", "SMTP send failed; review sender settings"

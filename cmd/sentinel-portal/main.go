@@ -285,7 +285,9 @@ func run() error {
 	if e = emails.ConfigureManagedSender(*senderDir, ".sentinel/live/portal", ".sentinel/demo/portal", *dir); e != nil {
 		return fmt.Errorf("service sender: %w", e)
 	}
-	if !emails.SenderReady() {
+	if *desktopMode == "demo" || *demoAccounts {
+		fmt.Println("Demo email: preview only; no outbound SMTP. Message files: " + filepath.Join(*dir, "demo-mail"))
+	} else if !emails.SenderReady() {
 		fmt.Println("Sentinel email sender needs operator setup; workspace preferences remain available.")
 	}
 	p.Email = emails
