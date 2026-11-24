@@ -15,6 +15,7 @@ const BaselineComparison = lazy(() => import("./components/BaselineComparison/Ba
 import FilteredPresets from "./components/FilteredPresets/FilteredPresets";
 import { presets } from "./components/FilteredPresets/presets";
 import BulkActions from "./components/BulkActions/BulkActions";
+import SkeletonLoader from "./components/SkeletonLoader/SkeletonLoader";
 type DisplayDevice = ApiDevice & {
     mac?: string;
 };
@@ -479,7 +480,7 @@ export function Alerts({ findingStorage, devices, changes, search, review, onDev
     <div className="review-evidence table-wrap"><table><thead><tr><th>Time</th><th>Destination</th><th>Protocol</th><th>Bytes</th><th>Connections</th></tr></thead><tbody>{selected.evidence.slice(0, 25).map((o, i) => <tr key={i}><td>{date(o.observedAt)}</td><td>{o.destination}</td><td>{o.protocol}</td><td>{bytes(o.bytes)}</td><td>{o.connections}</td></tr>)}</tbody></table></div>
     {!selected.evidence.length && <Empty>No attached observations.</Empty>}
     {selected.evidence.length > 25 && <p>Showing the first 25 attached observations. <button onClick={() => { const url = URL.createObjectURL(new Blob([JSON.stringify(selected.evidence, null, 2)], { type: "application/json" })); const a = document.createElement("a"); a.href = url; a.download = "sentinel-finding-evidence.json"; a.click(); setTimeout(() => URL.revokeObjectURL(url), 1000); }}>Export all evidence</button></p>}
-     <Suspense fallback={<p role="status">Loading details…</p>}>
+     <Suspense fallback={<SkeletonLoader shape="row" count={3} label="Loading details…" />}>
      <BaselineComparison change={selected}/>
      <h3>Explanation</h3>
      <FindingExplanation key={`explanation:${selected.id}`} finding={selected}/>
@@ -529,7 +530,7 @@ function NetworkNodeDetails({ device, onDevice, refresh }: {
   <section className="node-destinations"><div className="row"><h3>Contacted destinations</h3><Badge>{data ? data.uniqueDestinations.toLocaleString() : loading ? "Loading" : "Unavailable"} total</Badge></div>
    <small>Local and Internet peers, not discovered LAN devices · ranked by bytes</small>
    <input aria-label="Search top destinations" placeholder="Search top 50 destinations" value={query} onChange={e => { setQuery(e.target.value); setDestinationPage(0); }}/>
-   {loading ? <p role="status">Loading destination summary…</p> : error ? <p role="alert">{error}</p> : <><div className="destination-rows">{destinations.slice(page * 8, page * 8 + 8).map(d => <div className="destination-row" key={d.name}><span className="mono">{d.name}</span><strong>{bytes(d.bytes)}</strong></div>)}{!destinations.length && <Empty>No matching recorded destinations.</Empty>}</div>
+   {loading ? <SkeletonLoader shape="row" count={4} label="Loading destination summary…" /> : error ? <p role="alert">{error}</p> : <><div className="destination-rows">{destinations.slice(page * 8, page * 8 + 8).map(d => <div className="destination-row" key={d.name}><span className="mono">{d.name}</span><strong>{bytes(d.bytes)}</strong></div>)}{!destinations.length && <Empty>No matching recorded destinations.</Empty>}</div>
    <div className="list-pagination"><small>{destinations.length ? page * 8 + 1 : 0}–{Math.min(page * 8 + 8, destinations.length)} of {destinations.length} shown</small><div className="row"><button aria-label="Previous destinations" disabled={page === 0} onClick={() => setDestinationPage(page - 1)}>←</button><button aria-label="Next destinations" disabled={(page + 1) * 8 >= destinations.length} onClick={() => setDestinationPage(page + 1)}>→</button></div></div>
    {(data?.uniqueDestinations || 0) > 50 && <small>Top 50 of {data?.uniqueDestinations.toLocaleString()} destinations. Use the device's observation query for full history.</small>}</>}
   </section><RememberDetails stateKey={`map.coverage.${device.deviceId}`}><summary>Period and coverage</summary>{data && <p>{date(data.start)} – {date(data.end)}</p>}<p>Group totals include related address history. Destinations cover only the selected address. This is a logical inventory, not physical topology or whole-network traffic coverage.</p></RememberDetails>
@@ -588,7 +589,7 @@ export function Analysis({ device, refresh = 0, devices, changes, onSelect, }: {
           {"RECORDED EVIDENCE"}
         </Badge>
       </div>
-      {loading && <p role="status">Loading analysis…</p>}
+      {loading && <SkeletonLoader shape="card" count={2} label="Loading analysis…" />}
       {error && (<p role="alert" className="notice error">
           {error}
         </p>)}
@@ -654,7 +655,7 @@ export function Analysis({ device, refresh = 0, devices, changes, onSelect, }: {
             Protocol baseline percentages are not supplied by the current API.
           </small>
         </Panel>
-        <Suspense fallback={<p role="status">Loading explanation…</p>}><ExplanationCard key={device?.deviceId || "none"} findings={findings}/></Suspense>
+         <Suspense fallback={<SkeletonLoader shape="card" label="Loading explanation…" />}><ExplanationCard key={device?.deviceId || "none"} findings={findings}/></Suspense>
       </div>
 
     </>);
