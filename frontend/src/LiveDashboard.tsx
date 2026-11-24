@@ -1,7 +1,7 @@
 import { startLiveUpdates } from "./liveUpdates";
-import AuditExport from "./AuditExport";
+const AuditExport = lazy(() => import("./AuditExport"));
 import { useViewState } from "./viewState";
-import { useEffect, useState } from "react";
+import { lazy, Suspense, useEffect, useState } from "react";
 import LearningPanel from "./LearningPanel";
 import DiscoveryPanel from "./DiscoveryPanel";
 import { inventoryRows } from "./deviceInventory";
@@ -196,7 +196,7 @@ export default function LiveDashboard({
         </details>}
       </Panel>
       {runtime?.networkCollectionAvailable && <DiscoveryPanel devices={devices} />}
-      <AuditExport start={report?.start} end={report?.end} />
+      <Suspense fallback={<p role="status">Loading report export…</p>}><AuditExport start={report?.start} end={report?.end} /></Suspense>
       {portalSession()?.role === "owner" && <button onClick={onSettings}>Email an audit report (Settings)</button>}
       <LearningPanel devices={devices} onDevice={onDevice} />
       <div className="dashboard-grid">
