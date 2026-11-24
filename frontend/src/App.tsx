@@ -11,6 +11,7 @@ import DiscoveryPanel from "./DiscoveryPanel";
 import "./App.css";
 import SentinelLogo from "./SentinelLogo";
 import { GuestExplanationContext } from "./explanationAccess";
+import SkeletonLoader from "./components/SkeletonLoader/SkeletonLoader";
 const navigation = [
     ["Dashboard", "dashboard"],
     ["Devices", "devices"],
@@ -179,7 +180,7 @@ export default function App({ account, initialFindingId,guest=false }: { account
           {page === "Alerts" && (<Alerts initialFindingId={initialFindingId} findingStorage={runtime?.findingStorage} devices={shownDevices} changes={shownChanges} search={search} review={review} onDevice={openDevice}/>)}
           {page === "Network Map" && (<NetworkMap refresh={refresh} devices={shownDevices} changes={shownChanges} device={device} search={search} onSelect={setSelected} onDevice={openDevice}/>)}
           {page === "Behavioral Analysis" && (<Analysis refresh={refresh} key={`false-${device?.deviceId}`} device={device} devices={shownDevices} changes={shownChanges} onSelect={setSelected}/>)}
-          {page === "Settings" && <Suspense fallback={<p role="status">Loading settings…</p>}><ServiceSettings runtime={runtime} error={runtimeError} account={account}/></Suspense>}
+          {page === "Settings" && <Suspense fallback={<SkeletonLoader shape="card" count={3} label="Loading settings…" />}><ServiceSettings runtime={runtime} error={runtimeError} account={account}/></Suspense>}
         </div>
       </main>
     </div></GuestExplanationContext.Provider>);
