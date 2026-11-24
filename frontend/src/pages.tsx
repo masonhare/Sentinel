@@ -4,13 +4,14 @@ import { useViewState } from "./viewState";
 import { inventoryRows, deviceGroup, deviceGroups, presenceLabel } from "./deviceInventory";
 import { RememberDetails } from "./RememberDetails";
 import DeviceIdentity from "./DeviceIdentity";
-import { useEffect, useRef, useState } from "react";
+import { lazy, Suspense, useEffect, useRef, useState } from "react";
 import type { ApiBaseline, ApiChange, ApiDevice, ApiObservation, } from "./api/types";
 import { getBaseline, getChange, getObservations, } from "./api/client";
 import ObservationExplorer from "./ObservationExplorer";
-import ExplanationCard, { FindingExplanation } from "./ExplanationCard";
+const ExplanationCard = lazy(() => import("./ExplanationCard"));
+const FindingExplanation = lazy(() => import("./ExplanationCard").then(m => ({ default: m.FindingExplanation })));
 import NotesEditor from "./components/NotesEditor/NotesEditor";
-import BaselineComparison from "./components/BaselineComparison/BaselineComparison";
+const BaselineComparison = lazy(() => import("./components/BaselineComparison/BaselineComparison"));
 import FilteredPresets from "./components/FilteredPresets/FilteredPresets";
 import { presets } from "./components/FilteredPresets/presets";
 import BulkActions from "./components/BulkActions/BulkActions";
@@ -478,9 +479,11 @@ export function Alerts({ findingStorage, devices, changes, search, review, onDev
     <div className="review-evidence table-wrap"><table><thead><tr><th>Time</th><th>Destination</th><th>Protocol</th><th>Bytes</th><th>Connections</th></tr></thead><tbody>{selected.evidence.slice(0, 25).map((o, i) => <tr key={i}><td>{date(o.observedAt)}</td><td>{o.destination}</td><td>{o.protocol}</td><td>{bytes(o.bytes)}</td><td>{o.connections}</td></tr>)}</tbody></table></div>
     {!selected.evidence.length && <Empty>No attached observations.</Empty>}
     {selected.evidence.length > 25 && <p>Showing the first 25 attached observations. <button onClick={() => { const url = URL.createObjectURL(new Blob([JSON.stringify(selected.evidence, null, 2)], { type: "application/json" })); const a = document.createElement("a"); a.href = url; a.download = "sentinel-finding-evidence.json"; a.click(); setTimeout(() => URL.revokeObjectURL(url), 1000); }}>Export all evidence</button></p>}
+     <Suspense fallback={<p role="status">Loading details…</p>}>
      <BaselineComparison change={selected}/>
      <h3>Explanation</h3>
      <FindingExplanation key={`explanation:${selected.id}`} finding={selected}/>
+     </Suspense>
      <>{selected.riskAssessment && <div><strong>Risk assessment</strong><p>{selected.riskAssessment.Reason}</p><small>{selected.riskAssessment.Policy}</small><ul>{selected.riskAssessment.Factors.map(f=><li key={f}>{f}</li>)}</ul></div>}</>
  <NotesEditor key={`notes:${selected.id}`} change={selected} onSaved={setSelected}/>
     <RememberDetails stateKey={`finding.id.${selected.id}`}><summary>Finding identifier</summary><p className="identity-history-note">{selected.id}</p></RememberDetails>
@@ -651,7 +654,7 @@ export function Analysis({ device, refresh = 0, devices, changes, onSelect, }: {
             Protocol baseline percentages are not supplied by the current API.
           </small>
         </Panel>
-        <ExplanationCard key={device?.deviceId || "none"} findings={findings}/>
+        <Suspense fallback={<p role="status">Loading explanation…</p>}><ExplanationCard key={device?.deviceId || "none"} findings={findings}/></Suspense>
       </div>
 
     </>);
