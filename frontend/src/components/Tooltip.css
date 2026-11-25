@@ -1,0 +1,112 @@
+/* Tooltip Component Styles */
+.sentinel-tooltip-wrapper {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  max-width: 100%;
+}
+
+.sentinel-tooltip-trigger {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  border: 1px solid var(--border, #24313b);
+  background: var(--surface, #121a20);
+  color: var(--text-muted, #7d93a8);
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 1;
+  padding: 0;
+  margin-left: 6px;
+  cursor: pointer;
+  transition: all var(--motion-fast, 120ms) ease;
+}
+
+.sentinel-tooltip-trigger:hover,
+.sentinel-tooltip-trigger:focus-visible {
+  color: var(--teal, #24cbc9);
+  border-color: var(--teal, #24cbc9);
+  outline: 2px solid var(--teal, #24cbc9);
+  outline-offset: 1px;
+}
+
+.sentinel-tooltip-bubble {
+  position: absolute;
+  z-index: 1000;
+  width: max-content;
+  max-width: 280px;
+  padding: 8px 12px;
+  background: #151e27;
+  color: #e0e6ed;
+  font-size: 12px;
+  line-height: 1.45;
+  font-weight: 400;
+  text-align: left;
+  border: 1px solid #2a3c4c;
+  border-radius: 6px;
+  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.45);
+  pointer-events: none;
+  word-break: normal;
+  overflow-wrap: break-word;
+  animation: tooltip-fade-in 140ms ease-out forwards;
+}
+
+@keyframes tooltip-fade-in {
+  from {
+    opacity: 0;
+    transform: translateY(3px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+/* Tooltip Positions */
+.sentinel-tooltip-top {
+  bottom: calc(100% + 8px);
+  left: 50%;
+  transform: translateX(-50%);
+}
+
+.sentinel-tooltip-bottom {
+  top: calc(100% + 8px);
+  left: 50%;
+  transform: translateX(-50%);
+}
+
+.sentinel-tooltip-left {
+  right: calc(100% + 8px);
+  top: 50%;
+  transform: translateY(-50%);
+}
+
+.sentinel-tooltip-right {
+  left: calc(100% + 8px);
+  top: 50%;
+  transform: translateY(-50%);
+}
+
+/* Interactive term inline */
+.sentinel-term-inline {
+  display: inline-flex;
+  align-items: center;
+  border-bottom: 1px dotted var(--text-muted, #7d93a8);
+  cursor: help;
+}
+
+.sentinel-term-inline:focus-visible {
+  outline: 2px solid var(--teal, #24cbc9);
+  outline-offset: 2px;
+  border-radius: 2px;
+}
+
+/* Category explainer wrap */
+.category-explainer {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}

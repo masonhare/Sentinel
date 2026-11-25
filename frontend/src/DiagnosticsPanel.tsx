@@ -4,7 +4,9 @@ import { getDiagnostics } from "./api/client";
 import type { ApiDiagnostics } from "./api/types";
 import { Badge, Empty, Icon } from "./ui";
 import { formatBytes, sanitizeWebhookUrl } from "./diagnosticsUtils";
+import Tooltip from "./components/Tooltip";
 import "./DiagnosticsPanel.css";
+
 export function DiagnosticsPanel() {
     const [data, setData] = useState<ApiDiagnostics | null>(null);
     const [error, setError] = useState<string | null>(null);
@@ -122,7 +124,7 @@ export function DiagnosticsPanel() {
         </div>
       </div>
 
-      <div role="status" aria-live="polite" className="sr-only" style={{ display: "none" }}>
+      <div role="status" aria-live="polite" className="sr-only diagnostics-sr-announcements">
         {announcement}
       </div>
 
@@ -199,7 +201,7 @@ export function DiagnosticsPanel() {
               </div>
 
               <div className="telemetry-kv-item full-width">
-                <span className="telemetry-kv-label">Collector Details</span>
+                <span className="telemetry-kv-label">Collector Details <Tooltip content="Network traffic collection engine. Collects IP packets, ARP, ICMP, and flow metrics across local interfaces." /></span>
                 <span className="telemetry-kv-meta"><span>{collection?.note || "Standard collector"}</span><br />Capture-driver drops: {collection?.driverDropsAvailable ? "Source available" : "Not measured"}<br />Receiver socket drops: {collection?.socketDropsAvailable ? `${collection.socketDrops ?? 0} · ${collection.socketDropSource}` : "Not measured on this source/platform"}</span>
               </div>
             </div>
@@ -227,7 +229,7 @@ export function DiagnosticsPanel() {
               </div>
 
               <div className="telemetry-kv-item">
-                <span className="telemetry-kv-label">WAL Growth Indicator</span>
+                <span className="telemetry-kv-label">WAL Growth Indicator <Tooltip content="Write-Ahead Logging (WAL) journal file. Periodically checkpointed back into the primary SQLite database." /></span>
                 <span className="telemetry-kv-value">{formatBytes(storage?.walBytes ?? 0)}</span>
                 <span className="telemetry-kv-meta">
                   {storage && storage.walBytes > 0 ? (<Badge tone={storage.walBytes > 10 * 1024 * 1024 ? "yellow" : "teal"}>
@@ -361,3 +363,5 @@ export function DiagnosticsPanel() {
         </div>)}
     </section>);
 }
+
+export default DiagnosticsPanel;
