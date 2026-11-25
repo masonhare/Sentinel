@@ -92,8 +92,13 @@ export default function LearningPanel({ devices, onDevice }: { devices: ApiDevic
     setBusy(true);setError("");let approvedCount=0;const failed:string[]=[];
     for(let i=0;i<ids.length;i++){
       setApprovalProgress(`Approving ${i+1} of ${ids.length} profiles…`);
-      try {await request("/api/live/learning/approve",{deviceId:ids[i]});approvedCount++;setSelectedProfiles(current=>current.filter(id=>id!==ids[i]));}
-      catch {failed.push(ids[i]);}
+      try {
+        await request("/api/live/learning/approve",{deviceId:ids[i]});
+        approvedCount++;
+        setSelectedProfiles(current=>current.filter(id=>id!==ids[i]));
+      } catch {
+        failed.push(ids[i]);
+      }
     }
     try{await refresh()}catch {setError("Approvals finished, but the updated profiles could not be loaded yet.")}
     setApprovalProgress(`Approved ${approvedCount} of ${ids.length} selected profiles.`);
@@ -169,7 +174,7 @@ export default function LearningPanel({ devices, onDevice }: { devices: ApiDevic
     })}</div>
       {!groups.length && <Empty>{devices.length ? "No local devices are available for baseline learning yet. Devices show up here after Sentinel has seen traffic from them on your network." : "Waiting for the local device inventory…"}</Empty>}
     <section aria-label="Baseline drift proposals">
-      <h3>Baseline drift review</h3>
+      <h3>Continuous drift proposals</h3>
       {status?.driftError && <p role="status">{status.driftError}</p>}
       <p>Every 15 minutes, Sentinel checks the last three complete hours for sustained changes. Each hour needs at least 54 covered minutes and five active minutes. Observed persistence does not establish safety. Review before approving; capture and findings continue.</p>
       <p>Last check: {status?.driftCheckedAt && !status.driftCheckedAt.startsWith("0001") ? date(status.driftCheckedAt) : "Waiting for the first check"}</p>
@@ -192,7 +197,7 @@ export default function LearningPanel({ devices, onDevice }: { devices: ApiDevic
         {(status?.drift || []).filter(p => p.status !== "pending").map(p => <p key={p.id}>{p.deviceId} · {p.status} · {p.id}</p>)}
       </RememberDetails>
     </section>
-    <RememberDetails stateKey="learning.history"><summary>Approved baseline history ({versions.length})</summary>
+    <RememberDetails stateKey="learning.history"><summary>Baseline version history ({versions.length})</summary>
       {versions.map(v => <p key={v.snapshot.Version}><button className="text-button" onClick={() => onDevice(deviceForAddress(v.snapshot.DeviceID)?.deviceId || v.snapshot.DeviceID)}>{deviceForAddress(v.snapshot.DeviceID)?.name || v.snapshot.DeviceID}</button> · {v.snapshot.Version} · approved {date(v.approvedAt)} · {v.snapshot.SampleWindows} windows · {v.snapshot.Quality} · trained {date(v.snapshot.LearnedFrom)} to {date(v.snapshot.LearnedUntil)}</p>)}
     </RememberDetails>
     <RememberDetails stateKey="learning.identities"><summary>Device identity and destination context</summary>

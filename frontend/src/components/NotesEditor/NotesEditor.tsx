@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { ApiChange } from "../../api/types";
 import { updateNotes } from "../../api/client";
 import { date } from "../../format";
@@ -10,9 +10,115 @@ import PortalNotes from "../../PortalNotes";
 const MAX_NOTES = 4000;
 const WARNING_THRESHOLD = 3600;
 
-export default function NotesEditor(props: { change: ApiChange; onSaved: (updated: ApiChange) => void; disabled?: boolean }) {
-  return portalSession() ? <PortalNotes change={props.change}/> : <LegacyNotesEditor {...props}/>;
+export interface NotesEditorProps {
+  change: ApiChange;
+  onSaved: (updated: ApiChange) => void;
+  disabled?: boolean;
+  isModal?: boolean;
+  onClose?: () => void;
 }
+
+export default function NotesEditor(props: NotesEditorProps) {
+  const dialogRef = useRef<HTMLDialogElement>(null);
+  const triggerRef = useRef<HTMLElement | null>(
+    typeof document !== "undefined" && document.activeElement instanceof HTMLElement
+      ? document.activeElement
+      : null
+  );
+
+  useEffect(() => {
+    if (!props.isModal) return;
+    const dialog = dialogRef.current;
+    if (dialog && typeof dialog.showModal === "function") {
+      try {
+        dialog.showModal();
+      } catch {
+        dialog.setAttribute("open", "");
+      }
+    }
+    const closeBtn = dialog?.querySelector<HTMLElement>("button.close");
+    closeBtn?.focus();
+
+    return () => {
+      if (dialog && typeof dialog.close === "function") {
+        try {
+          dialog.close();
+        } catch {
+          dialog.removeAttribute("open");
+        }
+      }
+      triggerRef.current?.focus();
+    };
+  }, [props.isModal]);
+
+  const handleKeyDown = (e: React.KeyboardEvent<HTMLDialogElement>) => {
+    if (e.key === "Escape") {
+      e.preventDefault();
+      e.stopPropagation();
+      props.onClose?.();
+      return;
+    }
+    if (e.key === "Tab") {
+      const dialog = dialogRef.current;
+      if (!dialog) return;
+      const focusable = Array.from(
+        dialog.querySelectorAll<HTMLElement>(
+          'button:not([disabled]), [href], input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])'
+        )
+      );
+      if (focusable.length === 0) return;
+      const first = focusable[0];
+      const last = focusable[focusable.length - 1];
+
+      if (e.shiftKey) {
+        if (document.activeElement === first) {
+          e.preventDefault();
+          last.focus();
+        }
+      } else {
+        if (document.activeElement === last) {
+          e.preventDefault();
+          first.focus();
+        }
+      }
+    }
+  };
+
+  const content = portalSession() ? (
+    <PortalNotes change={props.change} />
+  ) : (
+    <LegacyNotesEditor {...props} />
+  );
+
+  if (props.isModal) {
+    return (
+      <dialog
+        ref={dialogRef}
+        role="dialog"
+        aria-modal="true"
+        aria-label="Investigation notes"
+        className="panel modal notes-editor-modal"
+        onKeyDown={handleKeyDown}
+        onCancel={(e) => {
+          e.preventDefault();
+          props.onClose?.();
+        }}
+      >
+        <button
+          className="close"
+          aria-label="Close notes editor"
+          onClick={props.onClose}
+        >
+          ×
+        </button>
+        {content}
+      </dialog>
+    );
+  }
+
+  return content;
+}
+
 function LegacyNotesEditor({
   change,
   onSaved,
