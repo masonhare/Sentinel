@@ -1,4 +1,4 @@
-import { useEffect, useRef, type ReactNode } from "react";
+import React, { useEffect, useRef } from "react";
 import ServiceSettings from "./ServiceSettings";
 import type { RuntimeConfig } from "./api/types";
 
@@ -8,7 +8,7 @@ export interface SettingsModalProps {
   account?: { name: string; role: string; workspaceName?: string; collectionStatus?: string };
   isModal?: boolean;
   onClose?: () => void;
-  children?: ReactNode;
+  children?: React.ReactNode;
 }
 
 export default function Settings({
@@ -29,6 +29,7 @@ export default function Settings({
   useEffect(() => {
     if (!isModal) return;
     const dialog = dialogRef.current;
+    const trigger = triggerRef.current;
     if (dialog && typeof dialog.showModal === "function") {
       try {
         dialog.showModal();
@@ -47,7 +48,7 @@ export default function Settings({
           dialog.removeAttribute("open");
         }
       }
-      triggerRef.current?.focus();
+      trigger?.focus();
     };
   }, [isModal]);
 

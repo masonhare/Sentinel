@@ -208,6 +208,8 @@ export function ReviewDialog({
 
   useEffect(() => {
     const dialog = ref.current;
+    const trigger = triggerRef.current;
+    const externalTrigger = externalTriggerRef?.current;
     if (dialog && typeof dialog.showModal === "function") {
       try {
         dialog.showModal();
@@ -224,7 +226,7 @@ export function ReviewDialog({
           dialog.removeAttribute("open");
         }
       }
-      const target = externalTriggerRef?.current || triggerRef.current;
+      const target = externalTrigger || trigger;
       target?.focus();
       setTimeout(() => {
         target?.focus();
@@ -310,10 +312,6 @@ function subscribeMotion(listener: () => void) {
 }
 function reducedMotionSnapshot() {
   return typeof window !== "undefined" && window.matchMedia ? window.matchMedia(motionQuery).matches : false;
-}
-
-export function usePrefersReducedMotion() {
-  return useSyncExternalStore(subscribeMotion, reducedMotionSnapshot, () => false);
 }
 
 export function AnimatedMetric({ value }: { value: string | number }) {

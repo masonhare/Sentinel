@@ -29,6 +29,7 @@ export default function NotesEditor(props: NotesEditorProps) {
   useEffect(() => {
     if (!props.isModal) return;
     const dialog = dialogRef.current;
+    const trigger = triggerRef.current;
     if (dialog && typeof dialog.showModal === "function") {
       try {
         dialog.showModal();
@@ -47,7 +48,7 @@ export default function NotesEditor(props: NotesEditorProps) {
           dialog.removeAttribute("open");
         }
       }
-      triggerRef.current?.focus();
+      trigger?.focus();
     };
   }, [props.isModal]);
 
