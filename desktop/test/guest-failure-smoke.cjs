@@ -1,6 +1,7 @@
 const {app}=require('electron');const {join}=require('node:path');const {mkdirSync,writeFileSync,unlinkSync,readFileSync}=require('node:fs');const capture=require('./capture.cjs');
 const directory=process.env.SENTINEL_TEST_DIR;if(!directory)throw new Error('Isolated profile required.');mkdirSync(directory,{recursive:true});app.setPath('userData',directory);const deployment=join(directory,'deployment.json');writeFileSync(deployment,JSON.stringify({server:'https://127.0.0.1:1',mode:'demo'}));process.env.SENTINEL_TEST_DEPLOYMENT=deployment;
 const guestDirectory=join(directory,'guest','demo');mkdirSync(guestDirectory,{recursive:true});const marker=join(guestDirectory,'collector.db.collector.lock');writeFileSync(marker,'invalid marker');
+process.argv.push('--demo');
 const client=require('../main.cjs'),pause=ms=>new Promise(resolve=>setTimeout(resolve,ms));async function until(fn){for(let i=0;i<240;i++){if(await fn())return;await pause(150);}throw new Error('Guest failure check timed out.');}
 const watchdog=setTimeout(()=>app.exit(1),60000);app.on('before-quit',()=>clearTimeout(watchdog));
 app.whenReady().then(async()=>{try{

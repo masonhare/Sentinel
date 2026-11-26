@@ -2,7 +2,7 @@
 
 ## Launch and sign in
 
-Start `.\start-server.cmd --demo-seed` from the repository root. Build the demo-configured desktop installer with `.\build-desktop.cmd`, install it, and open Sentinel. Stop the previous server before switching modes because both modes use the same ports. Use separate Windows computers/profiles for the manager and technician when demonstrating simultaneous desktop sessions. Browser links handle invitations and password resets; network dashboards run in the desktop app.
+Start `.\start-server.cmd --demo-seed` from the repository root. Build the normal installer with `.\build-desktop.cmd`. Close Sentinel, then explicitly launch the demo with `.\desktop\dist\win-unpacked\Sentinel.exe --demo`. The same executable can be launched normally for real capture; the installer and its finish button always launch normal mode. A demo server does not switch a normal app into simulation. Stop the previous server before switching modes because both modes use the same ports. Use separate Windows computers/profiles for the manager and technician when demonstrating simultaneous desktop sessions. Browser links handle invitations and password resets; network dashboards run in the desktop app.
 
 The demo has separate accounts and databases under `.sentinel/demo/`. Generated demo passwords are in `.sentinel/demo/portal/demo-accounts.json`.
 

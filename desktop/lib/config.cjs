@@ -15,4 +15,17 @@ function portalLink(value,server){
  if(!url.searchParams.has('invite')&&!new URLSearchParams(url.hash.slice(1)).has('reset')&&url.searchParams.get('launch')!=='desktop')throw new Error('Use a Sentinel desktop, invitation or password reset link.');
  return url.href;
 }
-module.exports={serverOrigin,collectionKey,portalLink};
+function launchMode(args){return args.includes('--demo')?'demo':'live';}
+function startupConfig(managed,saved,mode){
+ const config={server:serverOrigin(managed.server),mode};
+ if(saved?.server===config.server&&saved.mode===mode){config.active=saved.active;config.paused=saved.paused;}
+ return config;
+}
+function requireServerMode(metadata,mode){
+ const serverMode=metadata.collectionMode||(metadata.demoAccounts?'demo':'live');
+ if(serverMode!==mode){
+  const error=new Error(mode==='live'?'This server is running a demo. Start the regular Sentinel server to sign in, or continue monitoring your real network in guest mode.':'The demo server is not running. Start the server with --demo-seed, or reopen Sentinel normally for your real network.');
+  error.code='MODE_MISMATCH';throw error;
+ }
+}
+module.exports={serverOrigin,collectionKey,portalLink,launchMode,startupConfig,requireServerMode};

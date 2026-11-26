@@ -22,3 +22,5 @@ export function clientDeployment(root,override=process.env.SENTINEL_CLIENT_CONFI
  if(!lan.lanAddress)throw new Error('Administrator: start the shared LAN server before building its desktop installer.');
  return {server:`https://${lan.lanAddress}`,mode:'live'};
 }
+// One distributable installer: running a demo server never changes app defaults.
+export function installerDeployment(root){return {...clientDeployment(root),mode:'live'};}
