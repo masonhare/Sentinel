@@ -1,5 +1,24 @@
 const {test}=require('node:test');const assert=require('node:assert/strict');
 const {serverOrigin,collectionKey,portalLink}=require('../lib/config.cjs');
+const {launchMode,startupConfig,requireServerMode}=require('../lib/config.cjs');
+
+test('normal startup ignores demo deployment defaults and stale demo sessions',()=>{
+ const server='https://server.example.test';
+ const saved={server,mode:'demo',active:{user:'demo-user',workspace:'demo-workspace'},paused:true};
+ assert.equal(launchMode(['Sentinel.exe']),'live');
+ assert.equal(launchMode(['Sentinel.exe','--demo']),'demo');
+ assert.deepEqual(startupConfig({server,mode:'demo'},saved,'live'),{server,mode:'live'});
+ assert.equal(startupConfig({server},saved,'demo').active,saved.active);
+ const live={...saved,mode:'live'};assert.equal(startupConfig({server},live,'live').active,live.active);
+});
+
+test('server metadata cannot silently switch the app into simulated capture',()=>{
+ assert.throws(()=>requireServerMode({collectionMode:'demo'},'live'),/server is running a demo/);
+ assert.throws(()=>requireServerMode({demoAccounts:true},'live'),/server is running a demo/);
+ assert.throws(()=>requireServerMode({collectionMode:'live'},'demo'),/demo server is not running/);
+ assert.doesNotThrow(()=>requireServerMode({collectionMode:'live'},'live'));
+ assert.doesNotThrow(()=>requireServerMode({collectionMode:'demo'},'demo'));
+});
 test('accepts a configurable HTTPS API origin without binding to LAN or production hostname',()=>{
  assert.equal(serverOrigin('https://192.168.1.20:8443/'),'https://192.168.1.20:8443');
  assert.equal(serverOrigin('https://sentinel.example.com'),'https://sentinel.example.com');

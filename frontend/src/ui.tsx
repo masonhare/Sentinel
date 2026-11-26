@@ -1,4 +1,5 @@
 import { useDialogExit } from "./useDialogExit";
+import { RISK_CRITERIA } from "./components/tooltipDefinitions";
 import type { ReactNode } from "react";
 import { lazy, Suspense, useEffect, useId, useRef, useState, useSyncExternalStore } from "react";
 
@@ -69,6 +70,26 @@ const paths: Record<string, ReactNode> = {
       <path d="m15 15 6 6" />
     </>
   ),
+  globe: (
+    <>
+      <circle cx="12" cy="12" r="9" />
+      <ellipse cx="12" cy="12" rx="4" ry="9" />
+      <path d="M3 12h18" />
+    </>
+  ),
+  eye: (
+    <>
+      <path d="M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12z" />
+      <circle cx="12" cy="12" r="3" />
+    </>
+  ),
+  database: (
+    <>
+      <ellipse cx="12" cy="5" rx="8" ry="3" />
+      <path d="M4 5v14c0 4 16 4 16 0V5M4 12c0 4 16 4 16 0" />
+    </>
+  ),
+  activity: <polyline points="22 12 18 12 15 21 9 3 6 12 2 12" />,
   filter: (
     <>
       <polygon points="22 3 2 3 10 12.46 10 19 14 21 14 12.46 22 3" />
@@ -100,7 +121,7 @@ export function Icon({
       strokeLinejoin="round"
       aria-hidden="true"
     >
-      {paths[name]}
+      {paths[name] || paths.devices}
     </svg>
   );
 }
@@ -139,13 +160,6 @@ export function DeviceStatusWheel({ online, anomalous, offline, unit = "devices"
   </svg>;
 }
 
-const DEFAULT_RISK_TOOLTIPS: Record<string, string> = {
-  critical: "Critical risk: Severe deviation with high probability of compromise, unauthorized external exfiltration, or destructive activity.",
-  high: "High risk: Substantial behavioral deviation such as large volume bursts, unknown foreign destinations, or off-hours anomalous transfers.",
-  medium: "Medium risk: Moderate anomaly such as new local communication pattern, unexpected protocol use, or unusual connection frequency.",
-  low: "Low risk: Minor deviation from learned baseline, informational notice, or newly observed benign peer endpoint.",
-};
-
 export function Badge({
   children,
   tone = "muted",
@@ -158,8 +172,8 @@ export function Badge({
   let resolvedTitle = title;
   if (!resolvedTitle && typeof children === "string") {
     const key = children.trim().toLowerCase();
-    if (DEFAULT_RISK_TOOLTIPS[key]) {
-      resolvedTitle = DEFAULT_RISK_TOOLTIPS[key];
+    if (RISK_CRITERIA[key]) {
+      resolvedTitle = RISK_CRITERIA[key];
     }
   }
   return (
@@ -217,7 +231,10 @@ export function ReviewDialog({
         // Fallback for browsers or testing environments where showModal fails.
         dialog.setAttribute("open", "");
       }
+    } else {
+      dialog?.setAttribute("open", "");
     }
+    dialog?.querySelector<HTMLElement>("button.close")?.focus();
     return () => {
       if (dialog && dialog.open) {
         if (typeof dialog.close === "function") {
@@ -228,18 +245,15 @@ export function ReviewDialog({
       }
       const target = externalTrigger || trigger;
       target?.focus();
-      setTimeout(() => {
-        target?.focus();
-      }, 0);
     };
   }, [externalTriggerRef]);
 
   return (
     <dialog
       ref={ref}
-      open
       className={`panel modal ${closing ? "closing" : ""}`}
       data-closing={closing || undefined}
+      inert={closing || undefined}
       role="dialog"
       aria-modal="true"
       aria-label="Review finding"
@@ -249,6 +263,7 @@ export function ReviewDialog({
         if (!saving) requestClose();
       }}
       onClick={(e) => {
+        if (e.target !== e.currentTarget) return;
         const dialog = ref.current;
         if (!dialog) return;
         const rect = dialog.getBoundingClientRect();
@@ -263,6 +278,7 @@ export function ReviewDialog({
       }}
       onKeyDown={(e) => {
         if (e.key === "Escape") {
+          e.preventDefault();
           e.stopPropagation();
           if (!saving) requestClose();
           return;
@@ -271,7 +287,7 @@ export function ReviewDialog({
         const dialog = ref.current;
         if (!dialog) return;
         const focusables = dialog.querySelectorAll<HTMLElement>(
-          'button, [href], input, select, textarea, [tabindex]:not([tabindex="-1"])'
+          'button:not([disabled]), [href], input:not([disabled]):not([type="hidden"]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"]):not([disabled])'
         );
         if (!focusables.length) return;
         const first = focusables[0];
@@ -283,11 +299,6 @@ export function ReviewDialog({
           e.preventDefault();
           first.focus();
         }
-      }}
-      onKeyUp={(e) => {
-        if (e.key !== "Escape") return;
-        e.stopPropagation();
-        if (!saving) requestClose();
       }}
     >
       <button

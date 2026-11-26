@@ -45,9 +45,9 @@ export const DEVICE_CATEGORY_EXPLANATIONS: Record<string, string> = {
 
 export const RISK_CRITERIA: Record<string, string> = {
   critical:
-    "Critical risk: Severe deviation with high probability of compromise, unauthorized external exfiltration, or destructive activity.",
-  high: "High risk: Substantial behavioral deviation such as large volume bursts, unknown foreign destinations, or off-hours anomalous transfers.",
+    "Critical risk: Extreme traffic volume, a destination outside the approved baseline, and established off-hours activity coincide. Investigate immediately; this is not proof of compromise.",
+  high: "High risk: Substantial traffic at least ten times the approved volume warrants prompt investigation. Severity is a triage priority, not a probability of attack.",
   medium:
-    "Medium risk: Moderate anomaly such as new local communication pattern, unexpected protocol use, or unusual connection frequency.",
-  low: "Low risk: Minor deviation from learned baseline, informational notice, or newly observed benign peer endpoint.",
+    "Medium risk: A volume deviation, or a new destination together with established off-hours activity, needs review.",
+  low: "Low risk: Isolated novelty or limited baseline evidence. Review the context; low severity does not establish safety.",
 };

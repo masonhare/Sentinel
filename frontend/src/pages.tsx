@@ -368,7 +368,8 @@ export function DeviceDetail({ device, changes, onBack, }: {
                   </div>
                 </div>))}
             </div>
-            {!findings.length && <Empty>No findings recorded.</Empty>}\n          </Panel>
+            {!findings.length && <Empty>No findings recorded.</Empty>}
+          </Panel>
         </div>
       </div>
       {(<ObservationExplorer key={device.deviceId} device={device}/>)}

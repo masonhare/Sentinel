@@ -177,8 +177,11 @@ development build numbers, not separate documented releases.
 
 ## Demo and development
 
-Use `.\start-server.cmd --demo-seed` for a separate simulated deployment, then build
-the app with that server configuration. Demo passwords are stored locally under
+The installer and normal app launch always use real-network mode. For a deliberate
+simulation, start `.\start-server.cmd --demo-seed`, close Sentinel, then run
+`.\desktop\dist\win-unpacked\Sentinel.exe --demo` after building the app.
+A demo server or saved demo session cannot change the normal startup mode.
+Demo passwords are stored locally under
 `.sentinel/demo/portal/demo-accounts.json`. Real and demo accounts/data stay separate;
 all demo emails are simulated, even when real sender credentials are configured.
 View report/test previews in **Settings > Email activity > Demo outbox**.

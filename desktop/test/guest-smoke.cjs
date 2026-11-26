@@ -3,6 +3,7 @@ const {app,Menu,dialog}=require('electron');const {mkdirSync,writeFileSync,readF
 const directory=process.env.SENTINEL_TEST_DIR;if(!directory)throw new Error('Isolated test profile required.');
 mkdirSync(directory,{recursive:true});app.setPath('userData',directory);
 const deployment=join(directory,'deployment.json');writeFileSync(deployment,JSON.stringify({server:'https://127.0.0.1:1',mode:'demo'}));process.env.SENTINEL_TEST_DEPLOYMENT=deployment;
+process.argv.push('--demo');
 const client=require('../main.cjs');
 const pause=ms=>new Promise(resolve=>setTimeout(resolve,ms));
 async function until(predicate,timeout=45000){const end=Date.now()+timeout;while(Date.now()<end){const result=await predicate();if(result)return result;await pause(250);}throw new Error('Guest test timed out.');}
@@ -63,6 +64,6 @@ app.whenReady().then(async()=>{try{
  if((await win.webContents.executeJavaScript(`window.sentinelDesktop.status()`)).running)throw new Error('Paused state was lost.');
  await win.webContents.executeJavaScript(`document.querySelector('button[aria-label="Devices"]').click()`);
  await pause(1200);writeFileSync(join(directory,process.env.SENTINEL_GUEST_RESTART?'guest-restarted.png':'guest.png'),(await capture(win)).toPNG());
- const state=JSON.parse(readFileSync(join(directory,'guest-state.json'),'utf8'));if(!state.enabled)throw new Error('Guest mode not remembered.');
+ const state=JSON.parse(readFileSync(join(directory,'guest-state-demo.json'),'utf8'));if(!state.enabled)throw new Error('Guest mode not remembered.');
  console.log('PASS: account-free guest workspace, simulated local collection, protected loopback API, saved discovery settings, and sign-in failure without losing guest access.');app.quit();
 }catch(error){console.error('FAIL:',error.message);app.quit();}});
