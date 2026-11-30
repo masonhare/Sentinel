@@ -10,6 +10,13 @@ const proposal = { id: "drift-test", deviceId: snapshot.DeviceID, base: snapshot
 describe("baseline drift review", () => {
  beforeEach(() => { localStorage.clear(); });
  afterEach(() => { vi.unstubAllGlobals(); });
+ it.each([false,true])('requires a fresh heartbeat to start learning: %s',async healthy=>{
+  vi.stubGlobal('fetch',vi.fn().mockResolvedValue({ok:true,json:async()=>({enabled:true,phase:'untrained',captureHealthy:healthy,collectorConnected:healthy,profiles:[],versions:[],identities:{},aliases:{},dns:[]})}));
+  render(<LearningPanel devices={[]} onDevice={()=>{}}/>);
+  const button=await screen.findByRole('button',{name:'Start baseline learning'});
+  await waitFor(()=>{if(healthy)expect(button).toBeEnabled();else expect(screen.getByText(/The collector is disconnected/)).toBeInTheDocument();});
+  if(!healthy)expect(button).toBeDisabled();
+ });
  for(const eligible of [false,true])it(`enables review only when a profile is eligible: ${eligible}`,async()=>{
   vi.stubGlobal('fetch',vi.fn().mockResolvedValue({ok:true,json:async()=>({enabled:true,phase:'learning',captureHealthy:true,profiles:[{deviceId:snapshot.DeviceID,eligible,approved:false,reason:'Learning',snapshot}],versions:[],identities:{},aliases:{},dns:[]})}));
   const device={id:snapshot.DeviceID,deviceId:snapshot.DeviceID,name:'Laptop',status:'online',type:'Computer',totalBytes:0,totalConnections:0,openChangeCount:0} as ApiDevice;

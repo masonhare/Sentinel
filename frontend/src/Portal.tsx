@@ -45,6 +45,9 @@ export default function Portal({ demo = false }: { demo?: boolean }) {
   const [access,setAccess] = useState<AccessList>({members:[],invitations:[]});
   const [confirmRemoval,setConfirmRemoval] = useState<AccessEntry>();
   const [copied,setCopied] = useState(false);
+  const [copying,setCopying] = useState(false);
+  const [copyError,setCopyError] = useState("");
+  const invitationField=useRef<HTMLTextAreaElement>(null);
   const [accessVersion,setAccessVersion] = useState(0);
   const [portalReachable,setPortalReachable] = useState(true);
   const [localCollector,setLocalCollector]=useState("");
@@ -56,7 +59,7 @@ export default function Portal({ demo = false }: { demo?: boolean }) {
     pendingAction.current?.abort(); setBusy(false); setRecipient("");
     setPortalSession({ ...a, workspace: w.id, role: w.role });
     setViewNamespace(`portal-${a.user.id}-${w.id}`);
-    setAccess({members:[],invitations:[]}); setConfirmRemoval(undefined); setConfirmLeave(false); setCopied(false);
+    setAccess({members:[],invitations:[]}); setConfirmRemoval(undefined); setConfirmLeave(false); setCopied(false);setCopyError("");
     setSelected(w.id); setError(""); setInvitationLink(""); setNotice(""); setRename(w.name);
     const url = new URL(location.href); url.searchParams.set("workspace", w.id); if (!keepFinding) url.searchParams.delete("finding"); history.replaceState(null, "", url);
   }, [account]);
@@ -149,7 +152,7 @@ export default function Portal({ demo = false }: { demo?: boolean }) {
     try {
       const result = await portalRequest<{ workspace?: string; token?: string; invitationURL?: string; emailState?: string; emailError?: string }>(`/api/portal/${path}`, data, controller.signal);
       if (controller.signal.aborted) return;
-      if (result.token) { const url = new URL(location.origin + location.pathname); url.searchParams.set("invite", result.token); setInvitationLink(result.invitationURL || url.toString()); setCopied(false); }
+      if (result.token) { const url = new URL(location.origin + location.pathname); url.searchParams.set("invite", result.token); setInvitationLink(result.invitationURL || url.toString()); setCopied(false);setCopyError(""); }
       const list = await portalRequest<Workspace[]>("/api/portal/workspaces", undefined, controller.signal);
       if (controller.signal.aborted) return;
       setWorkspaces(list); setAccessVersion(v=>v+1); setConfirmRemoval(undefined);
@@ -158,6 +161,23 @@ export default function Portal({ demo = false }: { demo?: boolean }) {
       if (result.emailState === "not_queued") setError(`Invitation link created, but email was not queued: ${result.emailError || "Check sender settings"}. You can still share the private link.`);
       if (path === "accept") { setInvite(""); const added = list.find(w=>!workspaces.some(old=>old.id===w.id)); if(added) { select(added); setNotice("Invitation accepted. You are now viewing the shared workspace."); } }
     } catch (e) { if (!controller.signal.aborted) setError((e as Error).message); } finally { if (!controller.signal.aborted) setBusy(false); }
+  }
+  async function copyInvitation() {
+    if(copying)return;
+    setCopying(true);setCopied(false);setCopyError("");
+    try {
+      if(window.sentinelDesktop?.copyInvitation){
+        const result=await window.sentinelDesktop.copyInvitation(invitationLink);
+        if(!result.ok)throw new Error("Copy failed");
+      }else{
+        if(!navigator.clipboard?.writeText)throw new Error("Clipboard unavailable");
+        await navigator.clipboard.writeText(invitationLink);
+      }
+      setCopied(true);
+    }catch{
+      invitationField.current?.focus();invitationField.current?.select();
+      setCopyError("Could not copy automatically. The link is selected; press Ctrl+C to copy it.");
+    }finally{setCopying(false);}
   }
   async function leaveWorkspace() {
     if (!workspace || workspace.role !== "investigator") return;
@@ -220,9 +240,9 @@ export default function Portal({ demo = false }: { demo?: boolean }) {
     <div className="access-shell">
       {manage && workspace?.role === "owner" && <>
         <section className="access-card"><h3>Invite someone to investigate</h3><p>Investigators can view live evidence, add comments and record outcomes. They cannot manage workspace access.</p>
-          <div className="access-method" role="group" aria-label="Invitation method"><button aria-pressed={shareMode==="link"} onClick={()=>{setShareMode("link");setInvitationLink("");}}>Share a link</button><button aria-pressed={shareMode==="email"} onClick={()=>{setShareMode("email");setInvitationLink("");}}>Invite by email</button></div>
-          {shareMode==="link" ? <div><p>No email needed. Only share this private, single-use link with the person you want to invite. Whoever accepts it first receives investigator access. Expires in 48 hours.</p><button className="access-primary" disabled={busy} onClick={()=>void action("invite",{})}>Create invitation link</button></div> : <form onSubmit={e=>{e.preventDefault();void action("invite",{email:recipient,sendEmail:true});}}><label>Recipient’s account email<input aria-label="Recipient’s account email" required type="email" value={recipient} onChange={e=>setRecipient(e.target.value)} placeholder="name@business.com"/><small>Only this account can accept. The invitation will be emailed to this address.</small></label><button className="access-primary" disabled={busy || !recipient}>Send invitation email</button></form>}
-          {invitationLink && <div className="access-link-result"><label>Private invitation link<textarea readOnly value={invitationLink} rows={2}/></label><button disabled={busy} onClick={()=>{void navigator.clipboard.writeText(invitationLink).then(()=>setCopied(true)).catch(()=>setError("Could not copy. Select the private invitation link and copy it manually."));}}>{copied ? "Copied" : "Copy link"}</button><small>Share this link privately with the person you want to invite.</small></div>}
+          <div className="access-method" role="group" aria-label="Invitation method"><button aria-pressed={shareMode==="link"} onClick={()=>{setShareMode("link");setInvitationLink("");}}>By link</button><button aria-pressed={shareMode==="email"} onClick={()=>{setShareMode("email");setInvitationLink("");}}>By email</button></div>
+          {shareMode==="link" ? <div><p>No email needed. Only share this private, single-use link with the person you want to invite. Whoever accepts it first receives investigator access. Expires in 48 hours.</p><button className="access-primary" disabled={busy} onClick={()=>void action("invite",{})}>Generate link</button></div> : <form onSubmit={e=>{e.preventDefault();void action("invite",{email:recipient,sendEmail:true});}}><label>Recipient’s account email<input aria-label="Recipient’s account email" required type="email" value={recipient} onChange={e=>setRecipient(e.target.value)} placeholder="name@business.com"/><small>Only this account can accept. The invitation will be emailed to this address.</small></label><button className="access-primary" disabled={busy || !recipient}>Send invitation email</button></form>}
+          {invitationLink && <div className="access-link-result"><label>Private invitation link<textarea ref={invitationField} readOnly value={invitationLink} rows={2}/></label><button disabled={busy||copying} onClick={()=>void copyInvitation()}>{copying?"Copying…":copied?"Copied":"Copy link"}</button>{copyError&&<p role="alert">{copyError}</p>}<small role={copied?"status":undefined}>{copied?"Invitation link copied. Share it privately with the person you want to invite.":"Share this link privately with the person you want to invite."}</small></div>}
         </section>
         <section className="access-card"><h3>People with access</h3>{access.members.map(person=><div className="access-person" key={person.id}><div><strong>{person.name}</strong><small>{person.email}</small></div><span>{person.role==="owner" ? "Owner" : "Investigator"}</span>{person.role!=="owner" && <button disabled={busy} onClick={()=>setConfirmRemoval(person)}>Remove access</button>}</div>)}{!access.members.length && <p>No access details available.</p>}
           {confirmRemoval && <div role="group" aria-label="Confirm access removal"><p>Remove {confirmRemoval.email} from this workspace and revoke their pending invitations? Their own network stays available.</p><button disabled={busy} onClick={()=>void action("revoke",{email:confirmRemoval.email})}>Confirm removal</button><button onClick={()=>setConfirmRemoval(undefined)}>Cancel</button></div>}

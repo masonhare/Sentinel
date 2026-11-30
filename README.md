@@ -177,10 +177,11 @@ development build numbers, not separate documented releases.
 
 ## Demo and development
 
-The installer and normal app launch always use real-network mode. For a deliberate
-simulation, start `.\start-server.cmd --demo-seed`, close Sentinel, then run
-`.\desktop\dist\win-unpacked\Sentinel.exe --demo` after building the app.
-A demo server or saved demo session cannot change the normal startup mode.
+The same installed desktop app connects to either server. For a simulation,
+start `.\start-server.cmd --demo-seed`, open Sentinel normally, and sign in with a
+demo account. No special desktop launch command or separate installer is needed.
+The connected server selects simulated or real collection for signed-in workspaces.
+Ordinary guest mode monitors your real network, even when the server is a demo.
 Demo passwords are stored locally under
 `.sentinel/demo/portal/demo-accounts.json`. Real and demo accounts/data stay separate;
 all demo emails are simulated, even when real sender credentials are configured.

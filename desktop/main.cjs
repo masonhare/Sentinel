@@ -1,7 +1,7 @@
-const {app,BrowserWindow,ipcMain,protocol,session,net,safeStorage,Menu,dialog}=require('electron');
+const {app,BrowserWindow,ipcMain,protocol,session,net,safeStorage,Menu,dialog,clipboard}=require('electron');
 const {join}=require('node:path');
 const {mkdirSync,readFileSync,writeFileSync,existsSync}=require('node:fs');
-const {collectionKey,portalLink,launchMode,startupConfig,requireServerMode}=require('./lib/config.cjs');
+const {collectionKey,portalLink,launchMode,startupConfig,serverCollectionMode,connectedConfig,invitationClipboardText}=require('./lib/config.cjs');
 const {Collector}=require('./lib/collector.cjs');
 const {legacyCredential}=require('./lib/migrate.cjs');
 const {isLocalServer}=require('./lib/local-handoff.cjs');
@@ -22,8 +22,8 @@ async function serverStatus(){
    const response=await net.fetch(config.server+'/api/portal',{redirect:'error',cache:'no-store',signal:AbortSignal.timeout(5000)});
    const metadata=await response.json();
    if(!response.ok||metadata.enabled!==true)return {online:false};
-   requireServerMode(metadata,appMode);return {online:true};
-  }catch(error){return {online:false,...(error.code==='MODE_MISMATCH'?{message:error.message}:{})};}
+   serverCollectionMode(metadata);return {online:true};
+  }catch{return {online:false};}
  })();
  try{return await serverProbe;}finally{serverProbe=undefined;}
 }
@@ -54,6 +54,7 @@ function rememberPaused(value){collectionPaused=value;if(config)saveConfig({...c
 function report(title,message){console.error(title+': '+message);if(!process.env.SENTINEL_TEST_DIR)dialog.showErrorBox(title,message);}
 const configPath=()=>join(app.getPath('userData'),appMode==='demo'?'connection.demo.json':'connection.json');
 const guestStatePath=()=>join(app.getPath('userData'),appMode==='demo'?'guest-state-demo.json':'guest-state.json');
+function savedConfig(){try{return JSON.parse(readFileSync(configPath(),'utf8'));}catch{return undefined;}}
 function saveConfig(value){mkdirSync(app.getPath('userData'),{recursive:true});writeFileSync(configPath(),JSON.stringify(value,null,2),{mode:0o600});config=value;}
 function trusted(event,setup=false){
  if(!win||event.sender!==win.webContents||event.senderFrame!==win.webContents.mainFrame)throw new Error('Untrusted desktop request.');
@@ -75,7 +76,9 @@ async function request(path,body,workspace,csrf){
 async function connect(){
  if(connecting)return connecting;
  connecting=(async()=>{
-  requireServerMode(await request('/api/portal'),appMode);
+  const next=connectedConfig(config,savedConfig(),await request('/api/portal'));
+  if(next.mode!==config.mode){await collector.stop();collectionPaused=!!next.paused;}
+  config=next;
   const account=await request('/api/portal/me');
   const list=await request('/api/portal/workspaces');const own=list.find(item=>item.role==='owner');
   if(!own)throw new Error('Your account has no owner workspace.');
@@ -199,14 +202,16 @@ async function openConnection(){
   try{
    const response=await net.fetch(config.server+'/api/portal',{redirect:'error',signal:AbortSignal.timeout(10000)});
    const metadata=await response.json();if(!response.ok||metadata.enabled!==true)throw new Error('Server unavailable');
-   requireServerMode(metadata,appMode);
+   const next=connectedConfig(config,savedConfig(),metadata);
+   if(next.mode!==config.mode){if(!collector.options?.guest)await collector.stop();collectionPaused=!!next.paused;}
+   config=next;
    saveConfig(config);
    await resumeCollection();
    if(!quitting)await open(config.server);
    return {online:true};
-  }catch(error){
-   if(error.code!=='MODE_MISMATCH')await resumeCollection();
-   connectionMessage=error.code==='MODE_MISMATCH'?error.message:'Sentinel servers are unavailable. You can use your own network in guest mode.';
+  }catch{
+   await resumeCollection();
+   connectionMessage='Sentinel servers are unavailable. You can use your own network in guest mode.';
    connectionPhase='offline';
    if(!quitting&&!inGuest)await open();
    return {online:false,message:connectionMessage};
@@ -236,14 +241,13 @@ async function startGuest(options={}){
  }finally{guestStarting=undefined;updateMenu();}
 }
 if(!app.requestSingleInstanceLock()){app.quit();}else{
- app.on('second-instance',(_event,args)=>{const links=args.filter(value=>value.startsWith('sentinel://'));if(launchMode(args)!==appMode&&!links.length){report('Sentinel is already open','Close Sentinel before switching between your real network and the demo.');return;}for(const value of links)link(value);win?.show();win?.focus();});
+ app.on('second-instance',(_event,args)=>{for(const value of args)if(value.startsWith('sentinel://'))link(value);win?.show();win?.focus();});
  app.whenReady().then(async()=>{
   const resources=app.isPackaged?join(process.resourcesPath,'collector'):join(__dirname,'resources');collector=new Collector(resources);
   try{
    const deployment=(!app.isPackaged&&process.env.SENTINEL_TEST_DEPLOYMENT)||join(resources,'deployment.json');
    const managed=JSON.parse(readFileSync(deployment,'utf8'));
-   let saved;try{saved=JSON.parse(readFileSync(configPath(),'utf8'));}catch{/* Ignore unreadable local state. */}
-   config=startupConfig(managed,saved,appMode);collectionPaused=!!config.paused;
+   config=startupConfig(managed,savedConfig(),appMode);collectionPaused=!!config.paused;
   }catch{config=undefined;connectionPhase='offline';connectionMessage='This installation is missing its administrator configuration. Contact your administrator for the correct Sentinel installer.';}
   session.fromPartition(clientPartition()).protocol.handle('sentinel-setup',setupResponse);
   ipcMain.handle('sentinel:connection-state',event=>{trusted(event,true);return {message:connectionMessage,title:connectionTitle,phase:connectionPhase,canRetry:!!config,guestError:guestFailure};});
@@ -255,6 +259,7 @@ if(!app.requestSingleInstanceLock()){app.quit();}else{
   });
   ipcMain.handle('sentinel:sign-in',async event=>{trusted(event);return openConnection();});
   ipcMain.handle('sentinel:server-status',async event=>{trusted(event,true);return serverStatus();});
+  ipcMain.handle('sentinel:copy-invitation',(event,value)=>{trusted(event);if(!config)throw new Error('Server connection unavailable.');clipboard.writeText(invitationClipboardText(value,config.server));return {ok:true};});
   ipcMain.handle('sentinel:window', (event,action)=>{
    trusted(event,true);
    if(action==='minimize')win.minimize();else if(action==='maximize'){if(win.isMaximized())win.unmaximize();else win.maximize();}else if(action==='close')win.close();else throw new Error('Unknown window action.');

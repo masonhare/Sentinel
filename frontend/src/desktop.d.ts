@@ -9,6 +9,7 @@ declare global {
    guest:()=>Promise<{ok:boolean}>;
    signIn:()=>Promise<{online:boolean;message?:string}>;
    serverStatus?:()=>Promise<{online:boolean}>;
+   copyInvitation?:(value:string)=>Promise<{ok:boolean}>;
   };
  }
 }
