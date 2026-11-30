@@ -21,11 +21,19 @@ function startupConfig(managed,saved,mode){
  if(saved?.server===config.server&&saved.mode===mode){config.active=saved.active;config.paused=saved.paused;}
  return config;
 }
-function requireServerMode(metadata,mode){
+function serverCollectionMode(metadata){
  const serverMode=metadata.collectionMode||(metadata.demoAccounts?'demo':'live');
- if(serverMode!==mode){
-  const error=new Error(mode==='live'?'This server is running a demo. Start the regular Sentinel server to sign in, or continue monitoring your real network in guest mode.':'The demo server is not running. Start the server with --demo-seed, or reopen Sentinel normally for your real network.');
-  error.code='MODE_MISMATCH';throw error;
- }
+ if(!['live','demo'].includes(serverMode))throw new Error('The Sentinel server returned an unsupported collection mode.');
+ return serverMode;
 }
-module.exports={serverOrigin,collectionKey,portalLink,launchMode,startupConfig,requireServerMode};
+function connectedConfig(current,saved,metadata){
+ const mode=serverCollectionMode(metadata);
+ return startupConfig(current,current.mode===mode?current:saved,mode);
+}
+function invitationClipboardText(value,server){
+ if(typeof value!=='string'||value.length>8192)throw new Error('Invalid invitation link.');
+ const link=portalLink(value,server),url=new URL(link);
+ if(!url.searchParams.get('invite')||url.hash)throw new Error('Invalid invitation link.');
+ return link;
+}
+module.exports={serverOrigin,collectionKey,portalLink,launchMode,startupConfig,serverCollectionMode,connectedConfig,invitationClipboardText};

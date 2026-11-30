@@ -1,6 +1,13 @@
 const {test}=require('node:test');const assert=require('node:assert/strict');
 const {serverOrigin,collectionKey,portalLink}=require('../lib/config.cjs');
-const {launchMode,startupConfig,requireServerMode}=require('../lib/config.cjs');
+const {launchMode,startupConfig,serverCollectionMode,connectedConfig}=require('../lib/config.cjs');
+const {invitationClipboardText}=require('../lib/config.cjs');
+
+test('native invitation copying is limited to this configured server invitation URL',()=>{
+ const server='https://server.example.test';
+ assert.equal(invitationClipboardText(server+'/?invite=test-token',server),server+'/?invite=test-token');
+ for(const value of ['https://other.example.test/?invite=token',server+'/#reset=token',server+'/?launch=desktop',server+'/?invite=',server+'/api/?invite=token','javascript:alert(1)',null,'x'.repeat(8193)])assert.throws(()=>invitationClipboardText(value,server));
+});
 
 test('normal startup ignores demo deployment defaults and stale demo sessions',()=>{
  const server='https://server.example.test';
@@ -12,12 +19,16 @@ test('normal startup ignores demo deployment defaults and stale demo sessions',(
  const live={...saved,mode:'live'};assert.equal(startupConfig({server},live,'live').active,live.active);
 });
 
-test('server metadata cannot silently switch the app into simulated capture',()=>{
- assert.throws(()=>requireServerMode({collectionMode:'demo'},'live'),/server is running a demo/);
- assert.throws(()=>requireServerMode({demoAccounts:true},'live'),/server is running a demo/);
- assert.throws(()=>requireServerMode({collectionMode:'live'},'demo'),/demo server is not running/);
- assert.doesNotThrow(()=>requireServerMode({collectionMode:'live'},'live'));
- assert.doesNotThrow(()=>requireServerMode({collectionMode:'demo'},'demo'));
+test('the same desktop accepts either server while keeping account collection modes isolated',()=>{
+ const server='https://server.example.test',live={server,mode:'live',active:{user:'live-user',workspace:'live-space'},paused:true};
+ const demo={server,mode:'demo',active:{user:'demo-user',workspace:'demo-space'}};
+ assert.equal(serverCollectionMode({demoAccounts:true}),'demo');
+ assert.equal(serverCollectionMode({collectionMode:'live'}),'live');
+ assert.deepEqual(connectedConfig(live,undefined,{collectionMode:'demo'}),{server,mode:'demo'});
+ assert.equal(connectedConfig(live,demo,{collectionMode:'demo'}).active,demo.active);
+ assert.deepEqual(connectedConfig(demo,undefined,{collectionMode:'live'}),{server,mode:'live'});
+ assert.equal(connectedConfig(live,undefined,{collectionMode:'live'}).active,live.active);
+ assert.throws(()=>serverCollectionMode({collectionMode:'invalid'}),/unsupported collection mode/);
 });
 test('accepts a configurable HTTPS API origin without binding to LAN or production hostname',()=>{
  assert.equal(serverOrigin('https://192.168.1.20:8443/'),'https://192.168.1.20:8443');

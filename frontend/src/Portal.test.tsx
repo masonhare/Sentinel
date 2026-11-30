@@ -4,7 +4,7 @@ import { afterEach, expect, it, vi } from "vitest";
 import Portal from "./Portal";
 import { portalSession, setPortalSession } from "./portalSession";
 vi.mock("./App", () => ({ default: ({ account }: { account: { name: string } }) => <div>Network view for {account.name}</div> }));
-afterEach(() => { cleanup(); setPortalSession(undefined); vi.unstubAllGlobals(); history.replaceState(null, "", "/"); });
+afterEach(() => { cleanup(); setPortalSession(undefined); vi.unstubAllGlobals();vi.restoreAllMocks(); history.replaceState(null, "", "/"); });
 it("shows a focused loading view until automatic workspace setup finishes",async()=>{
  let finish!:()=>void;const pending=new Promise<{running:boolean;workspace:string}>(resolve=>{finish=()=>resolve({running:true,workspace:'own'});});
  vi.stubGlobal('sentinelDesktop',{connect:vi.fn(()=>pending)});
@@ -62,8 +62,40 @@ it("uses the LAN invitation URL returned by the portal", async () => {
   await screen.findByText("Network view for Owner");
   fireEvent.click(screen.getByRole("button",{name:"Workspace access"}));
   expect(screen.queryByLabelText("Recipient’s account email")).not.toBeInTheDocument();
-  fireEvent.click(screen.getByRole("button",{name:"Create invitation link"}));
+  fireEvent.click(screen.getByRole("button",{name:"Generate link"}));
   await waitFor(()=>expect(screen.getByLabelText("Private invitation link")).toHaveValue("https://192.168.4.30:8443/?invite=private-token"));
+});
+async function invitationForCopy() {
+ vi.stubGlobal('fetch',vi.fn(async(path:string)=>new Response(JSON.stringify(path.endsWith('/me')?{user:{id:'owner',name:'Owner',email:'owner@example.test'},csrf:'csrf'}:path.endsWith('/invite')?{token:'copy-test-token',invitationURL:'https://portal.example.test/?invite=copy-test-token'}:[{id:'clinic',name:'Clinic',role:'owner'}]))));
+ render(<Portal/>);await screen.findByText('Network view for Owner');
+ fireEvent.click(screen.getByRole('button',{name:'Workspace access'}));
+ fireEvent.click(screen.getByRole('button',{name:'Generate link'}));
+ await waitFor(()=>expect(screen.getByLabelText('Private invitation link')).toHaveValue('https://portal.example.test/?invite=copy-test-token'));
+ return screen.getByLabelText('Private invitation link') as HTMLTextAreaElement;
+}
+it('uses native desktop copying even when browser clipboard permission is denied',async()=>{
+ const nativeCopy=vi.fn().mockResolvedValue({ok:true}),browserCopy=vi.fn().mockRejectedValue(new Error('Denied'));
+ vi.stubGlobal('sentinelDesktop',{copyInvitation:nativeCopy,connect:vi.fn().mockResolvedValue({workspace:'clinic',running:true})});
+ vi.stubGlobal('navigator',{clipboard:{writeText:browserCopy}});
+ const field=await invitationForCopy();fireEvent.click(screen.getByRole('button',{name:'Copy link'}));
+ await screen.findByRole('button',{name:'Copied'});
+ expect(nativeCopy).toHaveBeenCalledWith(field.value);expect(browserCopy).not.toHaveBeenCalled();
+ expect(screen.getByText(/Invitation link copied/)).toBeInTheDocument();
+});
+it('selects the link after browser copy failure and clears the error on a successful retry',async()=>{
+ const copy=vi.fn().mockRejectedValueOnce(new Error('Denied')).mockResolvedValue(undefined);
+ vi.stubGlobal('navigator',{clipboard:{writeText:copy}});
+ const field=await invitationForCopy();fireEvent.click(screen.getByRole('button',{name:'Copy link'}));
+ await screen.findByText(/Could not copy automatically/);
+ expect(field).toHaveFocus();expect(field.selectionStart).toBe(0);expect(field.selectionEnd).toBe(field.value.length);
+ fireEvent.click(screen.getByRole('button',{name:'Copy link'}));await screen.findByRole('button',{name:'Copied'});
+ expect(screen.queryByText(/Could not copy automatically/)).not.toBeInTheDocument();
+ expect(copy).toHaveBeenCalledTimes(2);
+});
+it('offers manual copying when the browser clipboard API is unavailable',async()=>{
+ vi.stubGlobal('navigator',{});const field=await invitationForCopy();
+ fireEvent.click(screen.getByRole('button',{name:'Copy link'}));
+ await screen.findByText(/press Ctrl\+C/);expect(field.selectionEnd).toBe(field.value.length);
 });
 it("emails an invitation only when the owner explicitly chooses that action", async () => {
   const fetcher=vi.fn(async(path:string,init?:RequestInit)=>{
@@ -74,7 +106,7 @@ it("emails an invitation only when the owner explicitly chooses that action", as
   vi.stubGlobal("fetch",fetcher);render(<Portal/>);
   await screen.findByText("Network view for Owner");
   fireEvent.click(screen.getByRole("button",{name:"Workspace access"}));
-  fireEvent.click(screen.getByRole("button",{name:"Invite by email"}));
+  fireEvent.click(screen.getByRole("button",{name:"By email"}));
   fireEvent.change(screen.getByLabelText("Recipient’s account email"),{target:{value:"tech@example.test"}});
   expect(fetcher.mock.calls.some(([path])=>path.endsWith("/invite"))).toBe(false);
   fireEvent.click(screen.getByRole("button",{name:"Send invitation email"}));
@@ -108,7 +140,7 @@ it("requires sign-in, retains My network, and adds an invited clinic without ano
   fireEvent.change(screen.getByLabelText("Workspace"), { target: { value: "clinic" } });
   expect(portalSession()?.workspace).toBe("clinic");
   expect(portalSession()?.role).toBe("investigator");
-  expect(screen.queryByRole("button", { name: "Create invitation link" })).not.toBeInTheDocument();
+  expect(screen.queryByRole("button", { name: "Generate link" })).not.toBeInTheDocument();
   fireEvent.change(screen.getByLabelText("Workspace"), { target: { value: "own" } });
   expect(portalSession()?.workspace).toBe("own");
   fireEvent.click(screen.getByRole("button", { name: "Sign out" }));
@@ -164,7 +196,7 @@ it("opens access over the current page and closes with Escape without changing w
  fireEvent.click(trigger);
  const dialog=await screen.findByRole("dialog",{name:"Workspace access"});
  expect(document.body.style.overflow).toBe("hidden");
- expect(dialog).toContainElement(screen.getByRole("button",{name:"Create invitation link"}));
+ expect(dialog).toContainElement(screen.getByRole("button",{name:"Generate link"}));
  expect(document.querySelector(".portal-workspace")).not.toContainElement(dialog);
  fireEvent(dialog,new Event("cancel",{bubbles:true,cancelable:true}));
  await waitFor(()=>expect(screen.queryByRole("dialog")).not.toBeInTheDocument());

@@ -9,7 +9,6 @@ if(!directory||!process.env.SENTINEL_TEST_SERVER||!process.env.SENTINEL_TEST_ACC
 app.setPath('userData',directory);mkdirSync(directory,{recursive:true});
 const deployment=join(directory,'managed-deployment.json');writeFileSync(deployment,JSON.stringify({server:process.env.SENTINEL_TEST_SERVER,mode:'live'}));process.env.SENTINEL_TEST_DEPLOYMENT=deployment;
 writeFileSync(join(directory,'connection.json'),JSON.stringify({server:'https://old-user-entered-server.invalid',mode:'live'}));
-process.argv.push('--demo');
 const client=require('../main.cjs');
 const watchdog=setTimeout(()=>{console.error('FAIL: Native window stalled at',client.getWindow()?.webContents.getURL());app.exit(1);},70000);
 app.on('before-quit',()=>clearTimeout(watchdog));

@@ -5,6 +5,7 @@ contextBridge.exposeInMainWorld('sentinelDesktop',Object.freeze({
  guest:async()=>{const result=await ipcRenderer.invoke('sentinel:guest');if(!result.ok)throw new Error(result.error||'Your local workspace could not open. Please try again.');return result;},
  signIn:()=>ipcRenderer.invoke('sentinel:sign-in'),
  serverStatus:()=>ipcRenderer.invoke('sentinel:server-status'),
+ copyInvitation:value=>ipcRenderer.invoke('sentinel:copy-invitation',value),
  minimize:()=>ipcRenderer.invoke('sentinel:window','minimize'),
  maximize:()=>ipcRenderer.invoke('sentinel:window','maximize'),
  close:()=>ipcRenderer.invoke('sentinel:window','close'),

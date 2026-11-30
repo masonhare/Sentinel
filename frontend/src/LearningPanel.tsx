@@ -24,6 +24,7 @@ type LearningStatus = {
   driftCheckedAt?: string;
   driftError?: string;
   enabled: boolean; phase: string; captureHealthy: boolean; coveredSeconds: number;
+  collectorConnected?: boolean;
   untrainedDevices?: string[];
   session?: { id: string; mode: string; start: string; end: string; phase: string };
   profiles: Profile[]; versions: Version[];
@@ -125,6 +126,7 @@ export default function LearningPanel({ devices, onDevice }: { devices: ApiDevic
       {phase === "learning" && <button disabled={!canManage || busy || !readyProfiles.length} onClick={() => void action("review")}>Review proposed baselines</button>}
       {(phase === "learning" || phase === "review") && <button disabled={!canManage || busy} onClick={() => void action("cancel")}>Cancel learning</button>}
     </div>
+    {canManage && status && !status.captureHealthy && <p role="status">{status.collectorConnected === false ? "The collector is disconnected. Reopen Sentinel or start local collection to resume baseline learning. Your saved history is preserved." : "Waiting for fresh capture data. Keep collection running; baseline learning becomes available when its heartbeat returns."}</p>}
     <small>Demo profiles are provisional. Multiple days of representative activity are needed for meaningful normal patterns. Timing alerts remain disabled until at least seven days of history and six days of verified capture coverage. Existing findings remain historical records.</small>
     {status?.session && <p>Started {date(status.session.start)} · {status.session.mode} mode{status.session.end && !status.session.end.startsWith("0001") ? ` · review period ends ${date(status.session.end)}` : ""}</p>}
     <small>Profiles use only traffic visible to this computer. A discovered device without recorded traffic cannot be trained. Grouping does not combine traffic totals or extend an approval to an untrained address.</small>
