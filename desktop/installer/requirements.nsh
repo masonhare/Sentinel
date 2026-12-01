@@ -12,9 +12,45 @@ Var SentinelCaptureReady
 Var SentinelPowerShell
 Var SentinelInstallerFile
 
+!include "${PROJECT_DIR}\installer\install-directory.nsh"
+
+!macro customHeader
+  !insertmacro SentinelDirectoryFunctions
+!macroend
+
+!macro customInit
+  Call SentinelNormalizeInstallDirectory
+  ${If} ${Silent}
+  ${AndIf} $installMode == "CurrentUser"
+    Call SentinelCheckInstallDirectory
+    ${If} $SentinelDirectoryWritable != "yes"
+      SetErrorLevel 2
+      Quit
+    ${EndIf}
+  ${EndIf}
+!macroend
+
+!macro customInstallMode
+  ; This callback runs after the selected mode has set its destination.
+  !define MUI_PAGE_CUSTOMFUNCTION_LEAVE SentinelNormalizeInstallDirectory
+!macroend
+
 !macro customPageAfterChangeDir
+  ; Keep electron-builder's destination normalization, then check access before
+  ; its install section removes an old version or writes any application files.
+  !define /redef MUI_PAGE_CUSTOMFUNCTION_PRE SentinelInstallFilesPre
   Page custom SentinelRequirementsPage SentinelRequirementsLeave
 !macroend
+
+Function SentinelInstallFilesPre
+  Call SentinelNormalizeInstallDirectory
+  Call instFilesPre
+  Call SentinelCheckInstallDirectory
+  ${If} $SentinelDirectoryWritable != "yes"
+    MessageBox MB_OK|MB_ICONEXCLAMATION "Sentinel cannot write to the selected installation folder:$\r$\n$INSTDIR$\r$\n$\r$\nGo back and select a folder you can write to. For Program Files, choose Install for all users and approve the Windows permission prompt."
+    Abort
+  ${EndIf}
+FunctionEnd
 
 Function SentinelCheckRequirements
   StrCpy $SentinelCaptureReady "no"
