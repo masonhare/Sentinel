@@ -22,6 +22,12 @@ type managedSender struct {
 // mailbox can be migrated; recipient lists and workspace preferences stay isolated.
 // No credentials are returned to HTTP clients or written into workspace outboxes.
 func (e *EmailService) ConfigureManagedSender(dir string, legacyDirs ...string) error {
+	if e.server != nil && e.server.demoEmail() {
+		e.managed = true
+		e.senderAddress = "demo@sentinel.example"
+		e.senderPassword = "demo-preview-only"
+		return os.MkdirAll(e.demoMailDir, 0700)
+	}
 	if err := os.MkdirAll(dir, 0700); err != nil {
 		return err
 	}

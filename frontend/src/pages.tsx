@@ -4,16 +4,19 @@ import { useViewState } from "./viewState";
 import { inventoryRows, deviceGroup, deviceGroups, presenceLabel } from "./deviceInventory";
 import { RememberDetails } from "./RememberDetails";
 import DeviceIdentity from "./DeviceIdentity";
-import { useEffect, useRef, useState } from "react";
+import { lazy, Suspense, useEffect, useRef, useState } from "react";
 import type { ApiBaseline, ApiChange, ApiDevice, ApiObservation, } from "./api/types";
 import { getBaseline, getChange, getObservations, } from "./api/client";
 import ObservationExplorer from "./ObservationExplorer";
-import ExplanationCard, { FindingExplanation } from "./ExplanationCard";
+const ExplanationCard = lazy(() => import("./ExplanationCard"));
+const FindingExplanation = lazy(() => import("./ExplanationCard").then(m => ({ default: m.FindingExplanation })));
 import NotesEditor from "./components/NotesEditor/NotesEditor";
-import BaselineComparison from "./components/BaselineComparison/BaselineComparison";
+const BaselineComparison = lazy(() => import("./components/BaselineComparison/BaselineComparison"));
 import FilteredPresets from "./components/FilteredPresets/FilteredPresets";
 import { presets } from "./components/FilteredPresets/presets";
 import BulkActions from "./components/BulkActions/BulkActions";
+import SkeletonLoader from "./components/SkeletonLoader/SkeletonLoader";
+import Tooltip from "./components/Tooltip";
 type DisplayDevice = ApiDevice & {
     mac?: string;
 };
@@ -56,10 +59,10 @@ export function Devices({ devices, search, onDevice, }: {
         filtered.sort((a, b) => b.openChangeCount - a.openChangeCount);
     return (<>
       <div className="toolbar">
-        <div className="row device-categories">
+        <div className="row">
           <label>Category <select aria-label="Device category" value={filter} onChange={e => { setFilter(e.target.value); setSubtype("all"); }}>
-            <option value="all">All devices ({inventory.length})</option>
-            {deviceGroups.map(group => <option key={group} value={group}>{group === "IoT" ? "Smart home & IoT" : group} ({inventory.filter(d => deviceGroup(d) === group).length})</option>)}
+            <option value="all">All categories</option>
+            {deviceGroups.map(group => <option key={group} value={group}>{group}</option>)}
           </select></label>
           <label>Device type <select aria-label="Device type" value={subtype} onChange={e => setSubtype(e.target.value)}>
             <option value="all">All types</option>
@@ -77,7 +80,7 @@ export function Devices({ devices, search, onDevice, }: {
           </button>
         </div>
       </div>
-      {<p><strong>{inventory.length} {groupAddresses ? "probable device groups" : "address identities"}</strong> from {inventoryRows(devices, false).length} non-unspecified address identities.<br /><label><input type="checkbox" checked={groupAddresses} onChange={e => setGroupAddresses(e.target.checked)}/> Group IPv4/IPv6 addresses with matching endpoint MAC evidence</label><br /><small>Groups are probable devices, not verified physical-device counts. Shared bridge/proxy MACs and conflicting IPv4 identities remain separate. Address histories are preserved; 0.0.0.0 and :: are not device identities.</small></p>}
+      {<p><strong>{inventory.length} {groupAddresses ? "Grouped device identities" : "Discovered devices"}</strong> from {inventoryRows(devices, false).length} non-unspecified address identities.<br /><label><input type="checkbox" checked={groupAddresses} onChange={e => setGroupAddresses(e.target.checked)}/> Group IPv4/IPv6 addresses with matching endpoint MAC evidence</label><br /><small>Groups are probable devices, not verified physical-device counts. Shared bridge/proxy MACs and conflicting IPv4 identities remain separate. Address histories are preserved; 0.0.0.0 and :: are not device identities.</small></p>}
       {showFilters && (<div className="filterbar">
           <label>
             Status{" "}
@@ -116,7 +119,9 @@ export function Devices({ devices, search, onDevice, }: {
             </tr>
           </thead>
           <tbody>
-            {filtered.map((d) => (<tr key={d.deviceId} className={""}>
+            {filtered.map((d) => {
+              const category = d.identification?.category || (d.type === "Device" ? "Unknown device" : d.type);
+              return (<tr key={d.deviceId} className={""}>
                 <td>
                   <button className="device-link" onClick={() => onDevice(d.deviceId)}>
                     {d.name}
@@ -129,7 +134,16 @@ export function Devices({ devices, search, onDevice, }: {
                   {!!d.relatedAddresses?.length && <RememberDetails stateKey={`device.addresses.${d.deviceId}`}><summary>{groupAddresses ? "Related addresses" : "Possible matching addresses"}</summary>{d.relatedAddresses.map(address => <div key={address}><button className="text-button" onClick={() => onDevice(address)}>{address}</button></div>)}</RememberDetails>}
                 </td>
                 <td className="mono faint">{d.macAddresses?.length ? d.macAddresses.filter(mac => !d.sharedMacAddresses?.includes(mac)).join(", ") || "Endpoint not established" : d.mac || "Not observed"}{d.currentLocalHost && <><br /><small>Current local interface</small></>}{!!d.sharedMacAddresses?.length && <><br /><small>MAC also seen with other endpoints: {d.sharedMacAddresses.join(", ")}</small></>}{!!d.historicalMacAddresses?.length && <><br /><small>Historical MACs: {d.historicalMacAddresses.join(", ")}</small></>}</td>
-                <td><strong>{d.identification?.category || (d.type === "Device" ? "Unknown device" : d.type)}</strong>{d.identification?.model && <><br /><span>{d.identification.model}</span></>}{d.identification && <><br /><small className="identification-reason">{d.identification.reason || d.identification.confidence}</small></>}{d.vendor && <><br /><small>Interface: {d.vendor}</small></>}{(d.identification?.group === "Unknown" || d.type === "Unknown device") && !!d.fingerprint?.services?.some(s => s.product || s.extra) && <details className="device-service-clues"><summary>Available service clues</summary>{d.fingerprint.services.filter(s => s.product || s.extra).map(s => <p key={`${s.port}-${s.protocol}`}><strong>{s.port}/{s.protocol} · {s.name}</strong><br />{s.product} {s.extra}</p>)}<small>These are observed service details, not a confirmed hardware model.</small></details>}</td>
+                <td>
+                  <span className="category-explainer">
+                    <strong>{category}</strong>
+                    <Tooltip category={category} />
+                  </span>
+                  {d.identification?.model && <><br /><span>{d.identification.model}</span></>}
+                  {d.identification && <><br /><small className="identification-reason">{d.identification.reason || d.identification.confidence}</small></>}
+                  {d.vendor && <><br /><small>Interface: {d.vendor}</small></>}
+                  {(d.identification?.group === "Unknown" || d.type === "Unknown device") && !!d.fingerprint?.services?.some(s => s.product || s.extra) && <details className="device-service-clues"><summary>Available service clues</summary>{d.fingerprint.services.filter(s => s.product || s.extra).map(s => <p key={`${s.port}-${s.protocol}`}><strong>{s.port}/{s.protocol} · {s.name}</strong><br />{s.product} {s.extra}</p>)}<small>These are observed service details, not a confirmed hardware model.</small></details>}
+                </td>
                 <td>
                   <span className={`dot ${d.status === "online" ? "green" : "muted"}`}/>{" "}
                   {presenceLabel(d.status)}
@@ -139,7 +153,8 @@ export function Devices({ devices, search, onDevice, }: {
                 <td>
                   {(d.openChangeCount)}
                 </td>
-              </tr>))}
+              </tr>);
+            })}
           </tbody>
         </table>
         {!filtered.length && (inventory.length
@@ -342,7 +357,7 @@ export function DeviceDetail({ device, changes, onBack, }: {
               {"Individual observation volumes, not daily totals. Window ends at the device’s last recorded observation."}
             </small>
           </Panel>
-          <Panel title="Timeline of Anomalies">
+          <Panel title="Timeline of Findings">
             <div className="timeline-list">
               {findings.map((c) => (<div key={c.id}>
                   <span className={`dot ${tone(c.risk)}`}/>
@@ -353,7 +368,7 @@ export function DeviceDetail({ device, changes, onBack, }: {
                   </div>
                 </div>))}
             </div>
-            {!findings.length && <Empty>No anomalies recorded.</Empty>}
+            {!findings.length && <Empty>No findings recorded.</Empty>}
           </Panel>
         </div>
       </div>
@@ -366,25 +381,11 @@ function NotificationBadge({ change }: {
     if (!change.notificationStatus || change.notificationStatus === "none")
         return null;
     if (change.notificationStatus === "excluded_policy") return <Badge title={change.notificationError || undefined}>Excluded by policy</Badge>;
- if (change.notificationStatus === "delivered") {
-        const tooltip = change.notifiedAt
-            ? `Delivered to alert sinks at ${date(change.notifiedAt)}`
-            : "Delivered to alert sinks";
-        return <Badge tone="green" title={tooltip}>Delivered</Badge>;
-    }
-    if (change.notificationStatus === "suppressed_cooldown") {
-        const tooltip = change.notifiedAt
-            ? `Suppressed by cooldown period at ${date(change.notifiedAt)}`
-            : "Suppressed by cooldown period";
-        return <Badge tone="yellow" title={tooltip}>Cooldown throttled</Badge>;
-    }
-    if (change.notificationStatus === "failed") {
-        const tooltip = change.notificationError
-            ? `Delivery failed: ${change.notificationError}`
-            : "Notification delivery failed";
-        return <Badge tone="orange" title={tooltip}>Delivery failed</Badge>;
-    }
+    if (change.notificationStatus === "delivered") return <Badge tone="green" title={change.notifiedAt ? `Delivered ${date(change.notifiedAt)}` : undefined}>Delivered</Badge>;
+    if (change.notificationStatus === "failed") return <Badge tone="orange" title={change.notificationError || "Delivery failed"}>Delivery failed</Badge>;
+    if (change.notificationStatus === "suppressed_cooldown") return <Badge tone="yellow" title="Suppressed by notification cooldown window">Suppressed (cooldown)</Badge>;
     if (change.notificationStatus === "queued") {
+        if (change.notificationError) return <Badge tone="yellow" title={`Pending retry: ${change.notificationError}`}>Retrying</Badge>;
         return <Badge tone="blue" title="Queued for alert dispatch">Queued</Badge>;
     }
     return null;
@@ -432,29 +433,57 @@ export function Alerts({ findingStorage, devices, changes, search, review, onDev
         if (!selectedId)
             return;
         const controller = new AbortController();
-        const stop = startLiveUpdates(() => getChange(selectedId, controller.signal).then(value => { if (!controller.signal.aborted)
-            setSelected(value); }).catch(e => { if (!controller.signal.aborted)
-            setError(e instanceof Error ? e.message : "Cannot load finding"); }).finally(() => { if (!controller.signal.aborted)
-            setInspecting(false); }), controller.signal);
-        return () => {stop();controller.abort();};
+        const load = () => {
+            return getChange(selectedId, controller.signal)
+                .then(c => {
+                if (controller.signal.aborted)
+                    return;
+                setSelected(c);
+                setError("");
+                setInspecting(false);
+            })
+                .catch(err => {
+                if (controller.signal.aborted)
+                    return;
+                setError(err instanceof Error ? err.message : "Finding unavailable");
+                setInspecting(false);
+            });
+        };
+        const stop = startLiveUpdates(load, controller.signal);
+        return () => {
+            stop();
+            controller.abort();
+        };
     }, [selectedId]);
-    function close() { setSelectedId(""); setSelected(null); setError(""); setReviewNotice(""); }
-    async function save(next: ApiChange["status"]) { if (!selected)
-        return; setSaving(true); setError(""); setReviewNotice(""); try {
-        await review(selected.id, next);
-        setSelected({ ...selected, status: next });
-        setReviewNotice("Finding status updated to " + next);
-    }
-    catch (e) {
-        setError(e instanceof Error ? e.message : "Cannot save review");
-    }
-    finally {
-        setSaving(false);
-    } }
+    const close = () => {
+        setSelectedId("");
+        setSelected(null);
+        setError("");
+        setReviewNotice("");
+        setInspecting(false);
+    };
+    const save = async (nextStatus: ApiChange["status"]) => {
+        if (!selected)
+            return;
+        setSaving(true);
+        setError("");
+        setReviewNotice("");
+        try {
+            await review(selected.id, nextStatus);
+            setSelected({ ...selected, status: nextStatus, updatedAt: new Date().toISOString() });
+            setReviewNotice("Finding status updated to " + nextStatus);
+        }
+        catch (err) {
+            setError(err instanceof Error ? err.message : "Review update failed");
+        }
+        finally {
+            setSaving(false);
+        }
+    };
     return <>
   <div className="finding-heading"><div><h2>Findings</h2><p>Review recorded deviations and their supporting evidence. A finding does not establish an attack.</p></div><Badge>{changes.filter(isOpen).length} open findings</Badge></div>
   <div className="finding-risk-grid">{["critical", "high", "medium", "low"].map(value => <button key={value} className={`panel severity-card ${risk === value ? "chosen" : ""}`} onClick={() => { setPreset(""); setRisk(risk === value ? "all" : value); setPage(0); }}><span className={`dot ${tone(value as ApiChange["risk"])}`}/><div><small>{value.toUpperCase()}</small><strong>{changes.filter(c => c.risk === value).length.toLocaleString()}</strong></div></button>)}</div>
-  <div className="panel finding-list">
+  <div className="panel finding-list alerts-page">
     <FilteredPresets active={preset} onChange={id => { setPreset(id); setRisk("all"); setStatus("all"); setDeviceFilter(""); setPage(0); }}/>
    <div className="toolbar finding-filters"><div className="row">
     <label>Device <select aria-label="Finding device" value={deviceFilter} onChange={e => { setDeviceFilter(e.target.value); setPage(0); }}><option value="">All devices</option>{devices.filter(d => d.deviceId !== "0.0.0.0" && d.deviceId !== "::").map(d => <option key={d.deviceId} value={d.deviceId}>{d.name} · {d.deviceId}</option>)}</select></label>
@@ -464,7 +493,7 @@ export function Alerts({ findingStorage, devices, changes, search, review, onDev
     </div><small role="status" aria-live="polite">{filtered.length.toLocaleString()} matching findings</small></div>
    <BulkActions selected={checkedFindings} review={review} setChecked={setChecked}/>
    {error && !selectedId && <p role="alert" className="notice error">{error}</p>}
-   <div ref={tableRef} className="table-wrap"><table className="finding-table"><thead><tr><th><div className="bulk-row"><input type="checkbox" aria-label="Select all findings on this page" checked={allVisibleChecked} onChange={toggleAllVisible} disabled={!visible.length}/><span>Finding / device</span></div></th><th>Risk</th><th>Status</th><th>Detected</th><th>Review</th></tr></thead><tbody>{visible.map(c => <tr key={c.id}><td><div className="bulk-row"><input type="checkbox" aria-label={`Select finding ${c.id}`} checked={checked.includes(c.id)} onChange={() => toggleChecked(c.id)}/><div><strong>{c.summary}</strong><button className="device-link" onClick={() => onDevice(c.deviceId)}>{names.get(c.deviceId) || c.deviceId}</button><small>{c.deviceId}</small></div></div></td><td><Badge tone={tone(c.risk)}>{c.risk}</Badge></td><td><div className="row" style={{ gap: 4 }}><Badge>{c.status}</Badge><NotificationBadge change={c}/></div></td><td>{date(c.createdAt)}</td><td><button aria-label={`Inspect finding ${c.id}`} onClick={() => { setSelected(null); setError(""); setReviewNotice(""); setInspecting(true); setSelectedId(c.id); }}>Inspect & review</button></td></tr>)}</tbody></table></div>
+   <div ref={tableRef} className="table-wrap"><table className="finding-table"><thead><tr><th><div className="bulk-row"><input type="checkbox" aria-label="Select all findings on this page" checked={allVisibleChecked} onChange={toggleAllVisible} disabled={!visible.length}/><span>Finding / device</span></div></th><th>Risk</th><th>Status</th><th>Detected</th><th>Review</th></tr></thead><tbody>{visible.map(c => <tr key={c.id}><td><div className="bulk-row"><input type="checkbox" aria-label={`Select finding ${c.id}`} checked={checked.includes(c.id)} onChange={() => toggleChecked(c.id)}/><div><strong>{c.summary}</strong><button className="device-link" onClick={() => onDevice(c.deviceId)}>{names.get(c.deviceId) || c.deviceId}</button><small>{c.deviceId}</small></div></div></td><td><Tooltip severity={c.risk}><Badge tone={tone(c.risk)}>{c.risk}</Badge></Tooltip></td><td><div className="row" style={{ gap: 4 }}><Badge>{c.status}</Badge><NotificationBadge change={c}/></div></td><td>{date(c.createdAt)}</td><td><button aria-label={`Inspect finding ${c.id}`} onClick={() => { setSelected(null); setError(""); setReviewNotice(""); setInspecting(true); setSelectedId(c.id); }}>Inspect & review</button></td></tr>)}</tbody></table></div>
    {!filtered.length && (changes.length
      ? <Empty action={{label:"Reset filters",onClick:()=>{setPreset("");setDeviceFilter("");setRisk("all");setStatus("all");setPage(0)}}}>No findings match these filters or your search.</Empty>
      : <Empty>No findings yet. Sentinel adds findings when recorded traffic meets a detection rule.</Empty>)}
@@ -478,15 +507,17 @@ export function Alerts({ findingStorage, devices, changes, search, review, onDev
     <div className="review-evidence table-wrap"><table><thead><tr><th>Time</th><th>Destination</th><th>Protocol</th><th>Bytes</th><th>Connections</th></tr></thead><tbody>{selected.evidence.slice(0, 25).map((o, i) => <tr key={i}><td>{date(o.observedAt)}</td><td>{o.destination}</td><td>{o.protocol}</td><td>{bytes(o.bytes)}</td><td>{o.connections}</td></tr>)}</tbody></table></div>
     {!selected.evidence.length && <Empty>No attached observations.</Empty>}
     {selected.evidence.length > 25 && <p>Showing the first 25 attached observations. <button onClick={() => { const url = URL.createObjectURL(new Blob([JSON.stringify(selected.evidence, null, 2)], { type: "application/json" })); const a = document.createElement("a"); a.href = url; a.download = "sentinel-finding-evidence.json"; a.click(); setTimeout(() => URL.revokeObjectURL(url), 1000); }}>Export all evidence</button></p>}
+     <Suspense fallback={<SkeletonLoader shape="row" count={3} label="Loading details…" />}>
      <BaselineComparison change={selected}/>
      <h3>Explanation</h3>
      <FindingExplanation key={`explanation:${selected.id}`} finding={selected}/>
+     </Suspense>
      <>{selected.riskAssessment && <div><strong>Risk assessment</strong><p>{selected.riskAssessment.Reason}</p><small>{selected.riskAssessment.Policy}</small><ul>{selected.riskAssessment.Factors.map(f=><li key={f}>{f}</li>)}</ul></div>}</>
  <NotesEditor key={`notes:${selected.id}`} change={selected} onSaved={setSelected}/>
     <RememberDetails stateKey={`finding.id.${selected.id}`}><summary>Finding identifier</summary><p className="identity-history-note">{selected.id}</p></RememberDetails>
     <p className="footnote">{findingStorage === "sqlite" ? "Reviews are saved in SQLite and survive restarts with the same database." : "Reviews use the configured backend store."}</p>
     {reviewNotice && <p role="status" aria-live="polite" className="notice success">{reviewNotice}</p>}
-    <div className="row">{(["reviewing", "explained", "dismissed"] as const).map(v => <button key={v} disabled={saving} onClick={() => void save(v)}>{v === "reviewing" ? "Mark reviewing" : v === "explained" ? "Mark explained" : "Dismiss finding"}</button>)}</div>
+    <div className="row">{([["reviewing", "explained", "dismissed"]] as const)[0].map(v => <button key={v} disabled={saving} onClick={() => void save(v)}>{v === "reviewing" ? "Mark reviewing" : v === "explained" ? "Mark explained" : "Dismiss finding"}</button>)}</div>
    </> : null}
    {error && <p role="alert" className="notice error">{error}</p>}
   </ReviewDialog>}
@@ -505,7 +536,7 @@ export function NetworkMap({ devices, device, search, onSelect, onDevice, refres
     const rows = inventoryRows(devices, true);
     const active = rows.find(d => d.deviceId === device?.deviceId || d.relatedAddresses?.includes(device?.deviceId || "")) || rows[0];
     return <div className="map-grid compact-network-map"><section>
-  <div className="finding-heading"><div><h2>Observed devices</h2><p>Logical inventory · physical links are not recorded</p></div><Badge>{rows.length} probable device groups</Badge></div>
+  <div className="finding-heading"><div><h2>Observed devices</h2><p>Logical inventory · physical links are not recorded</p></div><Badge>{rows.length} {rows.length === 1 ? "Grouped device identity" : "Grouped device identities"}</Badge></div>
   <Panel className="topology"><div className="node-grid compact-node-grid">{rows.filter(d => `${d.name} ${d.deviceId}`.toLowerCase().includes(search.toLowerCase())).map(d => <button key={d.deviceId} className={`node ${d.deviceId === active?.deviceId ? "chosen" : ""}`} onClick={() => onSelect(d.deviceId)}><span className={`node-icon ${d.openChangeCount ? "yellow" : "muted"}`}><Icon name={deviceGroup(d) === "Mobile devices" ? "phone" : deviceGroup(d) === "Network equipment" ? "globe" : "devices"} size={24}/></span><strong>{d.name}</strong><small>{d.identification?.category || d.type}</small><span className="node-presence"><span className={`dot ${d.status === "online" ? "green" : "muted"}`}/>{presenceLabel(d.status)}</span></button>)}</div></Panel>
  </section><NetworkNodeDetails key={active?.deviceId || "none"} device={active} refresh={refresh} onDevice={onDevice}/></div>;
 }
@@ -523,10 +554,10 @@ function NetworkNodeDetails({ device, onDevice, refresh }: {
   <div className="node-detail-header"><strong>{device.name}</strong><span>{device.identification?.category || device.type}</span><span className="mono">{device.ipAddress}</span><Badge tone={device.status === "online" ? "green" : "blue"}>{presenceLabel(device.status)}</Badge></div>
   <div className="node-metrics"><div><small>Open findings</small><strong>{device.openChangeCount.toLocaleString()}</strong></div><div><small>Group traffic history</small><strong>{bytes(device.totalBytes)}</strong></div></div>
   <button onClick={() => onDevice(device.deviceId)}>Open device detail →</button>
-  <section className="node-destinations"><div className="row"><h3>Contacted destinations</h3><Badge>{data ? data.uniqueDestinations.toLocaleString() : loading ? "Loading" : "Unavailable"} total</Badge></div>
+  <section className="node-destinations"><div className="row"><h3>Observed communication destinations</h3><Badge>{data ? data.uniqueDestinations.toLocaleString() : loading ? "Loading" : "Unavailable"} total</Badge></div>
    <small>Local and Internet peers, not discovered LAN devices · ranked by bytes</small>
    <input aria-label="Search top destinations" placeholder="Search top 50 destinations" value={query} onChange={e => { setQuery(e.target.value); setDestinationPage(0); }}/>
-   {loading ? <p role="status">Loading destination summary…</p> : error ? <p role="alert">{error}</p> : <><div className="destination-rows">{destinations.slice(page * 8, page * 8 + 8).map(d => <div className="destination-row" key={d.name}><span className="mono">{d.name}</span><strong>{bytes(d.bytes)}</strong></div>)}{!destinations.length && <Empty>No matching recorded destinations.</Empty>}</div>
+   {loading ? <SkeletonLoader shape="row" count={4} label="Loading destination summary…" /> : error ? <p role="alert">{error}</p> : <><div className="destination-rows">{destinations.slice(page * 8, page * 8 + 8).map(d => <div className="destination-row" key={d.name}><span className="mono">{d.name}</span><strong>{bytes(d.bytes)}</strong></div>)}{!destinations.length && <Empty>No matching recorded destinations.</Empty>}</div>
    <div className="list-pagination"><small>{destinations.length ? page * 8 + 1 : 0}–{Math.min(page * 8 + 8, destinations.length)} of {destinations.length} shown</small><div className="row"><button aria-label="Previous destinations" disabled={page === 0} onClick={() => setDestinationPage(page - 1)}>←</button><button aria-label="Next destinations" disabled={(page + 1) * 8 >= destinations.length} onClick={() => setDestinationPage(page + 1)}>→</button></div></div>
    {(data?.uniqueDestinations || 0) > 50 && <small>Top 50 of {data?.uniqueDestinations.toLocaleString()} destinations. Use the device's observation query for full history.</small>}</>}
   </section><RememberDetails stateKey={`map.coverage.${device.deviceId}`}><summary>Period and coverage</summary>{data && <p>{date(data.start)} – {date(data.end)}</p>}<p>Group totals include related address history. Destinations cover only the selected address. This is a logical inventory, not physical topology or whole-network traffic coverage.</p></RememberDetails>
@@ -585,7 +616,7 @@ export function Analysis({ device, refresh = 0, devices, changes, onSelect, }: {
           {"RECORDED EVIDENCE"}
         </Badge>
       </div>
-      {loading && <p role="status">Loading analysis…</p>}
+      {loading && <SkeletonLoader shape="card" count={2} label="Loading analysis…" />}
       {error && (<p role="alert" className="notice error">
           {error}
         </p>)}
@@ -651,7 +682,7 @@ export function Analysis({ device, refresh = 0, devices, changes, onSelect, }: {
             Protocol baseline percentages are not supplied by the current API.
           </small>
         </Panel>
-        <ExplanationCard key={device?.deviceId || "none"} findings={findings}/>
+         <Suspense fallback={<SkeletonLoader shape="card" label="Loading explanation…" />}><ExplanationCard key={device?.deviceId || "none"} findings={findings}/></Suspense>
       </div>
 
     </>);

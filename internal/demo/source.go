@@ -25,6 +25,7 @@ type Source struct {
 	activeCount        int
 	buffer             *collect.StreamingBuffer
 	lastFlush          time.Time
+	lastHeartbeat      time.Time
 }
 
 func (s *Source) clock() time.Time {
@@ -68,9 +69,16 @@ func (s *Source) Collect(ctx context.Context) ([]core.Observation, error) {
 	if now.Before(s.Learning.ResetAfter()) {
 		return nil, nil
 	}
+	// Windows clock corrections can repeat or move UTC timestamps backwards.
+	// Wait for time to advance instead of terminating the collector or inventing
+	// observations/verified coverage at a synthetic future timestamp.
+	if !s.lastHeartbeat.IsZero() && !now.After(s.lastHeartbeat) {
+		return nil, nil
+	}
 	if err := s.Learning.Heartbeat(ctx, "synthetic-source", now); err != nil {
 		return nil, err
 	}
+	s.lastHeartbeat = now
 	s.ticks++
 	var result []core.Observation
 	learning := s.Learning.IsLearning()

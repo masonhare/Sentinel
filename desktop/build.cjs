@@ -17,8 +17,8 @@ const result=spawnSync('go',['build','-trimpath','-ldflags=-s -w','-o',join(targ
 if(result.error)throw result.error;if(result.status!==0)process.exit(result.status||1);
 for(const name of ['start-live-capture.ps1','LiveCapture.psm1'])copyFileSync(join(root,'scripts',name),join(target,name));
 console.log('Built the collector and capture helpers. No server, database, certificate or email credential is packaged.');
-import('../scripts/client-deployment.mjs').then(({clientDeployment})=>{
- const profile=clientDeployment(root);const {serverOrigin}=require('./lib/config.cjs');
+import('../scripts/client-deployment.mjs').then(({installerDeployment})=>{
+ const profile=installerDeployment(root);const {serverOrigin}=require('./lib/config.cjs');
  writeFileSync(join(target,'deployment.json'),JSON.stringify({server:serverOrigin(profile.server),mode:profile.mode==='demo'?'demo':'live'},null,2));
  console.log('Included configured server connection. Desktop users go directly to sign-in.');
 }).catch(error=>{console.error(error.message);process.exitCode=1;});

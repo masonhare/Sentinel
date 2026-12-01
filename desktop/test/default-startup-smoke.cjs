@@ -1,0 +1,40 @@
+const {app,clipboard}=require('electron');
+// Exercise native IPC without replacing the user's real system clipboard.
+let copiedInvitation;clipboard.writeText=value=>{copiedInvitation=value;};
+const {mkdirSync,writeFileSync,readFileSync}=require('node:fs');const {join}=require('node:path');
+const directory=process.env.SENTINEL_TEST_DIR,server=process.env.SENTINEL_TEST_SERVER;
+if(!directory||!server)throw new Error('Isolated default-startup profile required.');
+if(process.env.SENTINEL_TEST_LAN_ADDRESS)app.commandLine.appendSwitch('host-resolver-rules',`MAP ${new URL(server).hostname} ${process.env.SENTINEL_TEST_LAN_ADDRESS}`);
+mkdirSync(directory,{recursive:true});app.setPath('userData',directory);
+const deployment=join(directory,'deployment.json');writeFileSync(deployment,JSON.stringify({server,mode:'demo'}));process.env.SENTINEL_TEST_DEPLOYMENT=deployment;
+writeFileSync(join(directory,'connection.json'),JSON.stringify({server,mode:'demo',active:{user:'old-demo-user',workspace:'old-demo-workspace'}}));
+const stale=JSON.stringify({enabled:true,mode:'demo',paused:false});writeFileSync(join(directory,'guest-state.json'),stale);
+const {Collector}=require('../lib/collector.cjs');let captured;
+Collector.prototype.start=async function(options){captured=options;this.options=options;return {running:true};};
+const client=require('../main.cjs');
+const timer=setTimeout(()=>{console.error('FAIL: Default startup timed out.');app.exit(1);},40000);app.on('before-quit',()=>clearTimeout(timer));
+app.whenReady().then(async()=>{try{
+ const pause=ms=>new Promise(resolve=>setTimeout(resolve,ms));
+ async function until(fn){for(let i=0;i<150;i++){const value=await fn();if(value)return value;await pause(200);}throw new Error('Native dual-server startup timed out.');}
+ const win=await until(()=>{const w=client.getWindow();return w&&!w.webContents.isLoading()&&w.webContents.getURL().startsWith(server)?w:undefined;});
+ await until(()=>win.webContents.executeJavaScript(`!!document.querySelector('input[name="email"]')`));
+ if(captured)throw new Error('Saved demo guest state automatically started capture before sign-in.');
+ if(readFileSync(join(directory,'guest-state.json'),'utf8')!==stale)throw new Error('Old demo guest state was overwritten before sign-in.');
+ const status=await win.webContents.executeJavaScript('window.sentinelDesktop.serverStatus()');if(!status.online)throw new Error('The regular desktop rejected the available demo server.');
+ const account=JSON.parse(readFileSync(process.env.SENTINEL_TEST_ACCOUNTS,'utf8'))[0];
+ await win.webContents.executeJavaScript(`(()=>{document.querySelector('input[name="email"]').value=${JSON.stringify(account.email)};document.querySelector('input[name="password"]').value=${JSON.stringify(account.password)};document.querySelector('form').requestSubmit();})()`);
+ await until(()=>captured);
+ if(captured.mode!=='demo'||captured.guest||!captured.credential)throw new Error('Demo sign-in did not connect its own simulated collector.');
+ await until(()=>win.webContents.executeJavaScript(`[...document.querySelectorAll('button')].some(b=>b.textContent==='Workspace access')`));
+ await win.webContents.executeJavaScript(`[...document.querySelectorAll('button')].find(b=>b.textContent==='Workspace access').click()`);
+ await until(()=>win.webContents.executeJavaScript(`[...document.querySelectorAll('button')].some(b=>b.textContent==='Generate link')`));
+ await win.webContents.executeJavaScript(`[...document.querySelectorAll('button')].find(b=>b.textContent==='Generate link').click()`);
+ const invitation=await until(()=>win.webContents.executeJavaScript(`document.querySelector('.access-link-result textarea')?.value`));
+ await win.webContents.executeJavaScript(`document.querySelector('.access-link-result button').click()`);
+ await until(()=>win.webContents.executeJavaScript(`document.querySelector('.access-link-result button')?.textContent==='Copied'`));
+ if(copiedInvitation!==invitation)throw new Error('Copy button did not reach native clipboard IPC.');
+ const rejected=await win.webContents.executeJavaScript(`window.sentinelDesktop.copyInvitation('https://other.example.test/?invite=not-allowed').then(()=>false,()=>true)`);
+ if(!rejected||copiedInvitation!==invitation)throw new Error('Clipboard accepted an unrelated server link.');
+ console.log('PASS: desktop invitation copy works through restricted native IPC without browser clipboard permission.');
+ console.log('PASS: regular launch accepts the demo server, signs in, and selects isolated demo collection without a desktop flag.');app.quit();
+ }catch(error){console.error('FAIL:',error.message);app.exit(1);}});

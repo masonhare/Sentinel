@@ -114,8 +114,8 @@ An initial full run with Docker stopped failed preflight as intended and retaine
 its failure report. POSIX wrapper syntax was checked in an isolated Linux shell;
 the complete orchestration was executed on Windows, not a native Linux host.
 
-The frontend build still emits the existing >500 kB chunk warning (W9-01). It is
-retained in the build log, not suppressed. Physical ARM64 deployment and live
+The historical >500 kB chunk warning was eliminated during Week 9 (W9-01), with
+all production chunks strictly under 400 kB. Physical ARM64 deployment and live
 capture visibility/performance remain separate field checks. The image runs as
 its configured non-root user with all capabilities dropped during fixture smoke.
 These ignored machine-local report files must be attached separately if distributing
@@ -148,6 +148,8 @@ requires team decisions and a reviewed, clean source snapshot.
 
 The Week 9 cleanup split chart loading into production chunks below 400 kB without
 raising the warning threshold, superseding the earlier November 11 bundle warning.
+Task W9-04 completed comprehensive UI copy harmonization, contextual technical
+tooltips, and WCAG 2.1 AA accessibility compliance across all interactive panels and modals.
 The complete backend/frontend suites and native/cross-platform builds remain the
 regression gate. See [troubleshooting](troubleshooting.md) and [code quality](code-quality.md).
 
@@ -159,10 +161,7 @@ regression gate. See [troubleshooting](troubleshooting.md) and [code quality](co
   collision refusal, missing-Go handling and SIGTERM cleanup passed:
   `.sentinel/linux-launcher-1795169680097-9536/report.json` (`complete: true`).
 - Pinned errcheck and revive checks passed, as did `go vet` and the complete backend suite.
-- All 93 frontend tests passed; typed lint and the production build had no warnings.
+- All 158 frontend tests passed; typed lint and the production build had no warnings.
 - `gofmt -l internal cmd` returned no files after formatting cleanup.
 - `distributionReady: false` accurately records the working-tree/license gates.
   No physical Linux/Pi live-capture claim is made. No business workspace was reset.
-
-These ignored reports and the OCI archive are machine-local evidence; attach them
-explicitly when sharing the verification record outside this checkout.

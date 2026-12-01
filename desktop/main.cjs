@@ -1,7 +1,7 @@
-const {app,BrowserWindow,ipcMain,protocol,session,net,safeStorage,Menu,dialog}=require('electron');
+const {app,BrowserWindow,ipcMain,protocol,session,net,safeStorage,Menu,dialog,clipboard}=require('electron');
 const {join}=require('node:path');
 const {mkdirSync,readFileSync,writeFileSync,existsSync}=require('node:fs');
-const {serverOrigin,collectionKey,portalLink}=require('./lib/config.cjs');
+const {collectionKey,portalLink,launchMode,startupConfig,serverCollectionMode,connectedConfig,invitationClipboardText}=require('./lib/config.cjs');
 const {Collector}=require('./lib/collector.cjs');
 const {legacyCredential}=require('./lib/migrate.cjs');
 const {isLocalServer}=require('./lib/local-handoff.cjs');
@@ -9,6 +9,7 @@ const {execFile}=require('node:child_process');
 const {promisify}=require('node:util');
 const execute=promisify(execFile);
 app.setName('Sentinel');
+const appMode=launchMode(process.argv);
 protocol.registerSchemesAsPrivileged([{scheme:'sentinel-setup',privileges:{standard:true,secure:true,supportFetchAPI:true}}]);
 let win,config,collector,connecting,quitting=false;
 let connectionMessage='Connecting to Sentinel…',opening;
@@ -20,7 +21,8 @@ async function serverStatus(){
   try{
    const response=await net.fetch(config.server+'/api/portal',{redirect:'error',cache:'no-store',signal:AbortSignal.timeout(5000)});
    const metadata=await response.json();
-   return {online:response.ok&&metadata.enabled===true&&['live','demo'].includes(metadata.collectionMode||(metadata.demoAccounts?'demo':'live'))};
+   if(!response.ok||metadata.enabled!==true)return {online:false};
+   serverCollectionMode(metadata);return {online:true};
   }catch{return {online:false};}
  })();
  try{return await serverProbe;}finally{serverProbe=undefined;}
@@ -50,7 +52,9 @@ async function refreshSession(){
 }
 function rememberPaused(value){collectionPaused=value;if(config)saveConfig({...config,paused:value});updateMenu();}
 function report(title,message){console.error(title+': '+message);if(!process.env.SENTINEL_TEST_DIR)dialog.showErrorBox(title,message);}
-const configPath=()=>join(app.getPath('userData'),'connection.json');
+const configPath=()=>join(app.getPath('userData'),appMode==='demo'?'connection.demo.json':'connection.json');
+const guestStatePath=()=>join(app.getPath('userData'),appMode==='demo'?'guest-state-demo.json':'guest-state.json');
+function savedConfig(){try{return JSON.parse(readFileSync(configPath(),'utf8'));}catch{return undefined;}}
 function saveConfig(value){mkdirSync(app.getPath('userData'),{recursive:true});writeFileSync(configPath(),JSON.stringify(value,null,2),{mode:0o600});config=value;}
 function trusted(event,setup=false){
  if(!win||event.sender!==win.webContents||event.senderFrame!==win.webContents.mainFrame)throw new Error('Untrusted desktop request.');
@@ -72,6 +76,9 @@ async function request(path,body,workspace,csrf){
 async function connect(){
  if(connecting)return connecting;
  connecting=(async()=>{
+  const next=connectedConfig(config,savedConfig(),await request('/api/portal'));
+  if(next.mode!==config.mode){await collector.stop();collectionPaused=!!next.paused;}
+  config=next;
   const account=await request('/api/portal/me');
   const list=await request('/api/portal/workspaces');const own=list.find(item=>item.role==='owner');
   if(!own)throw new Error('Your account has no owner workspace.');
@@ -97,7 +104,7 @@ async function connect(){
   if(collectionPaused){await collector.stop();collector.options=options;}
   const status=collectionPaused?{running:false,error:'Collection is paused. Start collection from the Sentinel menu.'}:await collector.start(options);
   saveConfig({...config,active:{user:account.user.id,workspace:own.id}});
-  writeFileSync(join(app.getPath('userData'),'guest-state.json'),JSON.stringify({enabled:false}));
+  writeFileSync(guestStatePath(),JSON.stringify({enabled:false}));
   signedIn=true;updateMenu();return {workspace:own.id,...status};
  })();
  try{return await connecting;}finally{connecting=undefined;}
@@ -195,9 +202,9 @@ async function openConnection(){
   try{
    const response=await net.fetch(config.server+'/api/portal',{redirect:'error',signal:AbortSignal.timeout(10000)});
    const metadata=await response.json();if(!response.ok||metadata.enabled!==true)throw new Error('Server unavailable');
-   const mode=metadata.collectionMode||(metadata.demoAccounts?'demo':'live');
-   if(!['demo','live'].includes(mode))throw new Error('Invalid server mode');
-   if(config.mode!==mode){delete config.active;config.mode=mode;}
+   const next=connectedConfig(config,savedConfig(),metadata);
+   if(next.mode!==config.mode){if(!collector.options?.guest)await collector.stop();collectionPaused=!!next.paused;}
+   config=next;
    saveConfig(config);
    await resumeCollection();
    if(!quitting)await open(config.server);
@@ -218,11 +225,11 @@ async function startGuest(options={}){
  guestStarting=(async()=>{
   if(connecting)await connecting.catch(()=>{});
   if(guestURL&&win?.webContents.getURL().startsWith(guestURL+'/'))await localTransition();
-  const mode=options.mode||config?.mode||'live';
+  const mode=options.mode||appMode;
   if(!['live','demo'].includes(mode))throw new Error('Invalid local collection mode.');
   await collector.start({identity:'guest-'+mode,directory:join(app.getPath('userData'),'guest',mode),mode,guest:true,viewOnly:!!options.viewOnly,paused:!!options.paused});
   guestURL=collector.guestURL;
-  writeFileSync(join(app.getPath('userData'),'guest-state.json'),JSON.stringify({enabled:true,mode,paused:!!options.paused}));
+  writeFileSync(guestStatePath(),JSON.stringify({enabled:true,mode,paused:!!options.paused}));
   await open(guestURL);return {running:true};
  })();
  try{return await guestStarting;}catch(error){
@@ -240,11 +247,7 @@ if(!app.requestSingleInstanceLock()){app.quit();}else{
   try{
    const deployment=(!app.isPackaged&&process.env.SENTINEL_TEST_DEPLOYMENT)||join(resources,'deployment.json');
    const managed=JSON.parse(readFileSync(deployment,'utf8'));
-   config={server:serverOrigin(managed.server),mode:managed.mode==='demo'?'demo':'live'};
-   if(existsSync(configPath())){try{
-    const saved=JSON.parse(readFileSync(configPath(),'utf8'));
-    if(saved.server===config.server&&['live','demo'].includes(saved.mode)){config.mode=saved.mode;config.active=saved.active;config.paused=saved.paused;collectionPaused=!!saved.paused;}
-   }catch{/* Local state cannot override the administrator's server. */}}
+   config=startupConfig(managed,savedConfig(),appMode);collectionPaused=!!config.paused;
   }catch{config=undefined;connectionPhase='offline';connectionMessage='This installation is missing its administrator configuration. Contact your administrator for the correct Sentinel installer.';}
   session.fromPartition(clientPartition()).protocol.handle('sentinel-setup',setupResponse);
   ipcMain.handle('sentinel:connection-state',event=>{trusted(event,true);return {message:connectionMessage,title:connectionTitle,phase:connectionPhase,canRetry:!!config,guestError:guestFailure};});
@@ -256,6 +259,7 @@ if(!app.requestSingleInstanceLock()){app.quit();}else{
   });
   ipcMain.handle('sentinel:sign-in',async event=>{trusted(event);return openConnection();});
   ipcMain.handle('sentinel:server-status',async event=>{trusted(event,true);return serverStatus();});
+  ipcMain.handle('sentinel:copy-invitation',(event,value)=>{trusted(event);if(!config)throw new Error('Server connection unavailable.');clipboard.writeText(invitationClipboardText(value,config.server));return {ok:true};});
   ipcMain.handle('sentinel:window', (event,action)=>{
    trusted(event,true);
    if(action==='minimize')win.minimize();else if(action==='maximize'){if(win.isMaximized())win.unmaximize();else win.maximize();}else if(action==='close')win.close();else throw new Error('Unknown window action.');
@@ -265,8 +269,8 @@ if(!app.requestSingleInstanceLock()){app.quit();}else{
   ipcMain.handle('sentinel:stop',async event=>{trusted(event);await stopCollection();return collector.status();});
   updateMenu();
   if(app.isPackaged)app.setAsDefaultProtocolClient('sentinel');
-  let guestState;try{guestState=JSON.parse(readFileSync(join(app.getPath('userData'),'guest-state.json'),'utf8'));}catch{}
-  if(guestState?.enabled){try{await startGuest({mode:guestState.mode,viewOnly:!!guestState.paused,paused:!!guestState.paused});}catch{connectionPhase='offline';connectionTitle='Your network, on this computer';connectionMessage='Your local workspace could not open. You can try again below.';await open();}}else{await open();await openConnection();}
+  let guestState;try{guestState=JSON.parse(readFileSync(guestStatePath(),'utf8'));}catch{}
+  if(guestState?.enabled&&guestState.mode===appMode){try{await startGuest({mode:appMode,viewOnly:!!guestState.paused,paused:!!guestState.paused});}catch{connectionPhase='offline';connectionTitle='Your network, on this computer';connectionMessage='Your local workspace could not open. You can try again below.';await open();}}else{await open();await openConnection();}
   for(const value of process.argv)if(value.startsWith('sentinel://'))link(value);
  }).catch(error=>{report('Sentinel could not start',error.message);app.quit();});
  app.on('window-all-closed',()=>app.quit());

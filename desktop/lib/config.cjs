@@ -15,4 +15,25 @@ function portalLink(value,server){
  if(!url.searchParams.has('invite')&&!new URLSearchParams(url.hash.slice(1)).has('reset')&&url.searchParams.get('launch')!=='desktop')throw new Error('Use a Sentinel desktop, invitation or password reset link.');
  return url.href;
 }
-module.exports={serverOrigin,collectionKey,portalLink};
+function launchMode(args){return args.includes('--demo')?'demo':'live';}
+function startupConfig(managed,saved,mode){
+ const config={server:serverOrigin(managed.server),mode};
+ if(saved?.server===config.server&&saved.mode===mode){config.active=saved.active;config.paused=saved.paused;}
+ return config;
+}
+function serverCollectionMode(metadata){
+ const serverMode=metadata.collectionMode||(metadata.demoAccounts?'demo':'live');
+ if(!['live','demo'].includes(serverMode))throw new Error('The Sentinel server returned an unsupported collection mode.');
+ return serverMode;
+}
+function connectedConfig(current,saved,metadata){
+ const mode=serverCollectionMode(metadata);
+ return startupConfig(current,current.mode===mode?current:saved,mode);
+}
+function invitationClipboardText(value,server){
+ if(typeof value!=='string'||value.length>8192)throw new Error('Invalid invitation link.');
+ const link=portalLink(value,server),url=new URL(link);
+ if(!url.searchParams.get('invite')||url.hash)throw new Error('Invalid invitation link.');
+ return link;
+}
+module.exports={serverOrigin,collectionKey,portalLink,launchMode,startupConfig,serverCollectionMode,connectedConfig,invitationClipboardText};

@@ -245,7 +245,7 @@ func (s *Service) Start(ctx context.Context, mode string, now time.Time) error {
 	if s.state.Session != nil && s.state.Session.Phase == "learning" {
 		return ErrConflict
 	}
-	if s.lastHeartbeat.IsZero() || now.Sub(s.lastHeartbeat) > 6*time.Second {
+	if s.lastHeartbeat.IsZero() || now.Before(s.lastHeartbeat) || now.Sub(s.lastHeartbeat) > 6*time.Second {
 		return fmt.Errorf("%w: capture heartbeat is missing; run start.cmd and wait for capture readiness", ErrConflict)
 	}
 	next := clone(s.state)
@@ -428,7 +428,7 @@ func (s *Service) Status(ctx context.Context, now time.Time) (Status, error) {
 	if stale {
 		return Status{}, ErrConflict
 	}
-	return Status{DiscoveryOptions: s.DiscoverySettings(), DiscoveryNetworks: s.DiscoveryNetworks(), DriftError: state.DriftError, Drift: state.Drift, DriftCheckedAt: state.DriftCheckedAt, UntrainedDevices: untrained, Enabled: true, Phase: phase, Session: state.Session, Profiles: profiles, Versions: versions, CoveredSeconds: seconds, CaptureHealthy: !lastHeartbeat.IsZero() && now.Sub(lastHeartbeat) <= 6*time.Second, Identities: state.Identities, Aliases: state.Aliases, DNS: dns}, ctx.Err()
+	return Status{DiscoveryOptions: s.DiscoverySettings(), DiscoveryNetworks: s.DiscoveryNetworks(), DriftError: state.DriftError, Drift: state.Drift, DriftCheckedAt: state.DriftCheckedAt, UntrainedDevices: untrained, Enabled: true, Phase: phase, Session: state.Session, Profiles: profiles, Versions: versions, CoveredSeconds: seconds, CaptureHealthy: !lastHeartbeat.IsZero() && !now.Before(lastHeartbeat) && now.Sub(lastHeartbeat) <= 6*time.Second, Identities: state.Identities, Aliases: state.Aliases, DNS: dns}, ctx.Err()
 }
 func sameSession(a, b *Session) bool {
 	if a == nil || b == nil {

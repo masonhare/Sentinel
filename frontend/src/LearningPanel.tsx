@@ -24,6 +24,7 @@ type LearningStatus = {
   driftCheckedAt?: string;
   driftError?: string;
   enabled: boolean; phase: string; captureHealthy: boolean; coveredSeconds: number;
+  collectorConnected?: boolean;
   untrainedDevices?: string[];
   session?: { id: string; mode: string; start: string; end: string; phase: string };
   profiles: Profile[]; versions: Version[];
@@ -92,8 +93,13 @@ export default function LearningPanel({ devices, onDevice }: { devices: ApiDevic
     setBusy(true);setError("");let approvedCount=0;const failed:string[]=[];
     for(let i=0;i<ids.length;i++){
       setApprovalProgress(`Approving ${i+1} of ${ids.length} profiles…`);
-      try {await request("/api/live/learning/approve",{deviceId:ids[i]});approvedCount++;setSelectedProfiles(current=>current.filter(id=>id!==ids[i]));}
-      catch {failed.push(ids[i]);}
+      try {
+        await request("/api/live/learning/approve",{deviceId:ids[i]});
+        approvedCount++;
+        setSelectedProfiles(current=>current.filter(id=>id!==ids[i]));
+      } catch {
+        failed.push(ids[i]);
+      }
     }
     try{await refresh()}catch {setError("Approvals finished, but the updated profiles could not be loaded yet.")}
     setApprovalProgress(`Approved ${approvedCount} of ${ids.length} selected profiles.`);
@@ -120,6 +126,7 @@ export default function LearningPanel({ devices, onDevice }: { devices: ApiDevic
       {phase === "learning" && <button disabled={!canManage || busy || !readyProfiles.length} onClick={() => void action("review")}>Review proposed baselines</button>}
       {(phase === "learning" || phase === "review") && <button disabled={!canManage || busy} onClick={() => void action("cancel")}>Cancel learning</button>}
     </div>
+    {canManage && status && !status.captureHealthy && <p role="status">{status.collectorConnected === false ? "The collector is disconnected. Reopen Sentinel or start local collection to resume baseline learning. Your saved history is preserved." : "Waiting for fresh capture data. Keep collection running; baseline learning becomes available when its heartbeat returns."}</p>}
     <small>Demo profiles are provisional. Multiple days of representative activity are needed for meaningful normal patterns. Timing alerts remain disabled until at least seven days of history and six days of verified capture coverage. Existing findings remain historical records.</small>
     {status?.session && <p>Started {date(status.session.start)} · {status.session.mode} mode{status.session.end && !status.session.end.startsWith("0001") ? ` · review period ends ${date(status.session.end)}` : ""}</p>}
     <small>Profiles use only traffic visible to this computer. A discovered device without recorded traffic cannot be trained. Grouping does not combine traffic totals or extend an approval to an untrained address.</small>
@@ -169,7 +176,7 @@ export default function LearningPanel({ devices, onDevice }: { devices: ApiDevic
     })}</div>
       {!groups.length && <Empty>{devices.length ? "No local devices are available for baseline learning yet. Devices show up here after Sentinel has seen traffic from them on your network." : "Waiting for the local device inventory…"}</Empty>}
     <section aria-label="Baseline drift proposals">
-      <h3>Baseline drift review</h3>
+      <h3>Continuous drift proposals</h3>
       {status?.driftError && <p role="status">{status.driftError}</p>}
       <p>Every 15 minutes, Sentinel checks the last three complete hours for sustained changes. Each hour needs at least 54 covered minutes and five active minutes. Observed persistence does not establish safety. Review before approving; capture and findings continue.</p>
       <p>Last check: {status?.driftCheckedAt && !status.driftCheckedAt.startsWith("0001") ? date(status.driftCheckedAt) : "Waiting for the first check"}</p>
@@ -192,7 +199,7 @@ export default function LearningPanel({ devices, onDevice }: { devices: ApiDevic
         {(status?.drift || []).filter(p => p.status !== "pending").map(p => <p key={p.id}>{p.deviceId} · {p.status} · {p.id}</p>)}
       </RememberDetails>
     </section>
-    <RememberDetails stateKey="learning.history"><summary>Approved baseline history ({versions.length})</summary>
+    <RememberDetails stateKey="learning.history"><summary>Baseline version history ({versions.length})</summary>
       {versions.map(v => <p key={v.snapshot.Version}><button className="text-button" onClick={() => onDevice(deviceForAddress(v.snapshot.DeviceID)?.deviceId || v.snapshot.DeviceID)}>{deviceForAddress(v.snapshot.DeviceID)?.name || v.snapshot.DeviceID}</button> · {v.snapshot.Version} · approved {date(v.approvedAt)} · {v.snapshot.SampleWindows} windows · {v.snapshot.Quality} · trained {date(v.snapshot.LearnedFrom)} to {date(v.snapshot.LearnedUntil)}</p>)}
     </RememberDetails>
     <RememberDetails stateKey="learning.identities"><summary>Device identity and destination context</summary>

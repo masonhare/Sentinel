@@ -2,6 +2,7 @@ import type { ApiBaseline, ApiChange } from "../../api/types";
 import { bytes } from "../../format";
 import "./BaselineComparison.css";
 import { isObservationOffHours } from "./baselineHelpers";
+import Tooltip from "../Tooltip";
 
 function range(min: number, max: number, show: (n: number) => string) {
   return min === max ? show(min) : `${show(min)} – ${show(max)}`;
@@ -83,7 +84,10 @@ export default function BaselineComparison({ change }: { change: ApiChange }) {
             <td className={connections}>{observedConnections}</td>
           </tr>
           <tr>
-            <td>New destinations</td>
+            <td>
+              <span>New destinations</span>{" "}
+              <Tooltip content="Observed communication destinations outside the learned baseline history." />
+            </td>
             <td>{baseline.normalDestinations.length} known</td>
             <td className={newDestinations.length ? "above" : "within"}>
               {newDestinations.length ? newDestinations.join(", ") : "None"}

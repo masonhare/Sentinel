@@ -1,6 +1,7 @@
 const {app}=require('electron');const {join}=require('node:path');const {mkdirSync,writeFileSync}=require('node:fs');
 const directory=process.env.SENTINEL_TEST_DIR,server=process.env.SENTINEL_TEST_SERVER;if(!directory||!server)throw new Error('Isolated startup test required.');
 mkdirSync(directory,{recursive:true});app.setPath('userData',directory);const deployment=join(directory,'deployment.json');writeFileSync(deployment,JSON.stringify({server,mode:'demo'}));process.env.SENTINEL_TEST_DEPLOYMENT=deployment;
+process.argv.push('--demo');
 const client=require('../main.cjs');const pause=ms=>new Promise(resolve=>setTimeout(resolve,ms));
 async function until(fn){for(let i=0;i<240;i++){const value=await fn();if(value)return value;await pause(200);}throw new Error('Startup recovery timed out.');}
 const timer=setTimeout(()=>app.exit(1),65000);app.on('before-quit',()=>clearTimeout(timer));

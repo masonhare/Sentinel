@@ -59,3 +59,11 @@ it('shows a capture warning while leaving saved guest history available',async()
  vi.stubGlobal('sentinelDesktop',{status:vi.fn().mockResolvedValue({running:true,error:'Live capture is unavailable. Saved history remains available.'})});
  render(<Guest/>);expect(await screen.findByRole('status')).toHaveTextContent('Saved history remains available');expect(screen.getByText('Local network workspace')).toBeInTheDocument();
 });
+
+it('explains a demo server mismatch without switching the local network into simulation',async()=>{
+ const message='This server is running a demo. Start the regular Sentinel server to sign in.';
+ vi.stubGlobal('sentinelDesktop',{signIn:vi.fn().mockResolvedValue({online:false,message}),status:vi.fn().mockResolvedValue({running:true})});
+ render(<Guest/>);fireEvent.click(screen.getByRole('button',{name:'Sign in'}));
+ expect(await screen.findByRole('dialog')).toHaveTextContent(message);
+ expect(screen.getByText('Local network workspace')).toBeInTheDocument();
+});

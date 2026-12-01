@@ -5,10 +5,11 @@ import {resolve,join,dirname} from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {lookup} from 'node:dns/promises';
 import {startProcess,stopProcesses,waitForHTTP,assertPortFree} from './start-dev.mjs';
-import {privateIPv4} from './desktop-lan.mjs';
+import {privateIPv4,resolveLAN} from './desktop-lan.mjs';
 const root=resolve(dirname(fileURLToPath(import.meta.url)),'..');
 const config=JSON.parse(readFileSync(join(root,'.sentinel/shared/config/public-https.json'),'utf8'));
-const host=config.hostname;const address=(await lookup(host)).address;
+const defaultStartup=process.argv.includes('--default-startup');
+const host=config.hostname;const address=defaultStartup?resolveLAN({lanPort:18443}).lanAddress?.split(':')[0]:(await lookup(host)).address;
 if(!privateIPv4(address))throw new Error('Native verification requires the hostname to resolve to this computer’s private LAN address.');
 const cert=join(root,'.sentinel/shared/https/certificates/portal.pem');if(!existsSync(cert))throw new Error('Configure trusted LAN HTTPS before native integration verification.');
 const checks=join(root,'.sentinel/shared/checks');mkdirSync(checks,{recursive:true});
@@ -36,12 +37,12 @@ try{
   while(Date.now()<deadline){const spaces=await(await fetch(origin+'/api/portal/workspaces',{headers})).json();if(spaces.find(w=>w.id===own.id)?.collectionStatus==='Live collection connected'){synced=true;break;}await new Promise(resolve=>setTimeout(resolve,250));}
   await stopProcesses([old],100);if(!synced)throw new Error('Old collector did not synchronize the fixture.');
  }
- const client=run('client',join(root,'desktop/node_modules/electron/dist/electron.exe'),[join(root,'desktop/test/smoke.cjs')],{SENTINEL_TEST_SERVER:`https://${host}:18443`,SENTINEL_TEST_DIR:join(directory,'client'),SENTINEL_TEST_ACCOUNTS:join(data,'demo-accounts.json'),...(handoff?{SENTINEL_TEST_LEGACY_DIRECTORY:legacy}:{})});
+ const client=run('client',join(root,'desktop/node_modules/electron/dist/electron.exe'),[join(root,'desktop/test',defaultStartup?'default-startup-smoke.cjs':'smoke.cjs')],{SENTINEL_TEST_SERVER:`https://${host}:18443`,SENTINEL_TEST_DIR:join(directory,'client'),SENTINEL_TEST_ACCOUNTS:join(data,'demo-accounts.json'),...(defaultStartup?{SENTINEL_TEST_LAN_ADDRESS:address}:{}),...(handoff?{SENTINEL_TEST_LEGACY_DIRECTORY:legacy}:{})});
  const timeout=setTimeout(()=>controller.abort(),100000);
  const result=await Promise.race([client.result,new Promise((_,reject)=>controller.signal.addEventListener('abort',()=>reject(new Error('Native verification timed out.')),{once:true}))]);clearTimeout(timeout);
  const log=readFileSync(join(directory,'client.log'),'utf8');
  console.log(log.split('\n').filter(line=>line.startsWith('PASS:')||line.startsWith('FAIL:')).join('\n'));
  if(result.error)throw result.error;
- if(result.code!==0||!log.includes('PASS: native sign-in'))throw new Error('Native verification failed; inspect '+join(directory,'client.log'));
+ if(result.code!==0||!log.includes(defaultStartup?'PASS: regular launch':'PASS: native sign-in'))throw new Error('Native verification failed; inspect '+join(directory,'client.log'));
  console.log('Verification files: '+directory);
 }finally{controller.abort();await stopProcesses(clients,500);}

@@ -50,6 +50,23 @@ it.each([['failed','Delivery failed'],['uncertain','Delivery unconfirmed']])('sh
 });
 const blank = { ...config, host: "", username: "", from: "", replyTo: "", managerName: "", networkName: "", alerts: [], digests: [], audits: [], auditEnabled: false };
 
+it('shows demo delivery honestly and opens a text preview without rendering email HTML',async()=>{
+ const fetcher=setup(),original=fetcher.getMockImplementation()!;
+ fetcher.mockImplementation(async(url:string,init?:RequestInit)=>{
+  if(url.endsWith('settings')&&!init?.method)return new Response(JSON.stringify({config,senderReady:true,demoMail:true}));
+  if(url.endsWith('history'))return new Response(JSON.stringify([{id:'preview-id',state:'simulated',kind:'test',recipients:['manager@example.test'],subject:'Demo test',created:1,attempts:1,error:'No email was sent.'}]));
+  if(url.includes('preview?id='))return new Response(JSON.stringify({subject:'Demo test',to:'manager@example.test',text:'<img src=x onerror=alert(1)>',attachments:['sentinel-audit.html']}));
+  return original(url,init);
+ });
+ render(<EmailSettings/>);
+ expect(await screen.findByText('Demo email previews')).toBeInTheDocument();
+ expect(screen.getByRole('button',{name:'Create test preview'})).toBeInTheDocument();
+ fireEvent.click(screen.getByText(/Demo outbox/));fireEvent.click(screen.getByRole('button',{name:'View preview'}));
+ const preview=await screen.findByRole('region',{name:'Demo email preview'});
+ expect(within(preview).getByText('<img src=x onerror=alert(1)>')).toBeInTheDocument();
+ expect(preview.querySelector('img')).toBeNull();
+});
+
 it("requires reviewing report addresses before queuing with scoped credentials", async () => {
   const fetcher = setup(); render(<StrictMode><EmailSettings/></StrictMode>);
   await screen.findByRole("button", { name: "Review report email" });

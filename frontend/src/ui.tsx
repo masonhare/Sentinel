@@ -1,4 +1,5 @@
 import { useDialogExit } from "./useDialogExit";
+import { RISK_CRITERIA } from "./components/tooltipDefinitions";
 import type { ReactNode } from "react";
 import { lazy, Suspense, useEffect, useId, useRef, useState, useSyncExternalStore } from "react";
 
@@ -76,25 +77,38 @@ const paths: Record<string, ReactNode> = {
       <path d="M3 12h18" />
     </>
   ),
-  filter: <path d="M3 4h18l-7 8v7l-4 2v-9z" />,
   eye: (
     <>
       <path d="M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12z" />
       <circle cx="12" cy="12" r="3" />
     </>
   ),
-  arrow: <path d="m9 5 7 7-7 7" />,
   database: (
     <>
       <ellipse cx="12" cy="5" rx="8" ry="3" />
       <path d="M4 5v14c0 4 16 4 16 0V5M4 12c0 4 16 4 16 0" />
     </>
   ),
-  activity: (
-    <polyline points="22 12 18 12 15 21 9 3 6 12 2 12" />
+  activity: <polyline points="22 12 18 12 15 21 9 3 6 12 2 12" />,
+  filter: (
+    <>
+      <polygon points="22 3 2 3 10 12.46 10 19 14 21 14 12.46 22 3" />
+    </>
+  ),
+  arrow: (
+    <>
+      <path d="M5 12h14m-7-7 7 7-7 7" />
+    </>
   ),
 };
-export function Icon({ name, size = 19 }: { name: string; size?: number }) {
+
+export function Icon({
+  name,
+  size = 18,
+}: {
+  name: string;
+  size?: number;
+}) {
   return (
     <svg
       width={size}
@@ -102,7 +116,7 @@ export function Icon({ name, size = 19 }: { name: string; size?: number }) {
       viewBox="0 0 24 24"
       fill="none"
       stroke="currentColor"
-      strokeWidth="1.8"
+      strokeWidth="2"
       strokeLinecap="round"
       strokeLinejoin="round"
       aria-hidden="true"
@@ -111,6 +125,7 @@ export function Icon({ name, size = 19 }: { name: string; size?: number }) {
     </svg>
   );
 }
+
 export function Panel({
   title,
   children,
@@ -127,6 +142,7 @@ export function Panel({
     </section>
   );
 }
+
 export function DeviceStatusWheel({ online, anomalous, offline, unit = "devices" }: { online: number; anomalous: number; offline: number; unit?: string }) {
   const maskId = useId();
   const total = online + anomalous + offline;
@@ -153,110 +169,136 @@ export function Badge({
   tone?: string;
   title?: string;
 }) {
+  let resolvedTitle = title;
+  if (!resolvedTitle && typeof children === "string") {
+    const key = children.trim().toLowerCase();
+    if (RISK_CRITERIA[key]) {
+      resolvedTitle = RISK_CRITERIA[key];
+    }
+  }
   return (
-    <span className={`badge ${tone}`} title={title}>
+    <span className={`badge ${tone}`} title={resolvedTitle}>
       {children}
     </span>
   );
 }
+
 export function Empty({
   children,
   action,
 }: {
   children: ReactNode;
-  action?: { label: string; onClick: () => void };
+  action?: {
+    label: string;
+    onClick: () => void;
+  };
 }) {
   return (
     <div className="empty">
-      <div>{children}</div>
-      {action && (
-        <button type="button" className="empty-action" onClick={action.onClick}>
-          {action.label}
-        </button>
-      )}
+      <p>{children}</p>
+      {action && <button onClick={action.onClick}>{action.label}</button>}
     </div>
   );
 }
+
 export function ReviewDialog({
   children,
   saving,
   onClose,
+  triggerRef: externalTriggerRef,
 }: {
   children: ReactNode;
-  saving: boolean;
+  saving?: boolean;
   onClose: () => void;
+  triggerRef?: React.RefObject<HTMLElement | null>;
 }) {
   const { closing, requestClose, onAnimationEnd } = useDialogExit(onClose);
   const ref = useRef<HTMLDialogElement>(null);
+  const triggerRef = useRef<HTMLElement | null>(
+    typeof document !== "undefined" && document.activeElement instanceof HTMLElement
+      ? document.activeElement
+      : null
+  );
+
   useEffect(() => {
     const dialog = ref.current;
+    const trigger = triggerRef.current;
+    const externalTrigger = externalTriggerRef?.current;
     if (dialog && typeof dialog.showModal === "function") {
       try {
         dialog.showModal();
       } catch {
+        // Fallback for browsers or testing environments where showModal fails.
         dialog.setAttribute("open", "");
       }
+    } else {
+      dialog?.setAttribute("open", "");
     }
-    const closeBtn = dialog?.querySelector<HTMLElement>("button.close");
-    closeBtn?.focus();
+    dialog?.querySelector<HTMLElement>("button.close")?.focus();
     return () => {
-      if (dialog && typeof dialog.close === "function") {
-        try {
+      if (dialog && dialog.open) {
+        if (typeof dialog.close === "function") {
           dialog.close();
-        } catch {
+        } else {
           dialog.removeAttribute("open");
         }
       }
+      const target = externalTrigger || trigger;
+      target?.focus();
     };
-  }, []);
-
-  const handleKeyDown = (e: React.KeyboardEvent<HTMLDialogElement>) => {
-    if (e.key === "Escape") {
-      e.preventDefault();
-      e.stopPropagation();
-      if (!saving) requestClose();
-      return;
-    }
-    if (e.key === "Tab") {
-      const dialog = ref.current;
-      if (!dialog) return;
-      const focusable = Array.from(
-        dialog.querySelectorAll<HTMLElement>(
-          'button:not([disabled]), [href], input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])'
-        )
-      );
-      if (focusable.length === 0) return;
-      const first = focusable[0];
-      const last = focusable[focusable.length - 1];
-
-      if (e.shiftKey) {
-        if (document.activeElement === first) {
-          e.preventDefault();
-          last.focus();
-        }
-      } else {
-        if (document.activeElement === last) {
-          e.preventDefault();
-          first.focus();
-        }
-      }
-    }
-  };
+  }, [externalTriggerRef]);
 
   return (
     <dialog
       ref={ref}
-      role="dialog"
-      aria-modal="true"
-      className="panel modal"
+      className={`panel modal ${closing ? "closing" : ""}`}
       data-closing={closing || undefined}
       inert={closing || undefined}
-      onAnimationEnd={onAnimationEnd}
+      role="dialog"
+      aria-modal="true"
       aria-label="Review finding"
-      onKeyDown={handleKeyDown}
+      onAnimationEnd={onAnimationEnd}
       onCancel={(e) => {
         e.preventDefault();
         if (!saving) requestClose();
+      }}
+      onClick={(e) => {
+        if (e.target !== e.currentTarget) return;
+        const dialog = ref.current;
+        if (!dialog) return;
+        const rect = dialog.getBoundingClientRect();
+        const isInDialog =
+          rect.top <= e.clientY &&
+          e.clientY <= rect.top + rect.height &&
+          rect.left <= e.clientX &&
+          e.clientX <= rect.left + rect.width;
+        if (!isInDialog && !saving) {
+          requestClose();
+        }
+      }}
+      onKeyDown={(e) => {
+        if (e.key === "Escape") {
+          e.preventDefault();
+          e.stopPropagation();
+          if (!saving) requestClose();
+          return;
+        }
+        if (e.key !== "Tab") return;
+        const dialog = ref.current;
+        if (!dialog) return;
+        const focusables = dialog.querySelectorAll<HTMLElement>(
+          'button:not([disabled]), [href], input:not([disabled]):not([type="hidden"]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"]):not([disabled])'
+        );
+        if (!focusables.length) return;
+        const first = focusables[0];
+        const last = focusables[focusables.length - 1];
+        if (e.shiftKey && document.activeElement === first) {
+          e.preventDefault();
+          last.focus();
+        } else if (!e.shiftKey && document.activeElement === last) {
+          e.preventDefault();
+          first.focus();
+        }
       }}
     >
       <button
@@ -271,14 +313,16 @@ export function ReviewDialog({
     </dialog>
   );
 }
+
 const motionQuery = "(prefers-reduced-motion: reduce)";
 function subscribeMotion(listener: () => void) {
+  if (typeof window === "undefined" || !window.matchMedia) return () => {};
   const media = window.matchMedia(motionQuery);
-  media.addEventListener("change", listener);
-  return () => media.removeEventListener("change", listener);
+  media.addEventListener?.("change", listener);
+  return () => media.removeEventListener?.("change", listener);
 }
 function reducedMotionSnapshot() {
-  return window.matchMedia(motionQuery).matches;
+  return typeof window !== "undefined" && window.matchMedia ? window.matchMedia(motionQuery).matches : false;
 }
 
 export function AnimatedMetric({ value }: { value: string | number }) {
@@ -307,7 +351,19 @@ export function AnimatedMetric({ value }: { value: string | number }) {
 }
 
 const TrafficChart = lazy(() => import("./TrafficChart"));
-export function Chart({data,labels=["00:00","12:00","23:59"]}:{data:{time:string;actual:number;baseline?:number}[];labels?:string[]}) {
- const reducedMotion=useSyncExternalStore(subscribeMotion,reducedMotionSnapshot,()=>true);
- return <Suspense fallback={<div className="chart" role="status">Loading traffic chart...</div>}><TrafficChart data={data} labels={labels} reducedMotion={reducedMotion}/></Suspense>;
+export function Chart({
+  data,
+  labels = ["00:00", "12:00", "23:59"],
+}: {
+  data: { time: string; actual: number; baseline?: number }[];
+  labels?: string[];
+  height?: number;
+  label?: string;
+}) {
+  const reducedMotion = useSyncExternalStore(subscribeMotion, reducedMotionSnapshot, () => true);
+  return (
+    <Suspense fallback={<div className="chart" role="status">Loading traffic chart...</div>}>
+      <TrafficChart data={data} labels={labels} reducedMotion={reducedMotion} />
+    </Suspense>
+  );
 }

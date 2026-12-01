@@ -193,7 +193,7 @@ export async function launchDesktop(root, options, children, signal) {
   await waitForHTTP(plan.url+'/',[portal],signal);
   await verifyDemoWebsite(plan.url,signal);
   const maintenance=publicTLS?logged('https-maintenance',domainBinary,['--config',publicTLS.path,'--data-dir',publicTLS.directory,'--address',settings.lanAddress.split(':')[0],'--watch']):undefined;
-  if (options.demoSeed) console.log(`Demo accounts: John Manager (john@clinic.com), Bob IT (tech@clinic.test).\nTheir generated demo-only passwords are in: ${join(plan.dataDir, 'demo-accounts.json')}\nReal accounts, workspace email preferences and capture databases are not used. The operator-managed Sentinel sender is shared.`);
+  if (options.demoSeed) console.log(`Demo accounts: John Manager (john@clinic.com), Bob IT (tech@clinic.test).\nTheir generated demo-only passwords are in: ${join(plan.dataDir, 'demo-accounts.json')}\nReal accounts, workspace email preferences and capture databases are not used. All demo emails are simulated locally; no messages are sent to real inboxes. Message files are saved in the demo portal demo-mail folder.`);
   console.log(`\nSentinel ready: ${plan.browserURL}\nPress Ctrl+C in this terminal to stop ${options.serverOnly ? 'the shared server' : 'the portal and collector'}. Browser sign-out does not stop ${options.serverOnly ? 'the server' : 'them'}.`);
   if (options.open && windows) await command('cmd.exe',['/d','/c','start','""',plan.browserURL],root,[],signal);
   else if(options.open && (process.env.DISPLAY || process.env.WAYLAND_DISPLAY)) {

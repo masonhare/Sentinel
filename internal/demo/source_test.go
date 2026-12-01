@@ -3,6 +3,7 @@ package demo_test
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http/httptest"
 	"path/filepath"
@@ -12,10 +13,67 @@ import (
 	"project-sentinel/internal/demo"
 	"project-sentinel/internal/detect"
 	"project-sentinel/internal/httpapi"
+	"project-sentinel/internal/learning"
 	"strings"
 	"testing"
 	"time"
 )
+
+func TestClockCorrectionDoesNotStopDemoOrInventTrainingCoverage(t *testing.T) {
+	ctx := context.Background()
+	start := time.Now().UTC()
+	now := start
+	source := &demo.Source{Now: func() time.Time { return now }}
+	a, err := app.New(demo.SafeConfig(config.Config{Port: 8080}, filepath.Join(t.TempDir(), "clock.db")), app.WithCollector(source))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer a.Close()
+	source.Learning = a.Learning()
+	cycle := func() {
+		t.Helper()
+		if _, err := a.RunCycle(ctx, time.Time{}, time.Time{}, now); err != nil {
+			t.Fatal("clock adjustment killed analysis", err)
+		}
+	}
+	cycle()
+	now = start.Add(time.Second)
+	cycle()
+	before, err := a.Learning().Status(ctx, now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cycle() // A repeated timestamp must not terminate the source.
+	now = start.Add(-time.Minute)
+	cycle()
+	backward, err := a.Learning().Status(ctx, now)
+	if err != nil || backward.CaptureHealthy {
+		t.Fatal("future heartbeat counted as current capture", err)
+	}
+	if err = a.Learning().Start(ctx, "demo", now); !errors.Is(err, learning.ErrConflict) {
+		t.Fatal("learning accepted a future heartbeat", err)
+	}
+	now = start.Add(2 * time.Second)
+	cycle()
+	after, err := a.Learning().Status(ctx, now)
+	if err != nil || !after.CaptureHealthy {
+		t.Fatal("demo did not recover when time advanced", err)
+	}
+	if after.CoveredSeconds > before.CoveredSeconds+1.01 {
+		t.Fatal("clock rollback created coverage", before.CoveredSeconds, after.CoveredSeconds)
+	}
+	if err = a.Learning().Start(ctx, "demo", now); err != nil {
+		t.Fatal("recovered capture cannot start learning", err)
+	}
+	now = start.Add(time.Second)
+	cycle() // A correction during an active learning session must also survive.
+	now = start.Add(3 * time.Second)
+	cycle()
+	active, err := a.Learning().Status(ctx, now)
+	if err != nil || !active.CaptureHealthy || active.Phase != "learning" {
+		t.Fatal("active learning failed to recover", active.Phase, err)
+	}
+}
 
 func TestDiscoveryOnlyAddressesGainCaptureHistoryThroughSharedAPI(t *testing.T) {
 	ctx := context.Background()

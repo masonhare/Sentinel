@@ -1,17 +1,17 @@
 const button=document.querySelector('#retry'),guest=document.querySelector('#guest');
 let timer,stopped=false,checking=false,online=false;
 function connecting(){checking=true;clearTimeout(timer);document.querySelector('#title').textContent='Connecting to server';document.querySelector('#status').textContent='Connecting to Sentinel…';document.querySelector('#status').classList.remove('server-available');document.querySelector('#offline').hidden=true;document.querySelector('#spinner').hidden=false;}
-function availability(available){
+function availability(available,message){
  online=available;const section=document.querySelector('#offline');
  document.querySelector('#title').textContent=available?'Sentinel is available':'Your network, on this computer';
- document.querySelector('#status').textContent=available?'Sentinel servers are now available. Sign in to access your account and shared workspaces.':'Sentinel servers are unavailable. You can use your own network in guest mode.';
+ document.querySelector('#status').textContent=available?'Sentinel servers are now available. Sign in to access your account and shared workspaces.':message||'Sentinel servers are unavailable. You can use your own network in guest mode.';
  document.querySelector('#status').classList.toggle('server-available',available);section.classList.toggle('server-online',available);
  button.textContent=available?'Sign in':'Try again';
  if(available)section.prepend(button);else section.append(button);
 }
 async function poll(){
  if(stopped||checking)return;
- try{const state=await window.sentinelDesktop.serverStatus();if(!stopped&&!checking)availability(state.online);}catch{if(!stopped&&!checking)availability(false);}
+ try{const state=await window.sentinelDesktop.serverStatus();if(!stopped&&!checking)availability(state.online,state.message);}catch{if(!stopped&&!checking)availability(false);}
  if(!stopped&&!checking)timer=setTimeout(()=>void poll(),10000);
 }
 guest.addEventListener('click',async()=>{if(guest.disabled)return;checking=true;clearTimeout(timer);document.querySelector('#guest-error').hidden=true;guest.disabled=true;guest.textContent='Opening your network…';try{await window.sentinelDesktop.guest();}catch(error){checking=false;guest.disabled=false;guest.textContent='Continue as guest';const feedback=document.querySelector('#guest-error');feedback.textContent=error.message||'Your local workspace could not open. Please try again.';feedback.hidden=false;void poll();}});
