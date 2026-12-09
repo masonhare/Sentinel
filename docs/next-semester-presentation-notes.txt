@@ -1,0 +1,24 @@
+Project Sentinel | Next-semester presentation notes
+
+Professor Afshin Amini's feedback from the December 7, 2026 Zoom class
+
+- End with a clear conclusion about what the team built and why it matters.
+- Include what the team learned from working together. Prepare to explain what
+  went wrong, how the team responded, and what it would do differently.
+- Keep the slide text brief. Explain the example out loud.
+- Amini praised another group's "One lesson from each of us" slide. That is
+  a useful optional format for giving every teammate a short takeaway.
+
+When preparing the next presentation
+
+Put the conclusion and teamwork takeaways after the demo and before Q&A.
+Ask each teammate for one concrete example from the semester. Capture the
+problem, who helped, how the team checked the fix, and what it learned.
+
+Example from fall 2026
+
+Oleksandr reported that Sentinel's Windows installer failed when he chose
+installation for his account only. Mason corrected the installer destination
+and added a write-permission check. Oleksandr confirmed the updated installer
+worked. Teamwork lesson: have a teammate test installation on a different
+computer early enough to fix problems before the demo.
