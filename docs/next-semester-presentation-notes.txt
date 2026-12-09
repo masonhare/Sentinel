@@ -14,11 +14,3 @@ When preparing the next presentation
 Put the conclusion and teamwork takeaways after the demo and before Q&A.
 Ask each teammate for one concrete example from the semester. Capture the
 problem, who helped, how the team checked the fix, and what it learned.
-
-Example from fall 2026
-
-Oleksandr reported that Sentinel's Windows installer failed when he chose
-installation for his account only. Mason corrected the installer destination
-and added a write-permission check. Oleksandr confirmed the updated installer
-worked. Teamwork lesson: have a teammate test installation on a different
-computer early enough to fix problems before the demo.
