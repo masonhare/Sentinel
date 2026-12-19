@@ -60,7 +60,7 @@ None
 | W4-01 | Highest | Add local PCAP import command | A developer can import a classic `.pcap` capture into Sentinel storage using `collect.NewPacketCollectorFromReader`, supporting SQLite persistence (`-db` / `SENTINEL_DATABASE_PATH`) or in-memory preview with durability warning, custom subnet CIDRs and IP/MAC device mappings, actionable error reporting for corrupt/PCAPNG formats, and graceful empty capture handling. |
 | W4-02 | High | Wire configurable collection sources | `cmd/sentinel` can run scheduled analysis from configured fixture, PCAP, or flow-log sources without code changes, while preserving metadata-only collection behavior. |
 | W4-03 | High | Persist behavioral findings and review status | Behavioral changes and triage review statuses are durably stored in SQLite when `SENTINEL_DATABASE_PATH` is configured, while preserving in-memory store functionality, strict context cancellation, idempotent duplicate detection by stable key, and identical HTTP API behavior. |
-| W4-08 | High | Draft Week 5 Implementation Plan | `docs/kanban/week-5.md` defines the next operational push: multi-day baseline evaluation and comparative experiment (raw vs. behavioral), analyst investigation notes and review annotations, operational alert/webhook dispatching, optional AI/LLM natural language explanations, continuous streaming collection, behavioral audit reporting, and dashboard triage explainability. |
+| W4-08 | High | Draft Week 5 Implementation Plan | `docs/kanban/COMP-490/week-5.md` defines the next operational push: multi-day baseline evaluation and comparative experiment (raw vs. behavioral), analyst investigation notes and review annotations, operational alert/webhook dispatching, optional AI/LLM natural language explanations, continuous streaming collection, behavioral audit reporting, and dashboard triage explainability. |
 
 ### W4-01 task details
 
@@ -84,7 +84,7 @@ Files added/updated:
 - `internal/collect/packet_collector.go`
 - `internal/collect/packet_collector_test.go`
 - `README.md`
-- `docs/kanban/week-4.md`
+- `docs/kanban/COMP-490/week-4.md`
 
 ### W4-02 task details
 
@@ -112,7 +112,7 @@ Files added/updated:
 - `internal/collect/flow_collector.go`
 - `internal/httpapi/runtime.go`
 - `README.md`
-- `docs/kanban/week-4.md`
+- `docs/kanban/COMP-490/week-4.md`
 
 ### W4-03 task details
 
@@ -145,7 +145,7 @@ Files added/updated:
 - `internal/httpapi/devices_test.go`
 - `internal/httpapi/overview.go`
 - `internal/httpapi/overview_test.go`
-- `docs/kanban/week-4.md`
+- `docs/kanban/COMP-490/week-4.md`
 
 ### W4-04 task details
 
@@ -170,7 +170,7 @@ Files added/updated:
 - `cmd/train-baseline/main.go`
 - `cmd/train-baseline/main_test.go`
 - `README.md`
-- `docs/kanban/week-4.md`
+- `docs/kanban/COMP-490/week-4.md`
 
 Implementation notes: CLI uses an existing SQLite database; the reusable trainer supports memory stores in the same process. Default measurement interval is one hour, with explicit start/end aligned to complete UTC intervals. Invalid data preserves that device's previous baseline while valid devices can train. Cancellation may leave already-completed per-device saves. Empty intervals are not assumed idle. JSON reports include the requested source window; fixture startup can reseed sample-device baselines, so use file/no-collector mode with trained data. No HTTP mutation or new UI is introduced.
 
@@ -195,7 +195,7 @@ Files added/updated:
 
 - `docs/local-network-collection.md`
 - `README.md`
-- `docs/kanban/week-4.md`
+- `docs/kanban/COMP-490/week-4.md`
 
 Verification: PowerShell examples parse successfully; CLI help matches the documented flags; relative documentation links resolve. Capture options checked against official Wireshark dumpcap/editcap documentation. No live capture was started, and no existing database was changed. Live capture requires the operator's installed driver, selected interface, and permitted network.
 
@@ -217,7 +217,7 @@ Files expected:
 - `frontend/src/ServiceSettings.tsx`
 - `frontend/src/LiveDashboard.tsx`
 - Frontend component tests if introduced
-- `docs/kanban/week-4.md`
+- `docs/kanban/COMP-490/week-4.md`
 
 ### W4-07 task details
 
@@ -240,7 +240,7 @@ Files added/updated:
 - `scripts/check-release.ps1`
 - `internal/httpapi/release_smoke_test.go`
 - `README.md`
-- `docs/kanban/week-4.md`
+- `docs/kanban/COMP-490/week-4.md`
 
 Validation: `powershell -NoProfile -File .\scripts\check-release.ps1` runs Go build/full tests, npm ci, lint, and build. `TestReleaseSmokeSQLiteRestart` verifies fixture ingestion and API review updates, then closes/reopens SQLite with no collector to prove observation, baseline, and finding persistence; it also checks API health, device totals, storage reporting, and isolated evaluation scoring. Existing CLI tests cover PCAP import/replay and baseline training. No live capture or existing database is used. GitHub-hosted workflow success is not claimed until the changes are pushed and both jobs run.
 
@@ -254,7 +254,7 @@ Description: Draft the Week 5 implementation plan to advance Project Sentinel fr
 
 Acceptance criteria:
 
-- Week 5 has a dedicated Kanban document at `docs/kanban/week-5.md`.
+- Week 5 has a dedicated Kanban document at `docs/kanban/COMP-490/week-5.md`.
 - The plan defines a clear Week 5 objective and prioritization rationale rooted in `Sentinel.pdf` requirements and completed Week 4 deliverables.
 - Tasks cover the core next milestones: multi-day baseline evaluation and comparative experiment (raw vs. behavioral), analyst investigation notes and triage annotations, operational alert dispatcher (webhooks/logging), optional AI/LLM natural language explanation engine, continuous streaming collection pipeline, behavioral audit report generation, and frontend explainability UI.
 - Each task includes a concrete outcome, acceptance criteria, and expected files.
@@ -262,8 +262,8 @@ Acceptance criteria:
 
 Files added/updated:
 
-- `docs/kanban/week-4.md`
-- `docs/kanban/week-5.md` (new)
+- `docs/kanban/COMP-490/week-4.md`
+- `docs/kanban/COMP-490/week-5.md` (new)
 
 ### W4-13 task details
 
@@ -285,7 +285,7 @@ Files added/updated:
 - `internal/store/sqlite_change.go`
 - `internal/store/review_replay_test.go` (new)
 - `internal/app/review_replay_test.go` (new)
-- `docs/kanban/week-4.md`
+- `docs/kanban/COMP-490/week-4.md`
 
 Previously overwritten reviews cannot be recovered by this fix; review those findings again after restarting with the updated code.
 
@@ -364,7 +364,7 @@ Acceptance criteria (completed):
 Files updated:
 
 - `frontend/package-lock.json`
-- `docs/kanban/week-4.md`
+- `docs/kanban/COMP-490/week-4.md`
 
 Verification from repository root:
 

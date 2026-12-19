@@ -19,7 +19,7 @@ With Week 2 complete (including tasks W2-01 through W2-13), the project has adva
 | **Evidence & risk analysis** | `core.BehavioralChange` records preserve evidence observation slices, risk severity (`low`, `medium`, `high`, `critical`), and triage workflow states. | `internal/core/change.go`, `internal/detect/detector.go`, `internal/store/memory.go` |
 | **End-to-end app layer wiring (W2-12)** | `app.App` coordinates health checks, fixture ingestion, storage updates, baseline management, and change reporting through core types with interface abstraction. | `internal/app/app.go` |
 | **Evaluation framework (W2-10, W2-11)** | Canonical normal fixture and 4 controlled deviation scenarios scored via `cmd/evaluate`. Verifies expected/detected changes, 0 false positives, 0 false negatives, and latency metrics. | `internal/evaluate/report.go`, `cmd/evaluate/main.go` |
-| **Web/Mobile dashboard** | React/Vite frontend scaffold created in `frontend/` with component library, mock data, and Devices page. HTTP API endpoints planned for Week 3. | `frontend/`, `docs/frontend-api-contracts.md`, `docs/kanban/week-3.md` |
+| **Web/Mobile dashboard** | React/Vite frontend scaffold created in `frontend/` with component library, mock data, and Devices page. HTTP API endpoints planned for Week 3. | `frontend/`, `docs/frontend-api-contracts.md`, `docs/kanban/COMP-490/week-3.md` |
 | **Optional AI explanation** | Kept cleanly decoupled as an optional downstream consumer of detector evidence, as specified in the PDF. | Planned for post-dashboard phases. |
 
 ## Week 1 Baseline Alignment (Historical)

@@ -325,4 +325,4 @@ go run ./cmd/train-baseline -help
 
 These tests use generated observations/captures and temporary databases. They do
 not start live capture or change your existing database. For full project checks,
-see [Week 4 verification](kanban/week-4.md#local-verification-for-w4-09-through-w4-13).
+see [Week 4 verification](kanban/COMP-490/week-4.md#local-verification-for-w4-09-through-w4-13).

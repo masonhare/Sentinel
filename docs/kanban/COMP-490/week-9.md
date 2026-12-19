@@ -157,7 +157,7 @@ Files expected:
 - `frontend/src/components/SkeletonLoader.tsx`
 - `frontend/src/components/SkeletonLoader.css`
 - `frontend/vite.config.ts`
-- `docs/kanban/week-9.md`
+- `docs/kanban/COMP-490/week-9.md`
 
 ---
 
@@ -191,7 +191,7 @@ Files expected:
 - `internal/store/sqlite_helpers.go`
 - `internal/collect/streaming_packet.go`
 - `internal/collect/streaming_packet_test.go`
-- `docs/kanban/week-9.md`
+- `docs/kanban/COMP-490/week-9.md`
 
 ---
 
@@ -221,7 +221,7 @@ Files expected:
 - `internal/store/sqlite_helpers.go`
 - `internal/store/sqlite_error_test.go`
 - `internal/health/diagnostics.go`
-- `docs/kanban/week-9.md`
+- `docs/kanban/COMP-490/week-9.md`
 
 ---
 
@@ -257,7 +257,7 @@ Files expected:
 - `frontend/src/components/BaselineComparison/BaselineComparison.tsx`
 - `frontend/src/components/NotesEditor/NotesEditor.tsx`
 - `frontend/src/test/accessibility.test.tsx`
-- `docs/kanban/week-9.md`
+- `docs/kanban/COMP-490/week-9.md`
 
 ---
 
@@ -303,7 +303,7 @@ Files expected:
 - `cmd/evaluate-benchmark/main.go`
 - `internal/cli/term.go`
 - `internal/cli/term_test.go`
-- `docs/kanban/week-9.md`
+- `docs/kanban/COMP-490/week-9.md`
 
 ---
 
@@ -314,7 +314,7 @@ The enforced gates are `go vet`, typed TypeScript/React lint with warnings treat
 as failures, complete tests and an unsuppressed warning-free production build.
 Shared helpers have documented contracts and boundary tests. Existing baseline
 code had no duplicate address helper to relocate. Used dependencies were retained.
-See [code quality](../code-quality.md) for the precise checks and remaining limits.
+See [code quality](../../code-quality.md) for the precise checks and remaining limits.
 Pinned errcheck v1.30.0 and revive v1.17.1 now enforce production error-return
 and exported-comment policies in addition to vet. Explicit blank assignments and
 the checker's built-in exclusions remain documented limits, not proof of runtime
@@ -345,7 +345,7 @@ Files expected:
 - `internal/collect/collector.go`
 - `frontend/package.json`
 - `frontend/src/api/types.ts`
-- `docs/kanban/week-9.md`
+- `docs/kanban/COMP-490/week-9.md`
 
 ---
 
@@ -381,7 +381,7 @@ Files expected:
 - `start.cmd`
 - `start.sh`
 - `README.md`
-- `docs/kanban/week-9.md`
+- `docs/kanban/COMP-490/week-9.md`
 
 ---
 
@@ -852,7 +852,7 @@ completed with defensive decoding, rebind backoff, and storage resilience).
 
 **Evidence:** Account/recovery and portal component/API regression checks; see
 `frontend/src/AccountSettings.tsx`, `frontend/src/PasswordRecovery.tsx`,
-`internal/portal/`, and [the desktop guide](../desktop-architecture.md).
+`internal/portal/`, and [the desktop guide](../../desktop-architecture.md).
 
 ### W9-12 task details — Runtime Storage Organization and Data Boundaries
 
@@ -871,7 +871,7 @@ completed with defensive decoding, rebind backoff, and storage resilience).
   generated dependencies outside tracked source distribution. Do not infer that all
   retained databases are obsolete or delete an active SQLite sidecar independently.
 
-**Evidence:** [Local file map](../local-files.md), generated runtime README maps,
+**Evidence:** [Local file map](../../local-files.md), generated runtime README maps,
 launcher path handling, and installer resource checks.
 
 ### W9-13 task details — Windows Desktop App and Shared Server Separation
@@ -894,7 +894,7 @@ launcher path handling, and installer resource checks.
   sign-in shows loading without closing/reopening or resizing the window.
 
 **Evidence:** `desktop/main.cjs`, `desktop/lib/`, `cmd/sentinel-collector/`,
-`scripts/check-desktop-client.mjs`, and [architecture/build guide](../desktop-architecture.md).
+`scripts/check-desktop-client.mjs`, and [architecture/build guide](../../desktop-architecture.md).
 
 ### W9-14 task details — Offline Guest Monitoring and Connection Recovery
 
@@ -941,7 +941,7 @@ launcher path handling, and installer resource checks.
   files are excluded from desktop builds and Git.
 
 **Evidence:** `scripts/server-setup*`, `scripts/check-server-setup.mjs`, and
-[server setup guide](../server-setup.md).
+[server setup guide](../../server-setup.md).
 
 ### W9-16 task details — Browser Download and Focused Account Links
 

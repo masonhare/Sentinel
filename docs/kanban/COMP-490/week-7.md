@@ -102,7 +102,7 @@ Files expected:
 - `frontend/src/api/client.ts`
 - `frontend/src/pages.tsx`
 - `frontend/src/Settings.tsx`
-- `docs/kanban/week-7.md`
+- `docs/kanban/COMP-490/week-7.md`
 
 ---
 
@@ -132,7 +132,7 @@ Files expected:
 - `frontend/src/pages.test.tsx`
 - `frontend/package.json`
 - `frontend/vite.config.ts`
-- `docs/kanban/week-7.md`
+- `docs/kanban/COMP-490/week-7.md`
 
 ---
 
@@ -161,7 +161,7 @@ Files expected:
 - `frontend/src/ServiceSettings.tsx`
 - `frontend/src/api/types.ts`
 - `frontend/src/api/client.ts`
-- `docs/kanban/week-7.md`
+- `docs/kanban/COMP-490/week-7.md`
 
 
 ### W7-04 implementation and verification
