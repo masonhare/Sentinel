@@ -61,7 +61,7 @@ defense evaluation assets.
     architecture diagrams, and operational guidance are completely up to date.
 - **Low — W8-07 (Semester Synthesis, Academic Deliverables, & Week 9 Polishing Plan):**
   - Consolidates final project deliverables, defense slides outline, and establishes the project
-    polishing and hardening plan in `docs/kanban/week-9.md`.
+    polishing and hardening plan in `docs/kanban/COMP-490/week-9.md`.
 
 ## Backlog
 
@@ -81,7 +81,7 @@ None
 
 | ID | Priority | Task | Outcome |
 | --- | --- | --- | --- |
-| W8-07 | Low | Semester Synthesis, Academic Deliverables, & Week 9 Polishing Plan | Comprehensive evaluation synthesis against `Sentinel.pdf` requirements, final Week 8 release verification metrics (406 Go tests / 818 subtests, 77 Vitest tests, 22 CLI tests, 100% pass), cross-platform packaging confirmation, research limitations and academic extensions in `docs/project-synthesis.md`, and Week 9 project polishing roadmap established in `docs/kanban/week-9.md`. |
+| W8-07 | Low | Semester Synthesis, Academic Deliverables, & Week 9 Polishing Plan | Comprehensive evaluation synthesis against `Sentinel.pdf` requirements, final Week 8 release verification metrics (406 Go tests / 818 subtests, 77 Vitest tests, 22 CLI tests, 100% pass), cross-platform packaging confirmation, research limitations and academic extensions in `docs/project-synthesis.md`, and Week 9 project polishing roadmap established in `docs/kanban/COMP-490/week-9.md`. |
 | W8-06 | Medium | Operations Manuals, Defense Walkthrough Assets, & Documentation Finalization | Comprehensive, verified documentation across README.md, deployment guide, presentation walkthrough, demo script, and edge operations, with 100% valid markdown links. |
 | W8-05 | Medium | End-to-End System Workflow Integration Harness | Continuous PCAP decoding and real application scheduler, authenticated learning/review/approval APIs, webhook payload/delivery persistence, analyst triage, drift approval, snapshot HTML export, and pruning CLI preview/apply preserving baseline and review history. |
 | W8-10 | High | Clear discovery, identity and capture-history workflows | Dynamic identification workload instead of misleading completed subnet bars; one all-known-addresses total with capture-history coverage and linked exceptions; persisted discovery evidence presented separately from training traffic; OS-confirmed multi-adapter host grouping without merging unrelated devices. |
@@ -117,7 +117,7 @@ Files expected:
 - `frontend/src/pages.tsx`
 - `frontend/src/pages.css`
 - `frontend/src/Settings.tsx`
-- `docs/kanban/week-8.md`
+- `docs/kanban/COMP-490/week-8.md`
 
 ---
 
@@ -142,7 +142,7 @@ Files expected:
 - `scripts/check-release-week8.sh`
 - `scripts/release-week8.test.mjs`
 - `docs/release-readiness.md`
-- `docs/kanban/week-8.md`
+- `docs/kanban/COMP-490/week-8.md`
 
 ---
 
@@ -170,7 +170,7 @@ Files expected:
 - `internal/demo/seeder_test.go`
 - `docs/demo-script.md`
 - `docs/presentation-demo.md`
-- `docs/kanban/week-8.md`
+- `docs/kanban/COMP-490/week-8.md`
 
 ---
 
@@ -195,7 +195,7 @@ Files expected:
 - `internal/health/diagnostics.go`
 - `internal/health/diagnostics_test.go`
 - `docs/edge-deployment.md`
-- `docs/kanban/week-8.md`
+- `docs/kanban/COMP-490/week-8.md`
 
 ---
 
@@ -218,7 +218,7 @@ Acceptance criteria:
 
 Files expected:
 - `internal/app/e2e_workflow_test.go`
-- `docs/kanban/week-8.md`
+- `docs/kanban/COMP-490/week-8.md`
 
 ---
 
@@ -239,7 +239,7 @@ Files expected:
 - `docs/demo-script.md`
 - `docs/deployment.md`
 - `docs/presentation-demo.md`
-- `docs/kanban/week-8.md`
+- `docs/kanban/COMP-490/week-8.md`
 
 ---
 
@@ -249,7 +249,7 @@ Description: Consolidate semester synthesis findings against `Sentinel.pdf` requ
 
 Acceptance criteria:
 - [x] Update `docs/project-synthesis.md` with final Week 8 verification metrics, test coverage statistics, and packaging confirmation.
-- [x] Author `docs/kanban/week-9.md` detailing the comprehensive project polishing roadmap:
+- [x] Author `docs/kanban/COMP-490/week-9.md` detailing the comprehensive project polishing roadmap:
   - [x] Frontend bundle optimization, code-splitting with `React.lazy`, and resolving the Vite chunk size advisory.
   - [x] Backend SQLite composite index tuning, prepared statement caching, and collector idle footprint reduction.
   - [x] Edge case resilience for network interface drops, sleep/wake recovery, and defensive PCAP decoding.
@@ -260,8 +260,8 @@ Acceptance criteria:
 
 Files expected:
 - `docs/project-synthesis.md`
-- `docs/kanban/week-8.md`
-- `docs/kanban/week-9.md`
+- `docs/kanban/COMP-490/week-8.md`
+- `docs/kanban/COMP-490/week-9.md`
 
 ---
 
@@ -551,7 +551,7 @@ Review-dialog regression follow-up: the explanation and notes editor now have di
   - Outlined four concrete future academic directions: router/gateway firmware probes (OpenWrt/pfSense/eBPF), enterprise RADIUS/802.1X/DHCP correlation, multi-sensor federated edge aggregation, and formal HCI user studies on analyst decision efficiency and alert fatigue mitigation.
 
 - **Week 9 Polishing Plan Definition**:
-  - Formulated the comprehensive Week 9 roadmap in `docs/kanban/week-9.md` encompassing 8 detailed tasks:
+  - Formulated the comprehensive Week 9 roadmap in `docs/kanban/COMP-490/week-9.md` encompassing 8 detailed tasks:
     - W9-01: Frontend bundle optimization, code-splitting with `React.lazy`, and Vite chunk size resolution.
     - W9-02: Backend concurrency, SQLite composite index tuning, prepared statement caching, and collector idle footprint reduction.
     - W9-03: Edge case resilience for network interface drops, sleep/wake recovery, and defensive PCAP parsing.

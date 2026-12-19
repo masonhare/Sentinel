@@ -129,7 +129,7 @@ Files expected:
 - `internal/evaluate/comparative_test.go`
 - `cmd/evaluate-benchmark/main.go`
 - `docs/evaluation-report.md`
-- `docs/kanban/week-5.md`
+- `docs/kanban/COMP-490/week-5.md`
 
 ### W5-02 task details
 
@@ -153,7 +153,7 @@ Files expected:
 - `internal/httpapi/changes_test.go`
 - `internal/app/app.go`
 - `internal/app/app_test.go`
-- `docs/kanban/week-5.md`
+- `docs/kanban/COMP-490/week-5.md`
 
 ### W5-03 task details
 
@@ -177,7 +177,7 @@ Files expected:
 - `internal/config/config.go`
 - `internal/app/app.go`
 - `internal/app/app_test.go`
-- `docs/kanban/week-5.md`
+- `docs/kanban/COMP-490/week-5.md`
 
 ### W5-04 task details
 
@@ -202,7 +202,7 @@ Files expected:
 - `internal/httpapi/changes.go`
 - `internal/httpapi/changes_test.go`
 - `README.md`
-- `docs/kanban/week-5.md`
+- `docs/kanban/COMP-490/week-5.md`
 
 Implementation notes: explanations are requested through
 `GET /api/changes/{id}/explanation`; detection and scoring remain independent.
@@ -243,7 +243,7 @@ Files expected:
 - `internal/config/config.go`
 - `internal/app/app.go`
 - `docs/network-collection-adapter.md`
-- `docs/kanban/week-5.md`
+- `docs/kanban/COMP-490/week-5.md`
 
 Implementation notes: implemented `StreamingBuffer` with bounded memory capacity (default 10,000 unique conversation keys), thread-safe in-place aggregation, and deterministic sorting. Implemented `StreamingPacketCollector` supporting reader streams, named pipes, FIFOs, and tailing growing files (`SENTINEL_PCAP_STREAM=true`). Implemented `NetFlowListener` listening on UDP socket (`SENTINEL_NETFLOW_LISTEN_ADDR`, e.g. `:2055`), validating NetFlow v5 headers and flow records, attributing IP endpoints, and periodically flushing batches into `ingest.Service.IngestBatch`. Clean shutdown closes listener sockets immediately to unblock `ReadFrom`, and drains active buffers via a bounded timeout context (`3s`) to guarantee no observations are lost. Comprehensive test suites verify continuous chunk processing, tailing captures, NetFlow UDP ingestion, buffer flush cadence, bounded memory under load, and graceful shutdown.
 

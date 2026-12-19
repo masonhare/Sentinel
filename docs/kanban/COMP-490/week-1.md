@@ -32,7 +32,7 @@ None
 | W1-07 | Define network collection adapter | Week 2 starts with imported fixture observations behind a `Collector` interface, keeping packet, flow-log, and ARP/device discovery adapters as later sources. |
 | W1-08 | Select persistence strategy | SQLite is selected for observations, baselines, and change events; rationale is documented in `docs/persistence-strategy.md`. |
 | W1-09 | Define evaluation fixtures | Normal and changed-network scenarios cover new device, volume spike, new destination, and unusual timing cases in `internal/collect`. |
-| W1-10 | Draft Week 2 implementation plan | `docs/kanban/week-2.md` breaks collection, observation storage, baseline storage, and detection into concrete tasks. |
+| W1-10 | Draft Week 2 implementation plan | `docs/kanban/COMP-490/week-2.md` breaks collection, observation storage, baseline storage, and detection into concrete tasks. |
 | W1-11 | Review PDF requirements against scaffold | `docs/pdf-requirements-review.md` confirms Week 1 and Week 2 alignment with the project brief captured in the PDF/README. |
 | W1-12 | Add foundation tests | Core and store behavior are covered by unit tests. |
 | W1-13 (KAN-36) | Verify and ensure deterministic ordering of stored behavioral changes | List changes by creation time, with ascending ID as a tie-breaker; regression tests cover equal timestamps and different insertion orders. |

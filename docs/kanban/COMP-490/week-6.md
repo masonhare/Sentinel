@@ -75,7 +75,7 @@ None
 | W6-01 | Highest | Production Containerization & Systemd Service Packaging | Multi-stage Dockerfile (Go + Vite SPA) and Linux systemd service unit with documentation for network privilege modes (`NET_RAW`, `NET_ADMIN`) and persistent volume mounts. |
 | W6-02 | High | API Access Control & Token Authentication | Secure bearer token middleware protecting mutating endpoints (triage, baseline approval, discovery sweeps) with backward-compatible open-by-default local development mode. |
 | W6-03 | High | High-Throughput Streaming Capture Benchmark | Benchmark harness (`cmd/benchmark-stream`) measuring buffer ingestion throughput, memory stability, and drop rates under simulated 10K-100K packets/sec bursts. |
-| W6-08 | Low | Draft Week 7 Implementation Plan | `docs/kanban/week-7.md` defines the next milestone: operational notification status indicators and API exposure, frontend test suites and accessibility hardening, live telemetry diagnostics dashboard, continuous baseline drift management, edge appliance packaging, and semester defense documentation. |
+| W6-08 | Low | Draft Week 7 Implementation Plan | `docs/kanban/COMP-490/week-7.md` defines the next milestone: operational notification status indicators and API exposure, frontend test suites and accessibility hardening, live telemetry diagnostics dashboard, continuous baseline drift management, edge appliance packaging, and semester defense documentation. |
 
 ---
 
@@ -95,7 +95,7 @@ Files expected:
 - `packaging/systemd/sentinel.service`
 - `packaging/systemd/sentinel.env`
 - `docs/deployment.md`
-- `docs/kanban/week-6.md`
+- `docs/kanban/COMP-490/week-6.md`
 
 Implementation notes:
 - Implemented multi-stage `Dockerfile` (`node:22-alpine` frontend builder, `golang:1.24-alpine` backend builder, `alpine:3.21` rootless runtime) packaging the statically compiled Go backend (`CGO_ENABLED=0`) and pre-built Vite static assets into a minimal container image with non-root user `sentinel:sentinel` and `setcap` capture capabilities.
@@ -123,7 +123,7 @@ Files expected:
 - `internal/httpapi/auth_test.go`
 - `internal/config/config.go`
 - `frontend/src/api.ts`
-- `docs/kanban/week-6.md`
+- `docs/kanban/COMP-490/week-6.md`
 
 Implementation notes:
 - Implemented environment-driven configuration in `internal/config/config.go` (`SENTINEL_AUTH_ENABLED`, `SENTINEL_AUTH_TOKEN`, `SENTINEL_AUTH_REQUIRE_READ`) with validation requiring non-empty tokens when authentication is enabled. Unit test suite in `config_test.go` confirms default-disabled state, custom loading, and strict validation.
@@ -154,7 +154,7 @@ Files expected:
 - `internal/collect/streaming_benchmark_test.go`
 - `internal/collect/synthetic_traffic.go`
 - `docs/benchmark-throughput.md`
-- `docs/kanban/week-6.md`
+- `docs/kanban/COMP-490/week-6.md`
 
 Implementation notes:
 - Added capacity boundary tracking and dropped observation counters to `StreamingBuffer` (`internal/collect/streaming_packet.go`), `StreamingPacketCollector`, and `NetFlowListener` (`internal/collect/netflow_listener.go`).
@@ -184,7 +184,7 @@ Files expected:
 - `internal/store/prune_test.go`
 - `internal/app/app.go`
 - `cmd/sentinel-prune/main.go`
-- `docs/kanban/week-6.md`
+- `docs/kanban/COMP-490/week-6.md`
 
 ---
 
@@ -201,7 +201,7 @@ Acceptance criteria:
 Files expected:
 - `frontend/src/pages.tsx`
 - `frontend/src/api.ts`
-- `docs/kanban/week-6.md`
+- `docs/kanban/COMP-490/week-6.md`
 
 ---
 
@@ -222,7 +222,7 @@ Files expected:
 - `internal/health/diagnostics_test.go`
 - `internal/httpapi/health.go`
 - `internal/httpapi/health_test.go`
-- `docs/kanban/week-6.md`
+- `docs/kanban/COMP-490/week-6.md`
 
 ---
 
@@ -238,7 +238,7 @@ Acceptance criteria:
 Files expected:
 - `scripts/check-release-week6.ps1`
 - `docs/release-readiness.md`
-- `docs/kanban/week-6.md`
+- `docs/kanban/COMP-490/week-6.md`
 - `README.md`
 
 ---
@@ -250,14 +250,14 @@ Status: Done (plan drafted and documented).
 Description: Draft the Week 7 implementation plan to advance Project Sentinel from production packaging and access control into operational observability, notification feedback loops, frontend quality and accessibility verification, baseline drift re-learning, edge appliance packaging, and final semester evaluation synthesis.
 
 Acceptance criteria:
-- Week 7 has a dedicated Kanban document at `docs/kanban/week-7.md` (and alias `docs/kanban/week7.md`).
+- Week 7 has a dedicated Kanban document at `docs/kanban/COMP-490/week-7.md` (and alias `docs/kanban/week7.md`).
 - The plan defines clear operational and quality goals addressing the remaining gaps from Weeks 5 and 6 (specifically exposing alert dispatch state, live diagnostics UI, automated testing, and accessibility).
 - Tasks define concrete outcomes, acceptance criteria, and expected files.
 - Dependencies, sequencing constraints, and validation standards are documented.
 
 Files expected:
-- `docs/kanban/week-6.md`
-- `docs/kanban/week-7.md`
+- `docs/kanban/COMP-490/week-6.md`
+- `docs/kanban/COMP-490/week-7.md`
 - `docs/kanban/week7.md`
 
 ---

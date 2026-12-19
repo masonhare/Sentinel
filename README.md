@@ -211,4 +211,4 @@ checks relevant to the change; see [code quality](docs/code-quality.md).
 | [Email delivery](docs/email-delivery.md) | Alerts, digests, audit reports, and delivery outcomes |
 | [CLI tools](docs/cli.md) | Import, training, reporting, benchmarks, and maintenance |
 | [Advanced configuration](docs/configuration-reference.md) | Underlying services and legacy deployment options |
-| [Week 9 task board](docs/kanban/week-9.md) | Completed work, checks, and remaining tasks |
+| [Week 9 task board](docs/kanban/COMP-490/week-9.md) | Completed work, checks, and remaining tasks |

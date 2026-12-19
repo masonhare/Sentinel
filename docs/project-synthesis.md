@@ -351,4 +351,4 @@ genuine situational awareness.
 Detailed demonstration procedures, presentation milestones, and defense talking points are
 available in [Defense Presentation & Demonstration Guide](presentation-demo.md).
 Roadmap planning for post-delivery system refinement is established in
-[Week 9 Polishing Plan](kanban/week-9.md).
+[Week 9 Polishing Plan](kanban/COMP-490/week-9.md).
